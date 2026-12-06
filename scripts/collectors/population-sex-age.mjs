@@ -192,12 +192,16 @@ export function normalizeItems(json) {
 
 /**
  * 세션 548: 행안부 응답이 오류 봉투면 사유 문자열, 쓸 수 있으면 null — population.mjs `moisResponseError` 와
- * 같은 판정(두 파일은 normalizeItems·parseGu 처럼 서로 옮겨 적는 관례). 정상 = 0 으로만 된 코드.
+ * 같은 판정(두 파일은 normalizeItems·parseGu 처럼 서로 옮겨 적는 관례). 자료 줄이 있으면 코드와 무관하게 정상,
+ * 줄이 비었을 때만 코드로 가린다(0 으로만 된 코드 = 자료 없음 정상 · 그 밖 = 오류 · 코드도 없음 = 모양 모름).
  * 이 창구 묶음은 HTTP 200 + resultCode "10"(자료 없음)·"11"(인자 누락)을 준다.
  * @param {any} json
  * @returns {string | null}
  */
 export function moisResponseError(json) {
+  // 줄 먼저(세션548 검사 🟠): 이 창구의 정상 코드 값을 저장소·공식 문서로 확인하지 못했다. 정상 코드가
+  // "NORMAL_SERVICE"·"INFO-000" 같은 글자여도 자료가 오면 실패로 빠지지 않게 한다.
+  if (normalizeItems(json).length) return null;
   const root = json?.Response ?? json?.response;
   /** @type {any} */
   let code = null;
@@ -217,7 +221,7 @@ export function moisResponseError(json) {
   if (code == null && env && typeof env === "object") { code = env.returnReasonCode; msg = env.returnAuthMsg ?? env.errMsg; }
   const c = code == null ? "" : String(code).trim();
   if (c) return /^0+$/.test(c) ? null : `resultCode ${c}${msg ? ` ${msg}` : ""}`;
-  return normalizeItems(json).length ? null : "응답 모양 모름 (resultCode·item 없음)";
+  return "응답 모양 모름 (resultCode·item 없음)";
 }
 
 /**
@@ -282,6 +286,8 @@ async function main() {
   const { items, failed: failedSido } = await fetchSexAge(curYear, curMonth);
   if (failedSido.length) {
     logError("data", `받기 실패 시도 ${failedSido.length}곳(${failedSido.join(", ")}) — 그 시도 행은 쓰지 않음(기존 값 유지). 회차는 실패로 끝낸다`);
+    // 러너(kosis-local-runner)는 실패해도 처리일을 기록해 이 달을 자동으로 다시 받지 않는다 — 사람이 다시 돌린다.
+    logError("data", `그 달 다시 받기: node scripts/collectors/population-sex-age.mjs (--target 인자 없음 — 대상 = 실행일 −2개월이라 같은 달 안에 돌려야 ${curYear}년 ${curMonth}월이다)`);
   }
   if (!items.length) {
     logError("data", "성/연령 데이터 비어있음. API 키 확인 자리.");

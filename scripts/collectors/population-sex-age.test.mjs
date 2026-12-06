@@ -297,6 +297,13 @@ describe("moisResponseError — 오류 봉투 판정 (세션 548)", () => {
     expect(moisResponseError({ Response: { head: { resultCode: "10", resultMsg: "NODATA_ERROR" } } })).toBe("resultCode 10 NODATA_ERROR");
     expect(moisResponseError({ Response: { items: {} } })).toMatch(/모양 모름/);
   });
+  // 세션548 검사 🟠: 정상 코드 값을 확인 못 했다 — 줄이 오면 코드가 무엇이든 정상
+  it("줄 있음 + NORMAL_SERVICE·INFO-000 → null · 줄 없음 + 10 → 오류 · 줄 없음 + 00 → 정상(빈)", () => {
+    expect(moisResponseError({ Response: { head: { resultCode: "NORMAL_SERVICE" }, items: { item: { ctpvNm: "서울특별시" } } } })).toBeNull();
+    expect(moisResponseError({ Response: { header: { resultCode: "INFO-000" }, items: { item: [{ ctpvNm: "서울특별시" }] } } })).toBeNull();
+    expect(moisResponseError({ Response: { header: { resultCode: "10" }, items: "" } })).toMatch(/^resultCode 10/);
+    expect(moisResponseError({ Response: { header: { resultCode: "00" }, items: "" } })).toBeNull();
+  });
 });
 
 describe("fetchSexAge — 시도별 실패 목록 (세션 548)", () => {
@@ -310,7 +317,7 @@ describe("fetchSexAge — 시도별 실패 목록 (세션 548)", () => {
     const r = await fetchSexAge(2026, 7, {
       delayMs: 0,
       fetcher: async (/** @type {string} */ url) => {
-        if (url.includes("stdgCd=4100000000")) return { json: async () => ({ Response: { header: { resultCode: "22" }, items: { item: [{ ctpvNm: "경기도", sggNm: "수원시" }] } } }) };
+        if (url.includes("stdgCd=4100000000")) return { json: async () => ({ Response: { header: { resultCode: "22" }, items: "" } }) };
         if (url.includes("stdgCd=5000000000")) throw new Error("HTTP 500");
         return { json: async () => okJson };
       },

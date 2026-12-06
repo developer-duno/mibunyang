@@ -26,7 +26,7 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
 const { getLawdCd, extractItems, getTag, TRADE_CONFIGS, buildApiUrl, parseOnlyFilter, fetchTradeRows, tradeRowGu,
   collectRegion, groupDealsByKey, makeDealSaver, assertXmlResultOk, summarizeApiFailures } = await import("./collect-trades.mjs");
 const { fakeSb } = await import("./__fixtures__/trade-deals/fake-sb.mjs");
-const { GU_LAWD_CODES } = await import("./_shared.mjs");
+const { GU_LAWD_CODES, sleep: sleepMock } = await import("./_shared.mjs");
 
 describe("parseOnlyFilter (세션94 단계 C)", () => {
   it("--only=경기:화성시 → '경기:화성시'", () => {
@@ -647,6 +647,49 @@ describe("fetchTradeRows · collectRegion — 오류 봉투는 실패로 센다 
     expect(r.rows.length).toBeGreaterThan(0);
     expect(r.failures).toEqual(["11110/202606/sale", "11110/202606/jeonse", "11110/202606/presale"]);
     expect(r.apiFails).toBe(3);
+  });
+});
+
+// ── 세션548 검사 🟡: 잠깐 오류 코드(_molit-api 기준 01·02·04·05·99)는 3초·10초 쉬고 다시 부른다 ──
+describe("fetchTradeRows — 잠깐 오류 코드는 다시 부른다 (세션548 검사 🟡)", () => {
+  const item = "<item><aptNm>가</aptNm><excluUseAr>84.99</excluUseAr><dealAmount>50,000</dealAmount><floor>10</floor><buildYear>2020</buildYear><umdNm>청운동</umdNm></item>";
+  const okXml = `<response><header><resultCode>000</resultCode></header><body><items>${item}</items></body></response>`;
+  const codeXml = (/** @type {string} */ c) => `<response><header><resultCode>${c}</resultCode><resultMsg>X</resultMsg></header></response>`;
+  const rg = { region: "서울", gu: "종로구" };
+
+  it("04 한 번 뒤 정상 → 성공 · 같은 주소를 3초 쉬고 다시", async () => {
+    fetchMock.mockReset();
+    vi.mocked(sleepMock).mockClear();
+    let n = 0;
+    fetchMock.mockImplementation(async () => ({ ok: true, text: async () => (n++ === 0 ? codeXml("04") : okXml) }));
+    const r = await fetchTradeRows("11110", ["202607"], "sale", rg, new Set(), false);
+    expect(r.apiFails).toBe(0);
+    expect(r.rows).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe(fetchMock.mock.calls[0][0]);
+    expect(sleepMock).toHaveBeenCalledWith(3000);
+  });
+
+  it("계속 04 → 세 번 부른 뒤 그 달은 실패", async () => {
+    fetchMock.mockReset();
+    vi.mocked(sleepMock).mockClear();
+    fetchMock.mockResolvedValue({ ok: true, text: async () => codeXml("04") });
+    const r = await fetchTradeRows("11110", ["202607"], "jeonse", rg, new Set(), false);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sleepMock).toHaveBeenCalledWith(3000);
+    expect(sleepMock).toHaveBeenCalledWith(10000);
+    expect(r.apiFails).toBe(1);
+    expect(r.failures).toEqual(["11110/202607/jeonse"]);
+  });
+
+  it("영구 오류(30 키 미등록)는 다시 안 부르고 바로 실패", async () => {
+    fetchMock.mockReset();
+    vi.mocked(sleepMock).mockClear();
+    fetchMock.mockResolvedValue({ ok: true, text: async () => "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>" });
+    const r = await fetchTradeRows("11110", ["202607"], "jeonse", rg, new Set(), false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sleepMock).not.toHaveBeenCalledWith(3000);
+    expect(r.apiFails).toBe(1);
   });
 });
 

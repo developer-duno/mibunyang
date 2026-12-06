@@ -831,8 +831,18 @@ describe("moisResponseError — 오류 봉투 판정 (세션 548)", () => {
   it("resultCode 10(자료 없음) + 0행 → 오류", () => {
     expect(moisResponseError({ Response: { head: { resultCode: "10", resultMsg: "NODATA_ERROR" }, items: "" } })).toBe("resultCode 10 NODATA_ERROR");
   });
-  it("resultCode 22 는 줄이 섞여 와도 오류", () => {
-    expect(moisResponseError({ Response: { header: { resultCode: "22" }, items: { item: [item] } } })).toMatch(/^resultCode 22/);
+  it("resultCode 22 + 0행 → 오류", () => {
+    expect(moisResponseError({ Response: { header: { resultCode: "22" }, items: "" } })).toMatch(/^resultCode 22/);
+  });
+  // 세션548 검사 🟠: 이 창구의 정상 코드 값을 확인 못 했다 — 자료 줄이 오면 코드가 무엇이든 정상으로 본다
+  it("줄이 있으면 코드와 무관하게 정상 — NORMAL_SERVICE · INFO-000 · 10 이어도 null", () => {
+    expect(moisResponseError({ Response: { head: { resultCode: "NORMAL_SERVICE" }, items: { item: [item] } } })).toBeNull();
+    expect(moisResponseError({ Response: { header: { resultCode: "INFO-000", resultMsg: "정상" }, items: { item } } })).toBeNull();
+    expect(moisResponseError({ Response: { resultCode: "10", items: { item: [item] } } })).toBeNull();
+  });
+  it("줄 없음 + 코드 00 → 정상(빈) · 줄 없음 + 코드 10 → 오류", () => {
+    expect(moisResponseError({ Response: { head: { resultCode: "00" }, items: "" } })).toBeNull();
+    expect(moisResponseError({ Response: { head: { resultCode: "10" } } })).toMatch(/^resultCode 10/);
   });
   it("공통 봉투 returnReasonCode 30 → 오류", () => {
     expect(moisResponseError({ OpenAPI_ServiceResponse: { cmmMsgHeader: { returnReasonCode: "30", returnAuthMsg: "SERVICE_KEY_IS_NOT_REGISTERED_ERROR" } } })).toMatch(/^resultCode 30/);
@@ -868,6 +878,14 @@ describe("fetchPopulation — 시도별 실패 목록 (세션 548)", () => {
     });
     expect(r.failed).toEqual(["2800000000", "1200000000", "4100000000"]);
     expect(r.items).toHaveLength(13);
+  });
+  it("정상 코드가 NORMAL_SERVICE 같은 글자여도 줄이 오면 실패로 세지 않는다 (세션548 검사 🟠)", async () => {
+    const r = await fetchPopulation(2026, 7, {
+      delayMs: 0,
+      fetcher: fakeFetch(() => ({ json: { Response: { head: { resultCode: "NORMAL_SERVICE" }, items: { item: [{ ctpvNm: "서울특별시", sggNm: "가구", totNmprCnt: "1000", hhCnt: "400" }] } } } })),
+    });
+    expect(r.failed).toEqual([]);
+    expect(r.items).toHaveLength(16);
   });
 });
 

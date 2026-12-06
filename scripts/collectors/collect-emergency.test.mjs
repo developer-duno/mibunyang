@@ -146,6 +146,46 @@ describe("fetchEmergencyList 실패 판정", () => {
     await expect(fetchEmergencyList(fetcher)).rejects.toThrow("받은 줄 150 / 전체 250");
   });
 
+  // 세션548 검사 🟡: 잠깐 오류 코드(_molit-api 기준 01·02·04·05·99)는 같은 쪽을 3초·10초 쉬고 다시 부른다
+  const codeEnv = (/** @type {string} */ c) => `<response><header><resultCode>${c}</resultCode><resultMsg>X</resultMsg></header></response>`;
+  /** 차례로 답하는 가짜 — 부른 쪽 번호와 쉰 시간을 적는다 */
+  const seq = (/** @type {string[]} */ answers) => {
+    /** @type {number[]} */
+    const calls = [];
+    /** @type {number[]} */
+    const waits = [];
+    const fetcher = async (/** @type {string} */ url) => {
+      calls.push(Number(/pageNo=(\d+)/.exec(url)?.[1]));
+      const xml = answers.length > 1 ? answers.shift() : answers[0];
+      return { text: async () => xml ?? "" };
+    };
+    const wait = async (/** @type {number} */ ms) => { waits.push(ms); };
+    return { fetcher, wait, calls, waits };
+  };
+
+  it("잠깐 오류(04) 한 번 뒤 정상이면 성공 — 같은 쪽을 3초 쉬고 다시", async () => {
+    const s = seq([codeEnv("04"), ok(items(5), 5)]);
+    const r = await fetchEmergencyList(s.fetcher, s.wait);
+    expect(s.calls).toEqual([1, 1]);
+    expect(s.waits).toEqual([3000]);
+    expect(r.facilities.length).toBe(5);
+    expect(r.apiCalls).toBe(2);
+  });
+
+  it("계속 잠깐 오류(04)면 세 번 부른 뒤 던진다", async () => {
+    const s = seq([codeEnv("04")]);
+    await expect(fetchEmergencyList(s.fetcher, s.wait)).rejects.toThrow("resultCode 04");
+    expect(s.calls).toEqual([1, 1, 1]);
+    expect(s.waits).toEqual([3000, 10000]);
+  });
+
+  it("영구 오류(30 키 미등록)는 다시 안 부르고 바로 던진다", async () => {
+    const s = seq([`<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>`]);
+    await expect(fetchEmergencyList(s.fetcher, s.wait)).rejects.toThrow("resultCode 30");
+    expect(s.calls).toEqual([1]);
+    expect(s.waits).toEqual([]);
+  });
+
   // 좌표 있는 시설 0건 — 받은 줄은 다 있어도 쓸 게 없으면 덮지 않음
   it("받은 줄이 전부 좌표 없음이면 던진다", async () => {
     const { fetcher } = fake({ 1: ok(items(5, 0, true), 5) });

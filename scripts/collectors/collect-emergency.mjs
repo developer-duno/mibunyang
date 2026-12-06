@@ -9,7 +9,8 @@
  *   node scripts/collectors/collect-emergency.mjs              (Supabase UPDATE)
  *   node scripts/collectors/collect-emergency.mjs --dry-run    (미리보기만)
  */
-import { loadEnv, getSupabase, log, logError, fetchWithRetry, createReporter, recordApiQuota, recordCollectorRun, haversineKm, selectAll } from "./_shared.mjs";
+import { loadEnv, getSupabase, log, logError, fetchWithRetry, createReporter, recordApiQuota, recordCollectorRun, haversineKm, selectAll, sleep } from "./_shared.mjs";
+import { KAPT_TRANSIENT_RETRY_DELAYS_MS, isTransientResultCode } from "./_molit-api.mjs";
 
 loadEnv();
 
@@ -34,10 +35,12 @@ export const haversine = haversineKm;
  * - `<resultCode>` 도 `<item>` 도 없으면 「모양 모름」으로 던짐
  * - 첫 쪽 totalCount 를 고정하고, 받은 원래 `<item>` 수(좌표 없어 거른 것 포함) < totalCount 면 던짐
  * - totalCount 0 또는 쓸 수 있는 시설 0건이면 던짐(전국 응급의료기관이 0곳일 수는 없다)
+ * - 잠깐 오류 코드면 같은 쪽을 다시 부른다(세션548 검사 🟡 — 아래 반복 주석)
  * @param {(url: string) => Promise<{ text(): Promise<string> }>} [fetcher] 시험용 주입(기본 fetchWithRetry)
+ * @param {(ms: number) => Promise<unknown>} [wait] 시험용 주입(기본 sleep)
  * @returns {Promise<{ facilities: EmergencyFacility[]; apiCalls: number; totalCount: number; received: number }>}
  */
-export async function fetchEmergencyList(fetcher = fetchWithRetry) {
+export async function fetchEmergencyList(fetcher = fetchWithRetry, wait = sleep) {
   /** @type {EmergencyFacility[]} */
   const facilities = [];
   let page = 1;
@@ -47,14 +50,24 @@ export async function fetchEmergencyList(fetcher = fetchWithRetry) {
   let received = 0;
   while (true) {
     const url = `https://apis.data.go.kr/B552657/ErmctInfoInqireService/getEgytListInfoInqire?serviceKey=${API_KEY}&pageNo=${page}&numOfRows=100&Q0=&Q1=`;
-    const res = await fetcher(url);
-    apiCalls++;
-    const text = await res.text();
+    // 봉투 검사 — 정상 코드가 아니면 실패(자료 없음 아님). 공공데이터포털 공통 오류 봉투는 returnReasonCode.
+    // 잠깐 오류 코드(`_molit-api.mjs` isTransientResultCode — 01·02·04·05·99)면 같은 쪽을
+    // KAPT_TRANSIENT_RETRY_DELAYS_MS(3초·10초)만큼 쉬고 다시 부른다(molitApiCall 과 같은 기준 · 세션548 검사 🟡).
+    // 끝까지 같으면 아래가 오류 봉투로 던진다. 영구 오류(22·30 등)는 다시 부르지 않는다.
+    let text = "";
+    let code = "";
+    for (let i = 0; ; i++) {
+      const res = await fetcher(url);
+      apiCalls++;
+      text = await res.text();
+      code = (text.match(/<resultCode>\s*([^<\s]*)\s*<\/resultCode>/)?.[1]
+        ?? text.match(/<returnReasonCode>\s*([^<\s]*)\s*<\/returnReasonCode>/)?.[1] ?? "").trim();
+      if (!isTransientResultCode(code) || i >= KAPT_TRANSIENT_RETRY_DELAYS_MS.length) break;
+      log(PHASE, `목록 ${page}쪽 결과 코드 ${code}(잠깐 오류) — ${KAPT_TRANSIENT_RETRY_DELAYS_MS[i] / 1000}초 뒤 다시 (${i + 1}/${KAPT_TRANSIENT_RETRY_DELAYS_MS.length})`);
+      await wait(KAPT_TRANSIENT_RETRY_DELAYS_MS[i]);
+    }
     // XML 응답 파싱
     const items = text.match(/<item>([\s\S]*?)<\/item>/g) || [];
-    // 봉투 검사 — 정상 코드가 아니면 실패(자료 없음 아님). 공공데이터포털 공통 오류 봉투는 returnReasonCode.
-    const code = (text.match(/<resultCode>\s*([^<\s]*)\s*<\/resultCode>/)?.[1]
-      ?? text.match(/<returnReasonCode>\s*([^<\s]*)\s*<\/returnReasonCode>/)?.[1] ?? "").trim();
     if (code) {
       if (!/^0+$/.test(code)) {
         const msg = text.match(/<(?:resultMsg|returnAuthMsg|errMsg)>([^<]*)<\//)?.[1] ?? "";

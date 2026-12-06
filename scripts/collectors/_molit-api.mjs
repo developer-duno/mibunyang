@@ -60,6 +60,18 @@ export const KAPT_TRANSIENT_CODES = Object.freeze(["01", "02", "04", "05", "99"]
 export const KAPT_PARAM_CODES = Object.freeze(["10", "11"]);
 /** 일시 코드 재시도 대기(ms) — 2u 는 3·10·30초, 우리는 앞의 둘(그 뒤에도 같으면 회차를 멈춘다). */
 export const KAPT_TRANSIENT_RETRY_DELAYS_MS = Object.freeze([3000, 10000]);
+/**
+ * 결과 코드가 일시(transient) 코드인가 — `KAPT_TRANSIENT_CODES` 와 같은 기준(세션548 검사 🟡 — 실거래·응급실 수집기가
+ * 이 기준과 `KAPT_TRANSIENT_RETRY_DELAYS_MS` 로 다시 부른다). 숫자 코드는 자릿수를 맞춰 본다("4"·"04"·"004" → "04" —
+ * 실거래 새 창구는 정상을 "000" 세 자리로 준다).
+ * @param {unknown} code
+ * @returns {boolean}
+ */
+export function isTransientResultCode(code) {
+  const t = code == null ? "" : String(code).trim();
+  if (!t) return false;
+  return KAPT_TRANSIENT_CODES.includes(/^\d+$/.test(t) ? String(Number(t)).padStart(2, "0") : t);
+}
 /** 한 회차에서 연속 실패가 이만큼이면 회차를 멈춘다(`createKaptFailureGate`). */
 export const KAPT_MAX_CONSECUTIVE_FAILS = 5;
 /** 03 = 자료 없음 — 실패가 아니라 빈 결과. */

@@ -100,13 +100,18 @@ export const SIDO_REGIONS = {
 /**
  * 행안부 응답이 오류 봉투면 사유 문자열, 쓸 수 있으면 null.
  * 이 창구는 HTTP 200 + resultCode "10"(자료 없음)·"11"(인자 누락)을 준다(2026-09-11·08-27 실측 —
- * docs/superpowers/specs/2026-09-11-population-sido-aggregation-fix.md §0-1). 정상 = 0 으로만 된 코드.
+ * docs/superpowers/specs/2026-09-11-population-sido-aggregation-fix.md §0-1).
+ * 자료 줄(normalizeItems)이 하나라도 있으면 코드와 무관하게 정상(null). 줄이 비었을 때만 코드로 가린다 —
+ * 0 으로만 된 코드 = 자료 없음 정상(빈) · 그 밖 = 오류 · 코드도 없음 = 「모양 모름」.
  * 코드 자리는 `Response` 바로 아래나 그 머리(head·header) — 둘 다 본다. 공공데이터포털 공통 봉투
- * (`cmmMsgHeader.returnReasonCode`)도 본다. 코드가 없는데 줄도 없으면 「모양 모름」.
+ * (`cmmMsgHeader.returnReasonCode`)도 본다.
  * @param {any} json
  * @returns {string | null}
  */
 export function moisResponseError(json) {
+  // 줄 먼저(세션548 검사 🟠): 이 창구의 정상 코드 값을 저장소·공식 문서로 확인하지 못했다. 정상 코드가
+  // "NORMAL_SERVICE"·"INFO-000" 같은 글자여도 자료가 오면 실패로 빠지지 않게 한다.
+  if (normalizeItems(json).length) return null;
   const root = json?.Response ?? json?.response;
   /** @type {any} */
   let code = null;
@@ -126,7 +131,7 @@ export function moisResponseError(json) {
   if (code == null && env && typeof env === "object") { code = env.returnReasonCode; msg = env.returnAuthMsg ?? env.errMsg; }
   const c = code == null ? "" : String(code).trim();
   if (c) return /^0+$/.test(c) ? null : `resultCode ${c}${msg ? ` ${msg}` : ""}`;
-  return normalizeItems(json).length ? null : "응답 모양 모름 (resultCode·item 없음)";
+  return "응답 모양 모름 (resultCode·item 없음)";
 }
 
 // ── 인구 데이터 조회 (시도코드별 순회, lv=2 시군구) ───────────
@@ -707,6 +712,8 @@ async function main() {
   const rows = excluded.rows;
   if (failedSido.length) {
     logError("data", `받기 실패 시도 ${failedSido.length}곳(${failedSido.join(", ")}) → ${excluded.blocked.join("·")} 행 ${allRows.length - rows.length}건은 쓰지 않음(기존 값 유지). 회차는 실패로 끝낸다`);
+    // 러너(kosis-local-runner)는 실패해도 처리일을 기록해 이 달을 자동으로 다시 받지 않는다 — 사람이 다시 돌린다.
+    logError("data", `그 달 다시 받기: node scripts/collectors/population.mjs --target=${curYear}${String(curMonth).padStart(2, "0")} 그리고 node scripts/collectors/population-sex-age.mjs (성연령은 --target 이 없어 대상 = 실행일 −2개월 — 같은 달 안에 돌려야 이 달이다)`);
   }
 
   log("calc", `${rows.length}건 계산 완료`);

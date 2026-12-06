@@ -17,6 +17,7 @@ import {
   getLawdCd, normalizeGu, budgetExceeded, selectAll, GU_LAWD_CODES,
 } from "./_shared.mjs";
 import { buildDealRow, isOwnershipRight, dealKey, saveDealsForKey } from "./_trade-deals.mjs";
+import { KAPT_TRANSIENT_RETRY_DELAYS_MS, isTransientResultCode } from "./_molit-api.mjs";
 import { randomUUID } from "node:crypto";
 
 loadEnv();
@@ -50,6 +51,16 @@ function extractItems(xml) {
 }
 
 /**
+ * XML 응답의 결과 코드(`<resultCode>`, 없으면 공통 봉투 `<returnReasonCode>`). 없으면 "".
+ * @param {string} xml
+ * @returns {string}
+ */
+export function xmlResultCode(xml) {
+  return (/<resultCode>\s*([^<\s]*)\s*<\/resultCode>/.exec(xml)?.[1]
+    ?? /<returnReasonCode>\s*([^<\s]*)\s*<\/returnReasonCode>/.exec(xml)?.[1] ?? "").trim();
+}
+
+/**
  * 세션 548: XML 응답의 결과 코드가 정상이 아니면 던진다(HTTP 200 + 오류 봉투 = 빈 성공이 아니다).
  * 정상 = 0 으로만 된 코드(실거래 새 창구 "000" · 옛 창구 "00" — 2u `backend/crawler/public_data_api.py`
  * 와 같은 판정). 공공데이터포털 공통 봉투는 `<returnReasonCode>`. 코드가 아예 없으면 지금처럼 통과
@@ -57,8 +68,7 @@ function extractItems(xml) {
  * @param {string} xml
  */
 export function assertXmlResultOk(xml) {
-  const code = (/<resultCode>\s*([^<\s]*)\s*<\/resultCode>/.exec(xml)?.[1]
-    ?? /<returnReasonCode>\s*([^<\s]*)\s*<\/returnReasonCode>/.exec(xml)?.[1] ?? "").trim();
+  const code = xmlResultCode(xml);
   if (code && !/^0+$/.test(code)) {
     const msg = /<(?:resultMsg|returnAuthMsg|errMsg)>([^<]*)<\//.exec(xml)?.[1] ?? "";
     throw new Error(`결과 코드 ${code}${msg ? ` ${msg}` : ""}`);
@@ -158,12 +168,21 @@ function buildApiUrl(endpoint, lawdCd, month) {
 }
 
 /**
+ * 세션548 검사 🟡: 결과 코드가 잠깐 오류(`_molit-api.mjs` `isTransientResultCode` — 01·02·04·05·99)면 같은 요청을
+ * `KAPT_TRANSIENT_RETRY_DELAYS_MS`(3초·10초)만큼 쉬고 다시 부른다(`molitApiCall` 과 같은 기준). 끝까지 같으면
+ * 마지막 응답을 그대로 돌려줘 `assertXmlResultOk` 가 실패로 센다. 영구 오류(22·30 등)는 다시 부르지 않는다.
  * @param {string} url
  * @returns {Promise<string | null>}
  */
 async function fetchXml(url) {
-  const res = await fetchWithRetry(url, { headers: { "User-Agent": "Mozilla/5.0" } });
-  return res ? await res.text() : null;
+  for (let i = 0; ; i++) {
+    const res = await fetchWithRetry(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+    const xml = res ? await res.text() : null;
+    const code = xml ? xmlResultCode(xml) : "";
+    if (!isTransientResultCode(code) || i >= KAPT_TRANSIENT_RETRY_DELAYS_MS.length) return xml;
+    log(PHASE, `  결과 코드 ${code}(잠깐 오류) — ${KAPT_TRANSIENT_RETRY_DELAYS_MS[i] / 1000}초 뒤 다시 (${i + 1}/${KAPT_TRANSIENT_RETRY_DELAYS_MS.length})`);
+    await sleep(KAPT_TRANSIENT_RETRY_DELAYS_MS[i]);
+  }
 }
 
 /**
