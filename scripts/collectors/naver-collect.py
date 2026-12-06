@@ -207,7 +207,8 @@ def mark_visit(visits,cn,nf,now=None):
     return True
 def run_status(failed,budget_hit):
     """collector_runs.status — 실패가 있으면 failure(세션548). 시간 상한(partial)보다 앞선다: 상한은
-    거의 매 회차 걸려 partial 이 실패를 가리고, 감시 ⑬ 은 failure 만 본다(partial 은 정상 중단으로 침묵)."""
+    거의 매 회차 걸려 partial 이 실패를 가리고, 감시 ⑬ 은 failure 만 본다(partial 은 정상 중단으로 침묵).
+    단, ⑬ 비율의 ok 는 매물 수라 단지 몇 곳 실패로는 문턱을 거의 못 넘는다."""
     if failed>0:return "failure"
     return "partial" if budget_hit else "success"
 def thr(s=5.0):

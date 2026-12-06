@@ -294,6 +294,10 @@ export async function enrichWithNeis(nearbySchools) {
 // ── Phase 3: 학교알리미 학생수 보강 ────────────────────────────
 /** 학교알리미 캐시 — "sidoCode|sggCode" → Map<normalizedName, { students, classes }> */
 const studentCache = new Map();
+/** 이번 회차(프로세스) 안에서 받기 실패한 지역 — 같은 지역을 단지마다 다시 받지 않는다.
+ * 세션548 검사 🟠: 장애일에 단지마다 학교알리미를 재시도해 240분 잡이 강제 종료되던 길을 막는다.
+ * 성공 캐시와 달리 프로세스가 끝나면 사라진다(다음 회차는 다시 시도). */
+const studentFailCache = new Set();
 let schoolInfoApiCalls = 0;
 
 /** 학교급 코드 → nearby_schools type 매핑 */
@@ -349,12 +353,17 @@ export async function fetchStudentBulk(sidoCode, sggCode, schulKndCode) {
 async function ensureStudentCache(sidoCode, sggCode) {
   const cacheKey = `${sidoCode}|${sggCode}`;
   if (studentCache.has(cacheKey)) return studentCache.get(cacheKey);
+  // 세션548 검사 🟠: 이번 회차에 이미 실패한 지역은 다시 받지 않고 바로 던진다.
+  if (studentFailCache.has(cacheKey)) throw new Error(`학교알리미 받기 실패(이번 회차에 이미 실패한 지역) (${sidoCode}/${sggCode}) — 밀도 보정 없이 채점하지 않음`);
 
   const merged = new Map();
   for (const knd of ["02", "03", "04"]) {
     const map = await fetchStudentBulk(sidoCode, sggCode, knd);
     await sleep(200); // rate limit 준수
-    if (!map) throw new Error(`학교알리미 받기 실패 (${sidoCode}/${sggCode}/${knd}) — 밀도 보정 없이 채점하지 않음`);
+    if (!map) {
+      studentFailCache.add(cacheKey);
+      throw new Error(`학교알리미 받기 실패 (${sidoCode}/${sggCode}/${knd}) — 밀도 보정 없이 채점하지 않음`);
+    }
     for (const [k, v] of map) merged.set(k, v);
   }
   studentCache.set(cacheKey, merged);
@@ -901,8 +910,9 @@ async function main() {
   rpt.fail(failed);
   const result = rpt.summary();  // 세션 327: graceful 중단 시 status=partial 자동 판정
   await recordCollectorRun(PHASE, result);
-  // 세션548: 실패가 있으면 exit 1 — 워크플로가 빨강으로 알게(incremental 워크플로의 이 단계는
-  // continue-on-error 라 뒤 단계는 그대로 돈다).
+  // 세션548: 실패가 있으면 exit 1. collect-schools.yml 에서는 워크플로가 빨강이 되지만, incremental
+  // 워크플로의 이 단계는 continue-on-error 라 잡이 초록이고 뒤 단계도 그대로 돈다. 소수 단지 실패는
+  // 감시 ⑬ 문턱(10%) 아래라 알림이 안 갈 수 있다.
   if (failed > 0) process.exit(1);
 }
 

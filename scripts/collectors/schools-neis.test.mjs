@@ -1277,8 +1277,26 @@ describe("NEIS·학교알리미 받기 실패는 던지고 캐시하지 않는�
     fetchMock.mockResolvedValue(ok({ resultCode: "fail", list: null }));
     const schools = [{ name: "가상초등학교", type: "초", distance: 300 }];
     await expect(mod.enrichWithStudents(schools, "11", "11680")).rejects.toThrow(/학교알리미 받기 실패/);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // 첫 학교급에서 멈췄다
+    // 성공 캐시에는 안 넣는다 — 다른 지역은 정상으로 받아진다(아래 시험)
+  });
+
+  it("★ 이번 회차에 실패한 지역은 두 번째 호출이 학교알리미를 다시 부르지 않고 실패한다 · 다른 지역은 영향 없음", async () => {
+    const { mod, fetchMock } = await fresh();
+    fetchMock.mockResolvedValue(ok({ resultCode: "fail", list: null }));
+    const schools = [{ name: "가상초등학교", type: "초", distance: 300 }];
+    await expect(mod.enrichWithStudents(schools, "11", "11680")).rejects.toThrow(/받기 실패 \(11\/11680\/02\)/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // 같은 지역 두 번째 — 호출 횟수가 늘지 않고 같은 꼴 오류
+    await expect(mod.enrichWithStudents(schools, "11", "11680")).rejects.toThrow(/이번 회차에 이미 실패한 지역/);
     await expect(mod.enrichWithStudents(schools, "11", "11680")).rejects.toThrow(/학교알리미 받기 실패/);
-    expect(fetchMock).toHaveBeenCalledTimes(2); // 첫 학교급에서 멈추고, 실패를 캐시하지 않았다
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // 다른 지역은 막히지 않는다 — 정상 응답 3번이면 3번 부른다
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(ok({ resultCode: "success", list: [{ SCHUL_NM: "가상초등학교", COL_S_SUM: "600", COL_C_SUM: "24" }] }));
+    const got = await mod.enrichWithStudents(schools, "11", "11710");
+    expect(got[0].students).toBe(600);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("학교알리미 정상(빈 목록 포함)이면 학생수를 붙이고 3개 학교급을 다 받는다 (양성 대조)", async () => {
