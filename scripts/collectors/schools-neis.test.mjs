@@ -1272,7 +1272,7 @@ describe("NEIS·학교알리미 받기 실패는 던지고 캐시하지 않는�
     await expect(mod.enrichWithNeis([{ name: "대전탄방초등학교", type: "초", distance: 300 }])).rejects.toThrow(/ERROR-290/);
   });
 
-  it("★ 학교알리미 비정상 응답 → enrichWithStudents 가 던지고, 같은 지역 다음 단지가 다시 받는다", async () => {
+  it("★ 학교알리미 비정상 응답 → enrichWithStudents 가 던지고, 같은 지역 다음 단지는 이번 회차에 다시 받지 않는다(세션548 B 보완)", async () => {
     const { mod, fetchMock } = await fresh();
     fetchMock.mockResolvedValue(ok({ resultCode: "fail", list: null }));
     const schools = [{ name: "가상초등학교", type: "초", distance: 300 }];
