@@ -27,7 +27,7 @@ const {
   SIDO_CODE, MIN_SIMILARITY, REQUEST_DELAY,
   API_LIST_BASE, API_DETAIL_BASE,
   KAPT_MIN_INTERVAL_MS, KAPT_LIST_PAGE_SIZE, KaptResultError,
-  KAPT_TRANSIENT_RETRY_DELAYS_MS, KAPT_MAX_CONSECUTIVE_FAILS, createKaptFailureGate, kaptTransientRetryCount,
+  KAPT_TRANSIENT_RETRY_DELAYS_MS, KAPT_MAX_CONSECUTIVE_FAILS, createKaptFailureGate, kaptTransientRetryCount, isTransientResultCode,
 } = await import("./_molit-api.mjs");
 const { sleep } = /** @type {any} */ (await import("./_shared.mjs"));
 
@@ -641,5 +641,18 @@ describe("K-apt 실제 호출 간격 — 가상 시계", () => {
     await molitApiCall("t", API_DETAIL_BASE, "getAphusBassInfoV5", { kaptCode: "T" }, "k");
     expect(gaps(calls)[0]).toBeGreaterThanOrEqual(3000);
     expect(gaps(calls)[1]).toBeGreaterThanOrEqual(10000);
+  });
+});
+
+// 세션548 재검사 R-1: 실거래 새 창구 세 자리 코드도 같은 잠깐 오류 목록으로 맞춘다
+describe("isTransientResultCode — 자릿수 맞추기", () => {
+  it("정상 000·00·0 은 잠깐 오류가 아니다", () => {
+    for (const c of ["000", "00", "0", 0]) expect(isTransientResultCode(c)).toBe(false);
+  });
+  it("004·04·4·숫자 4 는 잠깐 오류다", () => {
+    for (const c of ["004", "04", "4", 4]) expect(isTransientResultCode(c)).toBe(true);
+  });
+  it("글자 코드·빈 값·영구 오류는 잠깐 오류가 아니다", () => {
+    for (const c of ["INFO-04", "", null, undefined, "30", "030"]) expect(isTransientResultCode(c)).toBe(false);
   });
 });
