@@ -9,7 +9,9 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
   return { ...orig, loadEnv: vi.fn(), getMibuyangSupabase: vi.fn(), getSupabase: vi.fn() };
 });
 
-const { resolveRegion, parseGu, parseSexAge, AGE_BUCKETS, pickCanonicalRows, normalizeItems } = await import("./population-sex-age.mjs");
+// 세션 548: fetchSexAge 는 키가 없으면 던진다 — 가짜 키(가짜 fetcher 로만 쓰인다)를 import 전에 넣는다
+vi.stubEnv("MOIS_SEX_AGE_KEY", "test-key");
+const { resolveRegion, parseGu, parseSexAge, AGE_BUCKETS, pickCanonicalRows, normalizeItems, moisResponseError, fetchSexAge } = await import("./population-sex-age.mjs");
 
 describe("resolveRegion", () => {
   it("'서울특별시' → '서울'", () => {
@@ -285,5 +287,52 @@ describe("resolveRegion — 모호하면 판정하지 않는다 (세션545)", ()
     expect(resolveRegion("전라남도")).toBe("전남");
     expect(resolveRegion("광주광역시")).toBe("광주");
     expect(resolveRegion("서울시")).toBe("서울");
+  });
+});
+
+// ── 세션 548: 시도 받기 실패는 「그 시도 0건」이 아니다 ──
+describe("moisResponseError — 오류 봉투 판정 (세션 548)", () => {
+  it("정상 코드 + 줄 → null · 코드 10 → 오류 · 코드도 줄도 없음 → 모양 모름", () => {
+    expect(moisResponseError({ Response: { head: { resultCode: "0" }, items: { item: { ctpvNm: "서울특별시" } } } })).toBeNull();
+    expect(moisResponseError({ Response: { head: { resultCode: "10", resultMsg: "NODATA_ERROR" } } })).toBe("resultCode 10 NODATA_ERROR");
+    expect(moisResponseError({ Response: { items: {} } })).toMatch(/모양 모름/);
+  });
+  // 세션548 검사 🟠: 정상 코드 값을 확인 못 했다 — 줄이 오면 코드가 무엇이든 정상
+  it("줄 있음 + NORMAL_SERVICE·INFO-000 → null · 줄 없음 + 10 → 오류 · 줄 없음 + 00 → 정상(빈)", () => {
+    expect(moisResponseError({ Response: { head: { resultCode: "NORMAL_SERVICE" }, items: { item: { ctpvNm: "서울특별시" } } } })).toBeNull();
+    expect(moisResponseError({ Response: { header: { resultCode: "INFO-000" }, items: { item: [{ ctpvNm: "서울특별시" }] } } })).toBeNull();
+    expect(moisResponseError({ Response: { header: { resultCode: "10" }, items: "" } })).toMatch(/^resultCode 10/);
+    expect(moisResponseError({ Response: { header: { resultCode: "00" }, items: "" } })).toBeNull();
+  });
+});
+
+describe("fetchSexAge — 시도별 실패 목록 (세션 548)", () => {
+  const okJson = { Response: { head: { resultCode: "0" }, items: { item: [{ ctpvNm: "서울특별시", sggNm: "종로구" }] } } };
+  it("다 정상이면 실패 0 · 줄 16", async () => {
+    const r = await fetchSexAge(2026, 7, { fetcher: async () => ({ json: async () => okJson }), delayMs: 0 });
+    expect(r.failed).toEqual([]);
+    expect(r.items).toHaveLength(16);
+  });
+  it("오류 봉투·예외인 시도는 실패 목록에, 그 시도 줄은 모으지 않는다", async () => {
+    const r = await fetchSexAge(2026, 7, {
+      delayMs: 0,
+      fetcher: async (/** @type {string} */ url) => {
+        if (url.includes("stdgCd=4100000000")) return { json: async () => ({ Response: { header: { resultCode: "22" }, items: "" } }) };
+        if (url.includes("stdgCd=5000000000")) throw new Error("HTTP 500");
+        return { json: async () => okJson };
+      },
+    });
+    expect(r.failed).toEqual(["4100000000", "5000000000"]);
+    expect(r.items).toHaveLength(14);
+    expect(r.items.some((i) => i.ctpvNm === "경기도")).toBe(false);
+  });
+  it("배선 — main 이 실패 시도가 있으면 rpt.fail 로 회차를 실패시킨다", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("./population-sex-age.mjs", import.meta.url), "utf8");
+    const main = src.slice(src.indexOf("async function main()"));
+    expect(main).toMatch(/const \{ items, failed: failedSido \} = await fetchSexAge\(curYear, curMonth\);/);
+    const fail = main.search(/if \(failedSido\.length\) rpt\.fail\(failedSido\.length\);/);
+    expect(fail).toBeGreaterThan(0);
+    expect(fail).toBeLessThan(main.indexOf("rpt.summary()"));
   });
 });

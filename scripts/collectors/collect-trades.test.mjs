@@ -24,9 +24,9 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
 });
 
 const { getLawdCd, extractItems, getTag, TRADE_CONFIGS, buildApiUrl, parseOnlyFilter, fetchTradeRows, tradeRowGu,
-  collectRegion, groupDealsByKey, makeDealSaver } = await import("./collect-trades.mjs");
+  collectRegion, groupDealsByKey, makeDealSaver, assertXmlResultOk, summarizeApiFailures } = await import("./collect-trades.mjs");
 const { fakeSb } = await import("./__fixtures__/trade-deals/fake-sb.mjs");
-const { GU_LAWD_CODES } = await import("./_shared.mjs");
+const { GU_LAWD_CODES, sleep: sleepMock } = await import("./_shared.mjs");
 
 describe("parseOnlyFilter (세션94 단계 C)", () => {
   it("--only=경기:화성시 → '경기:화성시'", () => {
@@ -592,5 +592,121 @@ describe("makeDealSaver — dry-run · 같은 코드 두 번 · 표 없음 · �
     await s.onDeals("11680", "sale", /** @type {any} */ (result("11680", "sale", 2)));
     expect(s.stats).toMatchObject({ heldKeys: 1, failKeys: 0, inserted: 0 });
     expect(s.heldKeySamples).toEqual(["11680|202608|sale(2<10/2)"]);
+  });
+});
+
+// ── 세션 548: HTTP 200 + 오류 봉투는 빈 성공이 아니고, 일부 실패여도 회차는 실패다 ──
+describe("assertXmlResultOk — 결과 코드 (세션 548)", () => {
+  it("정상 코드 000(새 창구)·00(옛 창구)·코드 없음은 통과", () => {
+    expect(() => assertXmlResultOk("<response><header><resultCode>000</resultCode><resultMsg>OK</resultMsg></header><body><items/></body></response>")).not.toThrow();
+    expect(() => assertXmlResultOk("<response><header><resultCode>00</resultCode></header></response>")).not.toThrow();
+    expect(() => assertXmlResultOk("<response><body><items></items></body></response>")).not.toThrow();
+  });
+  it("resultCode 22(한도 초과)면 던진다", () => {
+    expect(() => assertXmlResultOk("<response><header><resultCode>22</resultCode><resultMsg>LIMITED NUMBER OF SERVICE REQUESTS EXCEEDS ERROR.</resultMsg></header></response>"))
+      .toThrow("결과 코드 22 LIMITED");
+  });
+  it("공통 봉투 returnReasonCode 30 이면 던진다", () => {
+    expect(() => assertXmlResultOk("<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>"))
+      .toThrow("결과 코드 30");
+  });
+});
+
+describe("fetchTradeRows · collectRegion — 오류 봉투는 실패로 센다 (세션 548)", () => {
+  const item = "<item><aptNm>가</aptNm><excluUseAr>84.99</excluUseAr><dealAmount>50,000</dealAmount><floor>10</floor><buildYear>2020</buildYear><umdNm>청운동</umdNm></item>";
+  const okXml = `<response><header><resultCode>000</resultCode><resultMsg>OK</resultMsg></header><body><items>${item}</items></body></response>`;
+  const envXml = "<response><header><resultCode>22</resultCode><resultMsg>LIMITED NUMBER OF SERVICE REQUESTS EXCEEDS ERROR.</resultMsg></header></response>";
+
+  it("정상 코드 000 + 1건이면 실패 0 · 행 1", async () => {
+    fetchMock.mockResolvedValue({ ok: true, text: async () => okXml });
+    const r = await fetchTradeRows("11110", ["202607"], "sale", { region: "서울", gu: "종로구" }, new Set(), false);
+    expect(r.rows).toHaveLength(1);
+    expect(r.apiFails).toBe(0);
+    expect(r.failures).toEqual([]);
+  });
+
+  it("정상 코드 000 + 0건(진짜 빈 달)은 실패가 아니다", async () => {
+    fetchMock.mockResolvedValue({ ok: true, text: async () => "<response><header><resultCode>000</resultCode></header><body><items/></body></response>" });
+    const r = await fetchTradeRows("11110", ["202607"], "sale", { region: "서울", gu: "종로구" }, new Set(), false);
+    expect(r.rows).toEqual([]);
+    expect(r.apiFails).toBe(0);
+  });
+
+  it("HTTP 200 + resultCode 22 이면 그 달은 실패(빈 성공 아님) — 목록에 시군구/월/종류", async () => {
+    fetchMock.mockResolvedValue({ ok: true, text: async () => envXml });
+    const r = await fetchTradeRows("11110", ["202607", "202606"], "jeonse", { region: "서울", gu: "종로구" }, new Set(), false);
+    expect(r.apiCalls).toBe(0);
+    expect(r.apiFails).toBe(2);
+    expect(r.failures).toEqual(["11110/202607/jeonse", "11110/202606/jeonse"]);
+    expect(r.deals).toEqual([]);
+  });
+
+  it("일부 달만 실패 — 받은 달 행은 남고 실패 달만 목록에 (덜 받음)", async () => {
+    fetchMock.mockImplementation(async (/** @type {string} */ url) => ({ ok: true, text: async () => (url.includes("DEAL_YMD=202606") ? envXml : okXml) }));
+    const r = await collectRegion({ region: "서울", gu: "종로구" }, ["11110"], ["202607", "202606"], { seen: new Set(), fallbackUsed: false });
+    expect(r.rows.length).toBeGreaterThan(0);
+    expect(r.failures).toEqual(["11110/202606/sale", "11110/202606/jeonse", "11110/202606/presale"]);
+    expect(r.apiFails).toBe(3);
+  });
+});
+
+// ── 세션548 검사 🟡: 잠깐 오류 코드(_molit-api 기준 01·02·04·05·99)는 3초·10초 쉬고 다시 부른다 ──
+describe("fetchTradeRows — 잠깐 오류 코드는 다시 부른다 (세션548 검사 🟡)", () => {
+  const item = "<item><aptNm>가</aptNm><excluUseAr>84.99</excluUseAr><dealAmount>50,000</dealAmount><floor>10</floor><buildYear>2020</buildYear><umdNm>청운동</umdNm></item>";
+  const okXml = `<response><header><resultCode>000</resultCode></header><body><items>${item}</items></body></response>`;
+  const codeXml = (/** @type {string} */ c) => `<response><header><resultCode>${c}</resultCode><resultMsg>X</resultMsg></header></response>`;
+  const rg = { region: "서울", gu: "종로구" };
+
+  it("04 한 번 뒤 정상 → 성공 · 같은 주소를 3초 쉬고 다시", async () => {
+    fetchMock.mockReset();
+    vi.mocked(sleepMock).mockClear();
+    let n = 0;
+    fetchMock.mockImplementation(async () => ({ ok: true, text: async () => (n++ === 0 ? codeXml("04") : okXml) }));
+    const r = await fetchTradeRows("11110", ["202607"], "sale", rg, new Set(), false);
+    expect(r.apiFails).toBe(0);
+    expect(r.rows).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe(fetchMock.mock.calls[0][0]);
+    expect(sleepMock).toHaveBeenCalledWith(3000);
+  });
+
+  it("계속 04 → 세 번 부른 뒤 그 달은 실패", async () => {
+    fetchMock.mockReset();
+    vi.mocked(sleepMock).mockClear();
+    fetchMock.mockResolvedValue({ ok: true, text: async () => codeXml("04") });
+    const r = await fetchTradeRows("11110", ["202607"], "jeonse", rg, new Set(), false);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sleepMock).toHaveBeenCalledWith(3000);
+    expect(sleepMock).toHaveBeenCalledWith(10000);
+    expect(r.apiFails).toBe(1);
+    expect(r.failures).toEqual(["11110/202607/jeonse"]);
+  });
+
+  it("영구 오류(30 키 미등록)는 다시 안 부르고 바로 실패", async () => {
+    fetchMock.mockReset();
+    vi.mocked(sleepMock).mockClear();
+    fetchMock.mockResolvedValue({ ok: true, text: async () => "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>" });
+    const r = await fetchTradeRows("11110", ["202607"], "jeonse", rg, new Set(), false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sleepMock).not.toHaveBeenCalledWith(3000);
+    expect(r.apiFails).toBe(1);
+  });
+});
+
+describe("summarizeApiFailures (세션 548)", () => {
+  it("실패 없으면 null", () => { expect(summarizeApiFailures([])).toBeNull(); });
+  it("상한을 넘으면 앞 N개 + 외 개수", () => {
+    expect(summarizeApiFailures(["a", "b", "c"], 2)).toBe("API 실패 3건 (시군구/월/종류): a, b 외 1개");
+  });
+});
+
+// main 은 DB·러너에 묶여 직접 못 돌린다 — 저장 뒤 「일부 실패면 회차 실패」 배선을 소스 글자로 본다.
+describe("main — 일부 API 실패여도 회차는 실패로 끝난다 (세션 548)", () => {
+  const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "collect-trades.mjs"), "utf8");
+  it("trades 저장 뒤 rpt.summary() 전에 apiFails > 0 이면 rpt.fail(apiFails)", () => {
+    const tail = src.slice(src.indexOf('log(PHASE, "trades 테이블 저장 중'));
+    const guard = tail.search(/if \(apiFails > 0\) \{[\s\S]{0,400}?rpt\.fail\(apiFails\);/);
+    expect(guard).toBeGreaterThan(0);
+    expect(guard).toBeLessThan(tail.indexOf("rpt.summary()"));
   });
 });
