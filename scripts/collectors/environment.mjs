@@ -60,46 +60,56 @@ async function searchKeyword(lat, lng, keyword) {
     headers: { Authorization: `KakaoAK ${kakaoKey}` },
   });
   const data = /** @type {{ documents?: KakaoPlaceItem[] }} */ (await res.json());
-  return data.documents || [];
+  // 세션548: documents 가 없는 200 은 0건이 아니라 모양 이상 — 0건으로 받으면 "천공" 근거가 된다.
+  if (!Array.isArray(data?.documents)) throw new Error("응답에 documents 배열이 없음");
+  return data.documents;
 }
 
 // ── 조망 판정 ───────────────────────────────────────────────
 /**
+ * 세션548: **질의가 하나라도 오류면 "없음"을 단정하지 않는다.** 옛 코드는 전부 오류일 때만 null 이라,
+ * 일부가 429 로 죽고 나머지가 0건이면 "천공"(주변에 물·공원 없음)을 apartments.view 에 썼다 —
+ * 오류 난 질의가 바로 그 하천·공원이었을 수 있다. 판정이 서는 것은 "찾았다"뿐이다:
+ *   - 블루 질의 하나라도 결과가 있으면 블루(블루가 최우선이라 다른 질의 오류와 무관)
+ *   - 블루 질의에 오류가 있었으면 그린·천공은 단정 못 함 → null(그린 질의도 안 부른다)
+ *   - 그린 질의 하나라도 결과가 있으면 그린 / 그린 질의에 오류가 있었으면 천공 단정 못 함 → null
+ * null 은 호출부에서 fail 로 세고 DB 에 안 쓴다(view 가 비어 다음 회차가 다시 본다).
  * @param {number} lat
  * @param {number} lng
+ * @param {(lat: number, lng: number, keyword: string) => Promise<KakaoPlaceItem[]>} [search] 시험용 주입
  * @returns {Promise<"블루"|"그린"|"천공"|null>}
  */
-async function classifyView(lat, lng) {
-  let errors = 0;
+export async function classifyView(lat, lng, search = searchKeyword) {
+  let blueErrors = 0;
+  let greenErrors = 0;
 
   // 블루 체크
   for (const kw of BLUE_KEYWORDS) {
     try {
-      const results = await searchKeyword(lat, lng, kw);
+      const results = await search(lat, lng, kw);
       if (results.length > 0) return "블루";
     } catch (err) {
-      errors++;
+      blueErrors++;
       const msg = err instanceof Error ? err.message : String(err);
       logError("classify", `블루 "${kw}": ${msg}`);
     }
     await sleep(80);
   }
+  if (blueErrors > 0) return null; // 블루를 다 못 봤다 — 그린·천공 단정 불가
 
   // 그린 체크
   for (const kw of GREEN_KEYWORDS) {
     try {
-      const results = await searchKeyword(lat, lng, kw);
+      const results = await search(lat, lng, kw);
       if (results.length > 0) return "그린";
     } catch (err) {
-      errors++;
+      greenErrors++;
       const msg = err instanceof Error ? err.message : String(err);
       logError("classify", `그린 "${kw}": ${msg}`);
     }
     await sleep(80);
   }
-
-  // 모든 키워드가 에러면 판정 불가 → null 반환 (DB 미기록)
-  if (errors === BLUE_KEYWORDS.length + GREEN_KEYWORDS.length) return null;
+  if (greenErrors > 0) return null; // 그린을 다 못 봤다 — 천공 단정 불가
 
   return "천공";
 }
@@ -154,7 +164,7 @@ async function main() {
       const view = await classifyView(Number(apt.lat), Number(apt.lng));
       // API 가 통째로 실패해 판정 불가인 것은 skip 이 아니라 fail — 이걸 skip 으로 세면
       // "전부 실패해서 0건" 이 "바뀔 게 없어서 0건" 으로 위장된다(세션 503 실거래 사고).
-      if (view == null) { logError("skip", `${apt.name}: API 전체 실패, 판정 불가`); processed++; rpt.fail(); continue; }
+      if (view == null) { logError("skip", `${apt.name}: 키워드 질의 오류, 판정 불가`); processed++; rpt.fail(); continue; }
       updates.push({ id: apt.id, view });
       counts[view]++;
     } catch (err) {

@@ -426,7 +426,9 @@ async function main() {
         // 주소가 블록식이라 안 잡히면 단지명으로 — 카테고리·시도+시군구·유사도 게이트 통과분만.
         const byName = await geocodeApartmentByName(
           { name: cand.name, sido: cand.region, gu: cand.gu },
-          { fetchDocs: (q) => fetchKakaoKeywordDocs(q, KAKAO_KEY) },
+          // `?? []` = 받기 실패(null)를 옛 동작대로 "못 찾음"으로 접는다 — 세션548 에 헬퍼가
+          // null/[] 를 가르게 바뀌었지만 이 수집기의 동작(좌표 없이 중복 판정)은 그대로 둔다.
+          { fetchDocs: async (q) => (await fetchKakaoKeywordDocs(q, KAKAO_KEY)) ?? [] },
         );
         if (byName) {
           geo = { lat: byName.lat, lng: byName.lng };

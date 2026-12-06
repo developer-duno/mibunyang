@@ -371,6 +371,27 @@ describe("geocodeApartmentByName — 질의 순서와 tier", () => {
     expect(sleepMock).toHaveBeenCalledTimes(2);
     expect(sleepMock).toHaveBeenCalledWith(100);
   });
+
+  // 세션548: 받기 실패(null)는 "못 찾음(null 반환)"이 아니라 예외 — 호출자가 실패로 센다.
+  it("★ fetchDocs 가 null(받기 실패)이면 던지고 남은 질의는 안 부른다", async () => {
+    /** @type {string[]} */
+    const queries = [];
+    const fetchDocs = async (/** @type {string} */ q) => { queries.push(q); return null; };
+    await expect(geocodeApartmentByName(
+      { name: "힐스테이트 오룡 42블록", sido: "전남", gu: "무안군" },
+      { fetchDocs, sleepMs: 0 },
+    )).rejects.toThrow(/받기 실패/);
+    expect(queries).toEqual(["전남 무안군 힐스테이트 오룡 42블록"]);
+  });
+
+  it("★ 2차에서 실패해도 던진다 (1차 0건 뒤 장애)", async () => {
+    let n = 0;
+    const fetchDocs = async () => (n++ === 0 ? [] : null);
+    await expect(geocodeApartmentByName(
+      { name: "힐스테이트 몬테로이", sido: "경기", gu: "용인시 처인구" },
+      { fetchDocs, sleepMs: 0 },
+    )).rejects.toThrow(/받기 실패/);
+  });
 });
 
 describe("fetchKakaoKeywordDocs", () => {
@@ -384,21 +405,27 @@ describe("fetchKakaoKeywordDocs", () => {
       return { ok: true, json: async () => ({ documents: [doc(NAME, "서울 강서구 등촌동 1")] }) };
     });
     const got = await fetchKakaoKeywordDocs("등촌역 한울", "k");
-    expect(got.length).toBe(1);
+    expect(got?.length).toBe(1);
     expect(urls[0]).toContain("size=15");
     expect(urls[0]).toContain("keyword.json");
   });
 
   // 아래 두 케이스는 `retries: 1` — 기본 3 이면 `fetchWithRetry` 의 지수 백오프(1s·4s) 때문에
   // 테스트가 5초 넘게 잔다. 재시도 정책 자체는 `_shared.test.mjs` 가 지킨다.
-  it("HTTP 비정상이면 빈 배열 (호출자가 '못 찾음'으로 처리)", async () => {
+  // 세션548: 실패 = null, 정상 0건 = []. 옛 코드는 실패도 [] 라 카카오 장애가 "미확정"으로 보였다.
+  it("★ HTTP 비정상(429·403 등 재시도 소진)이면 null — 0건([])이 아니다", async () => {
     vi.stubGlobal("fetch", async () => ({ ok: false, status: 403, json: async () => ({ documents: [doc(NAME, "서울 강서구 등촌동 1")] }) }));
-    expect(await fetchKakaoKeywordDocs("아무거나", "k", { retries: 1 })).toEqual([]);
+    expect(await fetchKakaoKeywordDocs("아무거나", "k", { retries: 1 })).toBeNull();
   });
 
-  it("예외(타임아웃 등)도 빈 배열", async () => {
+  it("★ 예외(타임아웃 등)도 null", async () => {
     vi.stubGlobal("fetch", async () => { throw new Error("timeout"); });
-    expect(await fetchKakaoKeywordDocs("아무거나", "k", { retries: 1 })).toEqual([]);
+    expect(await fetchKakaoKeywordDocs("아무거나", "k", { retries: 1 })).toBeNull();
+  });
+
+  it("★ 카카오가 정상으로 답한 0건(documents: [])은 [] — 실패와 갈린다", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ documents: [], meta: { total_count: 0 } }) }));
+    expect(await fetchKakaoKeywordDocs("아무거나", "k")).toEqual([]);
   });
 
   it("★ 실패는 로그를 남긴다 — 조용한 [] 는 API 장애와 '게이트가 다 거른 0건'을 구분 못 한다", async () => {
@@ -413,9 +440,9 @@ describe("fetchKakaoKeywordDocs", () => {
     }
   });
 
-  it("documents 가 없으면 빈 배열", async () => {
-    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({}) }));
-    expect(await fetchKakaoKeywordDocs("아무거나", "k")).toEqual([]);
+  it("★ documents 배열이 없는 200 응답(모양 이상)도 null", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ errorType: "X", message: "x" }) }));
+    expect(await fetchKakaoKeywordDocs("아무거나", "k")).toBeNull();
   });
 
   // 카카오 size 허용 범위는 1~15. 밖으로 나가면 400 이 오고 그게 `[]` 로 뭉개져

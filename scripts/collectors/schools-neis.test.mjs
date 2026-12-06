@@ -1192,3 +1192,132 @@ describe("--ids 조회 절약 배선 (세션569)", () => {
     expect(upsertIdx).toBeGreaterThan(at); // 실제 쓰기(upsert)보다 앞 = dry-run 분기 안
   });
 });
+
+// ── 세션548: NEIS 오류 봉투·학교알리미 실패는 "정보 없음"이 아니라 실패 ─────
+// 옛 코드: NEIS 실패·오류 봉투(200 + RESULT)를 null 로 캐시 → 회차 내내 그 학교 "정보 없음" 채점 ·
+// 학교알리미 실패 → 빈 Map 캐시 → 밀도 보정(±5) 빠진 school_score 를 upsert 하고 updated_at 갱신(30일 재처리 없음) ·
+// 실패를 skipped 로 세 rpt.fail 0 · exit 0. 지금: 던진다(캐시 안 함) → main 이 그 단지를 실패로 세고 upsert 안 함.
+const { neisRows } = await import("./schools-neis.mjs");
+const NEIS_HEAD_OK = { head: [{ list_total_count: 1 }, { RESULT: { CODE: "INFO-000", MESSAGE: "정상 처리되었습니다." } }] };
+
+describe("neisRows — NEIS 응답 판정 (세션548)", () => {
+  it("정상(head INFO-000 + row) → row 배열", () => {
+    expect(neisRows({ schoolInfo: [NEIS_HEAD_OK, { row: [NEIS_ROW_TANBANG] }] }, "schoolInfo", "t")).toEqual([NEIS_ROW_TANBANG]);
+  });
+  it("자료 없음(맨 위 RESULT INFO-200) → [] (진짜 0건)", () => {
+    expect(neisRows({ RESULT: { CODE: "INFO-200", MESSAGE: "해당하는 데이터가 없습니다." } }, "schoolInfo", "t")).toEqual([]);
+  });
+  it("★ 맨 위 RESULT 가 다른 코드(한도 초과 등)면 던진다 — 0건이 아니다", () => {
+    expect(() => neisRows({ RESULT: { CODE: "ERROR-337", MESSAGE: "일별 트래픽 제한을 넘은 호출입니다." } }, "schoolInfo", "t")).toThrow(/오류 봉투 ERROR-337/);
+  });
+  it("★ head 의 RESULT 가 INFO-000 이 아니면 던진다", () => {
+    expect(() => neisRows({ classInfo: [{ head: [{ RESULT: { CODE: "ERROR-500" } }] }, { row: [] }] }, "classInfo", "t")).toThrow(/ERROR-500/);
+  });
+  it("★ 서비스 배열도 RESULT 도 없으면(모양 이상) 던진다", () => {
+    expect(() => neisRows({}, "schoolInfo", "t")).toThrow(/RESULT 없음/);
+    expect(() => neisRows({ schoolInfo: [NEIS_HEAD_OK, {}] }, "schoolInfo", "t")).toThrow(/모양 이상/);
+  });
+});
+
+describe("NEIS·학교알리미 받기 실패는 던지고 캐시하지 않는다 (세션548)", () => {
+  /** NEIS_KEY·SCHOOLINFO_KEY 를 켠 새 모듈(모듈 상수라 다시 불러와야 한다) */
+  async function fresh() {
+    process.env.NEIS_KEY = "test-neis";
+    process.env.SCHOOLINFO_KEY = "test-si";
+    vi.resetModules();
+    const mod = await import("./schools-neis.mjs");
+    const shared = await import("./_shared.mjs");
+    delete process.env.NEIS_KEY;
+    delete process.env.SCHOOLINFO_KEY;
+    const fetchMock = vi.mocked(shared.fetchWithRetry);
+    fetchMock.mockReset();
+    return { mod, fetchMock };
+  }
+  /** @param {any} body */
+  const ok = (body) => /** @type {any} */ ({ json: async () => body });
+
+  it("★ 학교기본정보 오류 봉투 → 던지고, 다음 호출이 다시 받는다(캐시 안 함)", async () => {
+    const { mod, fetchMock } = await fresh();
+    fetchMock.mockResolvedValue(ok({ RESULT: { CODE: "ERROR-337" } }));
+    await expect(mod.fetchNeisSchoolInfo("대전탄방초등학교")).rejects.toThrow(/ERROR-337/);
+    await expect(mod.fetchNeisSchoolInfo("대전탄방초등학교")).rejects.toThrow(/ERROR-337/);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("★ 학교기본정보 받기 예외(재시도 소진) → 던지고 캐시 안 함", async () => {
+    const { mod, fetchMock } = await fresh();
+    fetchMock.mockRejectedValueOnce(new Error("HTTP 429")).mockResolvedValueOnce(ok({ schoolInfo: [NEIS_HEAD_OK, { row: [NEIS_ROW_TANBANG] }] }));
+    await expect(mod.fetchNeisSchoolInfo("대전탄방초등학교")).rejects.toThrow(/받기 실패: HTTP 429/);
+    expect((await mod.fetchNeisSchoolInfo("대전탄방초등학교"))?.neisCode).toBe("7451116");
+  });
+
+  it("자료 없음(INFO-200)은 null 로 캐시 — 같은 이름을 다시 안 묻는다 (옛 동작 유지)", async () => {
+    const { mod, fetchMock } = await fresh();
+    fetchMock.mockResolvedValue(ok({ RESULT: { CODE: "INFO-200" } }));
+    expect(await mod.fetchNeisSchoolInfo("없는초등학교")).toBeNull();
+    expect(await mod.fetchNeisSchoolInfo("없는초등학교")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("★ 학급정보 오류 봉투 → 던진다 / INFO-200 → null", async () => {
+    const { mod, fetchMock } = await fresh();
+    fetchMock.mockResolvedValueOnce(ok({ RESULT: { CODE: "INFO-300" } })).mockResolvedValueOnce(ok({ RESULT: { CODE: "INFO-200" } }));
+    await expect(mod.fetchNeisClassInfo("G10", "7451116")).rejects.toThrow(/INFO-300/);
+    expect(await mod.fetchNeisClassInfo("G10", "7451116")).toBeNull();
+  });
+
+  it("★ enrichWithNeis 는 NEIS 실패를 삼키지 않는다 — 단지가 실패로 빠진다", async () => {
+    const { mod, fetchMock } = await fresh();
+    fetchMock.mockResolvedValue(ok({ RESULT: { CODE: "ERROR-290" } }));
+    await expect(mod.enrichWithNeis([{ name: "대전탄방초등학교", type: "초", distance: 300 }])).rejects.toThrow(/ERROR-290/);
+  });
+
+  it("★ 학교알리미 비정상 응답 → enrichWithStudents 가 던지고, 같은 지역 다음 단지는 이번 회차에 다시 받지 않는다(세션548 B 보완)", async () => {
+    const { mod, fetchMock } = await fresh();
+    fetchMock.mockResolvedValue(ok({ resultCode: "fail", list: null }));
+    const schools = [{ name: "가상초등학교", type: "초", distance: 300 }];
+    await expect(mod.enrichWithStudents(schools, "11", "11680")).rejects.toThrow(/학교알리미 받기 실패/);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // 첫 학교급에서 멈췄다
+    // 성공 캐시에는 안 넣는다 — 다른 지역은 정상으로 받아진다(아래 시험)
+  });
+
+  it("★ 이번 회차에 실패한 지역은 두 번째 호출이 학교알리미를 다시 부르지 않고 실패한다 · 다른 지역은 영향 없음", async () => {
+    const { mod, fetchMock } = await fresh();
+    fetchMock.mockResolvedValue(ok({ resultCode: "fail", list: null }));
+    const schools = [{ name: "가상초등학교", type: "초", distance: 300 }];
+    await expect(mod.enrichWithStudents(schools, "11", "11680")).rejects.toThrow(/받기 실패 \(11\/11680\/02\)/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // 같은 지역 두 번째 — 호출 횟수가 늘지 않고 같은 꼴 오류
+    await expect(mod.enrichWithStudents(schools, "11", "11680")).rejects.toThrow(/이번 회차에 이미 실패한 지역/);
+    await expect(mod.enrichWithStudents(schools, "11", "11680")).rejects.toThrow(/학교알리미 받기 실패/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // 다른 지역은 막히지 않는다 — 정상 응답 3번이면 3번 부른다
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(ok({ resultCode: "success", list: [{ SCHUL_NM: "가상초등학교", COL_S_SUM: "600", COL_C_SUM: "24" }] }));
+    const got = await mod.enrichWithStudents(schools, "11", "11710");
+    expect(got[0].students).toBe(600);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("학교알리미 정상(빈 목록 포함)이면 학생수를 붙이고 3개 학교급을 다 받는다 (양성 대조)", async () => {
+    const { mod, fetchMock } = await fresh();
+    fetchMock
+      .mockResolvedValueOnce(ok({ resultCode: "success", list: [{ SCHUL_NM: "가상초등학교", COL_S_SUM: "600", COL_C_SUM: "24" }] }))
+      .mockResolvedValueOnce(ok({ resultCode: "success", list: [] }))
+      .mockResolvedValueOnce(ok({ resultCode: "success", list: [] }));
+    const got = await mod.enrichWithStudents([{ name: "가상초등학교", type: "초", distance: 300 }], "11", "11680");
+    expect(got[0].students).toBe(600);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("main 실패 집계 배선 (세션548)", () => {
+  it("★ 받기 실패(catch)·upsert 오류는 skipped 가 아니라 failed 로 센다", () => {
+    expect(COLLECTOR_SRC).toMatch(/if \(uErr\) \{ logError\(PHASE, `\$\{apt\.name\}: \$\{uErr\.message\}`\); failed\+\+; \}/);
+    expect(COLLECTOR_SRC).toMatch(/\} catch \(err\) \{\r?\n(?:[ \t]*\/\/.*\r?\n)*[ \t]*logError\(PHASE, `\$\{apt\.name\}: [^\n]*\r?\n[ \t]*failed\+\+;/);
+  });
+  it("★ rpt.fail(failed) 를 기록하고 실패가 있으면 exit 1", () => {
+    expect(COLLECTOR_SRC).toMatch(/^[ \t]*rpt\.fail\(failed\);/m);
+    expect(COLLECTOR_SRC).toMatch(/await recordCollectorRun\(PHASE, result\);[\s\S]{0,300}?^[ \t]*if \(failed > 0\) process\.exit\(1\);/m);
+  });
+});

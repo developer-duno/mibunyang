@@ -124,7 +124,56 @@ export function pickBranchRow(schoolName, rows) {
   return hits.length === 1 ? hits[0] : null;
 }
 
+// ── 세션548: NEIS 오류 봉투는 0건이 아니라 실패 ────────────────
+// 정상 = `{ <서비스>: [{ head: [{ list_total_count }, { RESULT: { CODE: "INFO-000" } }] }, { row: [...] }] }`,
+// 자료 없음 = 맨 위 `{ RESULT: { CODE: "INFO-200" } }`(2026-09-24 실측 — 아래 분교장 주석 · 시험 픽스처).
+// 그 밖의 맨 위 RESULT(인증키 오류·일일 한도 초과 등)는 HTTP 200 으로 와도 실패다. 옛 코드는
+// `row` 가 없으면 전부 null(정보 없음)로 캐시해 한도 초과 날 회차 내내 그 학교들이 "정보 없음"으로
+// 채점·저장됐다. 받기 실패와 오류 봉투는 **캐시하지 않고 던진다** → main 이 그 단지를 실패로 세고
+// upsert 하지 않는다(updated_at 그대로 = 다음 회차가 다시 처리).
+const NEIS_OK = "INFO-000";
+const NEIS_NO_DATA = "INFO-200";
+
+/** NEIS 응답에서 행을 꺼낸다.
+ * @param {any} data 응답 JSON
+ * @param {string} service 서비스 이름(schoolInfo·classInfo)
+ * @param {string} what 로그용 설명
+ * @returns {Array<Record<string, any>>} 정상 0건(INFO-200)이면 []
+ * @throws {Error} 오류 봉투·모양 이상
+ */
+export function neisRows(data, service, what) {
+  const body = data?.[service];
+  if (Array.isArray(body)) {
+    const head = Array.isArray(body[0]?.head) ? body[0].head : [];
+    const code = head.find(/** @param {any} h */ (h) => h?.RESULT)?.RESULT?.CODE;
+    if (code != null && code !== NEIS_OK) throw new Error(`NEIS ${what} 오류 봉투 ${code}`);
+    const rows = body[1]?.row;
+    if (!Array.isArray(rows)) throw new Error(`NEIS ${what} 응답 모양 이상(row 없음)`);
+    return rows;
+  }
+  const code = data?.RESULT?.CODE;
+  if (code === NEIS_NO_DATA) return [];
+  const msg = data?.RESULT?.MESSAGE ? ` ${data.RESULT.MESSAGE}` : "";
+  throw new Error(`NEIS ${what} 오류 봉투 ${code ?? "(RESULT 없음)"}${msg}`);
+}
+
+/** NEIS 받기(네트워크·HTTP·JSON) — 실패는 던진다(세션548).
+ * @param {string} url
+ * @param {string} what
+ */
+async function fetchNeisJson(url, what) {
+  try {
+    const res = await fetchWithRetry(url);
+    const data = await res.json();
+    neisApiCalls++;
+    return data;
+  } catch (err) {
+    throw new Error(`NEIS ${what} 받기 실패: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 /** NEIS 학교기본정보 조회 — schoolType, founded, highSchoolType 반환
+ * 받기 실패·오류 봉투는 던진다(캐시 안 함 — 세션548). 정상 0건·분교 못 맞춤은 null(캐시).
  * @param {string} schoolName
  */
 export async function fetchNeisSchoolInfo(schoolName) {
@@ -139,52 +188,42 @@ export async function fetchNeisSchoolInfo(schoolName) {
   const pSize = branchQuery ? 100 : 5;
   const url = `${NEIS_BASE}/schoolInfo?KEY=${NEIS_KEY}&Type=json&pIndex=1&pSize=${pSize}&SCHUL_NM=${encodeURIComponent(query)}`;
 
-  try {
-    const res = await fetchWithRetry(url);
-    const data = await res.json();
-    neisApiCalls++;
-
-    const rows = data?.schoolInfo?.[1]?.row;
-    if (!rows || rows.length === 0) {
-      if (branchQuery) neisBranchUnmatched++;
-      neisCache.set(cacheKey, null);
-      return null;
-    }
-
-    /** @type {Record<string, any>} */
-    let row;
-    if (branchQuery) {
-      const branchRow = pickBranchRow(schoolName, rows);
-      if (!branchRow) {
-        neisBranchUnmatched++;
-        neisCache.set(cacheKey, null);
-        return null;
-      }
-      neisBranchMatched++;
-      row = branchRow;
-    } else {
-      // 정확히 매칭되는 학교 우선, 없으면 첫 번째 결과 사용
-      const exact = rows.find(/** @param {Record<string, any>} r */ (r) => normalizeSchoolName(r.SCHUL_NM) === cacheKey);
-      row = exact || rows[0];
-    }
-
-    const info = {
-      schoolType: row.FOND_SC_NM || null,            // 공립 / 사립 / 국립
-      founded: row.FOND_YMD ? Number(row.FOND_YMD.slice(0, 4)) : null,
-      highSchoolType: row.HS_SC_NM || null,           // 일반고 / 특수목적고 / 특성화고 / 자율고
-      coedu: row.COEDU_SC_NM || null,                 // 남녀공학 / 남 / 여
-      neisCode: row.SD_SCHUL_CODE || null,             // classInfo API용 학교코드
-      officeCode: row.ATPT_OFCDC_SC_CODE || null,      // classInfo API용 교육청코드
-    };
-
-    neisCache.set(cacheKey, info);
-    return info;
-  } catch (err) {
-    logError(PHASE, `NEIS 조회 실패 (${schoolName}): ${err instanceof Error ? err.message : String(err)}`);
+  const what = `학교기본정보 (${schoolName})`;
+  const rows = neisRows(await fetchNeisJson(url, what), "schoolInfo", what);
+  if (rows.length === 0) {
     if (branchQuery) neisBranchUnmatched++;
     neisCache.set(cacheKey, null);
     return null;
   }
+
+  /** @type {Record<string, any>} */
+  let row;
+  if (branchQuery) {
+    const branchRow = pickBranchRow(schoolName, rows);
+    if (!branchRow) {
+      neisBranchUnmatched++;
+      neisCache.set(cacheKey, null);
+      return null;
+    }
+    neisBranchMatched++;
+    row = branchRow;
+  } else {
+    // 정확히 매칭되는 학교 우선, 없으면 첫 번째 결과 사용
+    const exact = rows.find(/** @param {Record<string, any>} r */ (r) => normalizeSchoolName(r.SCHUL_NM) === cacheKey);
+    row = exact || rows[0];
+  }
+
+  const info = {
+    schoolType: row.FOND_SC_NM || null,            // 공립 / 사립 / 국립
+    founded: row.FOND_YMD ? Number(row.FOND_YMD.slice(0, 4)) : null,
+    highSchoolType: row.HS_SC_NM || null,           // 일반고 / 특수목적고 / 특성화고 / 자율고
+    coedu: row.COEDU_SC_NM || null,                 // 남녀공학 / 남 / 여
+    neisCode: row.SD_SCHUL_CODE || null,             // classInfo API용 학교코드
+    officeCode: row.ATPT_OFCDC_SC_CODE || null,      // classInfo API용 교육청코드
+  };
+
+  neisCache.set(cacheKey, info);
+  return info;
 }
 
 /** 학년도 계산 — 1~2월은 전년도 (한국 학년도 3월 시작) */
@@ -196,7 +235,7 @@ export function getAcademicYear() {
 /** classInfo 전용 캐시 — "officeCode|neisCode" → 학급수 */
 const classCache = new Map();
 
-/** NEIS 학급정보 조회 — 학급수(행 수) 반환
+/** NEIS 학급정보 조회 — 학급수(행 수) 반환. 받기 실패·오류 봉투는 던진다(캐시 안 함 — 세션548).
  * @param {string | null} officeCode
  * @param {string | null} neisCode
  */
@@ -209,19 +248,11 @@ export async function fetchNeisClassInfo(officeCode, neisCode) {
   const ay = getAcademicYear();
   const url = `${NEIS_BASE}/classInfo?KEY=${NEIS_KEY}&Type=json&ATPT_OFCDC_SC_CODE=${officeCode}&SD_SCHUL_CODE=${neisCode}&AY=${ay}&pIndex=1&pSize=100`;
 
-  try {
-    const res = await fetchWithRetry(url);
-    const data = await res.json();
-    neisApiCalls++;
-    const rows = data?.classInfo?.[1]?.row;
-    const count = rows?.length ?? null;
-    classCache.set(cacheKey, count);
-    return count;
-  } catch (err) {
-    logError(PHASE, `classInfo 실패 (${neisCode}): ${err instanceof Error ? err.message : String(err)}`);
-    classCache.set(cacheKey, null);
-    return null;
-  }
+  const what = `학급정보 (${neisCode})`;
+  const rows = neisRows(await fetchNeisJson(url, what), "classInfo", what);
+  const count = rows.length > 0 ? rows.length : null; // INFO-200(자료 없음) = null — 옛 값과 같다
+  classCache.set(cacheKey, count);
+  return count;
 }
 
 /** nearby_schools 배열에 NEIS 정보 보강
@@ -263,6 +294,10 @@ export async function enrichWithNeis(nearbySchools) {
 // ── Phase 3: 학교알리미 학생수 보강 ────────────────────────────
 /** 학교알리미 캐시 — "sidoCode|sggCode" → Map<normalizedName, { students, classes }> */
 const studentCache = new Map();
+/** 이번 회차(프로세스) 안에서 받기 실패한 지역 — 같은 지역을 단지마다 다시 받지 않는다.
+ * 세션548 검사 🟠: 장애일에 단지마다 학교알리미를 재시도해 240분 잡이 강제 종료되던 길을 막는다.
+ * 성공 캐시와 달리 프로세스가 끝나면 사라진다(다음 회차는 다시 시도). */
+const studentFailCache = new Set();
 let schoolInfoApiCalls = 0;
 
 /** 학교급 코드 → nearby_schools type 매핑 */
@@ -284,7 +319,11 @@ export async function fetchStudentBulk(sidoCode, sggCode, schulKndCode) {
     const data = await res.json();
     schoolInfoApiCalls++;
 
-    if (data.resultCode !== "success" || !Array.isArray(data.list)) return null;
+    if (data.resultCode !== "success" || !Array.isArray(data.list)) {
+      // 세션548: 사유를 남긴다 — 옛 코드는 조용히 null 이라 무엇이 왔는지 알 길이 없었다.
+      logError(PHASE, `학교알리미 비정상 응답 (${sidoCode}/${sggCode}/${schulKndCode}): resultCode=${JSON.stringify(data?.resultCode)} list=${Array.isArray(data?.list) ? "배열" : typeof data?.list}`);
+      return null;
+    }
 
     const map = new Map();
     for (const row of data.list) {
@@ -302,18 +341,30 @@ export async function fetchStudentBulk(sidoCode, sggCode, schulKndCode) {
 }
 
 /** 지역 캐시 보장 — 초/중/고 3개 학교급을 한번에 캐시
+ *
+ * 세션548: 학교급 하나라도 받기 실패(null)면 **던지고 캐시하지 않는다.** 옛 코드는 실패를 빈 Map 으로
+ * 합쳐 캐시해, 그 지역 단지들이 학생수 밀도 보정(±5) 없이 채점된 school_score 를 upsert 하고
+ * updated_at 까지 새로 찍어 30일 동안 다시 안 봤다. 여기서 던지면 main 이 그 단지를 실패로 세고
+ * upsert 하지 않는다(다음 회차가 다시 처리). 열쇠가 없을 때(null 반환)는 `enrichWithStudents` 가
+ * 여기 오기 전에 걸러낸다 — 여기서 null 은 실패뿐이다.
  * @param {string} sidoCode
  * @param {string} sggCode
  */
 async function ensureStudentCache(sidoCode, sggCode) {
   const cacheKey = `${sidoCode}|${sggCode}`;
   if (studentCache.has(cacheKey)) return studentCache.get(cacheKey);
+  // 세션548 검사 🟠: 이번 회차에 이미 실패한 지역은 다시 받지 않고 바로 던진다.
+  if (studentFailCache.has(cacheKey)) throw new Error(`학교알리미 받기 실패(이번 회차에 이미 실패한 지역) (${sidoCode}/${sggCode}) — 밀도 보정 없이 채점하지 않음`);
 
   const merged = new Map();
   for (const knd of ["02", "03", "04"]) {
     const map = await fetchStudentBulk(sidoCode, sggCode, knd);
-    if (map) for (const [k, v] of map) merged.set(k, v);
     await sleep(200); // rate limit 준수
+    if (!map) {
+      studentFailCache.add(cacheKey);
+      throw new Error(`학교알리미 받기 실패 (${sidoCode}/${sggCode}/${knd}) — 밀도 보정 없이 채점하지 않음`);
+    }
+    for (const [k, v] of map) merged.set(k, v);
   }
   studentCache.set(cacheKey, merged);
   return merged;
@@ -757,7 +808,9 @@ async function main() {
 
   log(PHASE, `처리 대상(오래된 순): ${targets.length}건 · 이번 상한 ${limit < Infinity ? limit : "무제한"} · 다음 실행으로 넘김 ${deferred}건 · 30일 이내 skip ${skippedFresh}건`);
 
-  let updated = 0, skipped = 0;
+  // 세션548: failed = 받기 실패(카카오·NEIS·학교알리미)·upsert 오류. 옛 코드는 이것을 skipped 로 세
+  // rpt.fail 0 · exit 0 이었다 — 전량 실패해도 "건너뜀"으로 보였다.
+  let updated = 0, skipped = 0, failed = 0;
   const rpt = createReporter(PHASE);  // 세션 327: graceful shutdown 등록 (SIGTERM 핸들러)
 
   for (let i = 0; i < targets.length; i++) {
@@ -834,17 +887,18 @@ async function main() {
       }
 
       const { error: uErr } = await sb.from("schools").upsert([row], { onConflict: "apartment_id" });
-      if (uErr) { logError(PHASE, `${apt.name}: ${uErr.message}`); skipped++; }
+      if (uErr) { logError(PHASE, `${apt.name}: ${uErr.message}`); failed++; }
       else updated++;
     } catch (err) {
+      // 받기 실패면 여기로 온다 — upsert 를 안 했으니 옛 값·updated_at 그대로(다음 회차가 다시 본다).
       logError(PHASE, `${apt.name}: ${err instanceof Error ? err.message : String(err)}`);
-      skipped++;
+      failed++;
     }
 
-    if ((i + 1) % 100 === 0) log(PHASE, `진행: ${i + 1}/${targets.length} (갱신 ${updated} skip ${skipped})`);
+    if ((i + 1) % 100 === 0) log(PHASE, `진행: ${i + 1}/${targets.length} (갱신 ${updated} skip ${skipped} 실패 ${failed})`);
   }
 
-  log(PHASE, `\n=== 완료: 갱신 ${updated}, 건너뜀 ${skipped} ===`);
+  log(PHASE, `\n=== 완료: 갱신 ${updated}, 건너뜀 ${skipped}, 실패 ${failed} ===`);
   if (NEIS_KEY) log(PHASE, `NEIS API 호출: ${neisApiCalls}건, schoolInfo 캐시: ${neisCache.size}건, classInfo 캐시: ${classCache.size}건`);
   if (NEIS_KEY) log(PHASE, `분교장 NEIS 매칭 ${neisBranchMatched} · 분교장 미매칭 ${neisBranchUnmatched}`);
   if (SCHOOLINFO_KEY) log(PHASE, `학교알리미 API 호출: ${schoolInfoApiCalls}건, 지역 캐시: ${studentCache.size}건`);
@@ -853,8 +907,13 @@ async function main() {
   if (!dryRun && SCHOOLINFO_KEY) await recordApiQuota(PHASE, "SCHOOLINFO_KEY", schoolInfoApiCalls);
   rpt.success(updated);
   rpt.skip(skipped);
+  rpt.fail(failed);
   const result = rpt.summary();  // 세션 327: graceful 중단 시 status=partial 자동 판정
   await recordCollectorRun(PHASE, result);
+  // 세션548: 실패가 있으면 exit 1. collect-schools.yml 에서는 워크플로가 빨강이 되지만, incremental
+  // 워크플로의 이 단계는 continue-on-error 라 잡이 초록이고 뒤 단계도 그대로 돈다. 소수 단지 실패는
+  // 감시 ⑬ 문턱(10%) 아래라 알림이 안 갈 수 있다.
+  if (failed > 0) process.exit(1);
 }
 
 const argv1 = process.argv[1];
