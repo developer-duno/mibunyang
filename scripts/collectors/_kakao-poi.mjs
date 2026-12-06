@@ -450,9 +450,12 @@ export function isPreciseGeocode(doc, query) {
  * 카카오 키워드 검색 — `_shared.fetchWithRetry`(429 Retry-After·500/503 지수 백오프) 경유로,
  * 다른 카카오 수집기(infra-kakao·childcare·police 등)와 같은 재시도 정책을 쓴다.
  *
- * 재시도까지 소진하면 **로그를 남기고** `[]` — 호출자는 "못 찾음"으로 처리한다. 로그 없이 `[]` 만
- * 돌려주면 API 장애가 게이트가 정상적으로 다 거른 0건과 구분되지 않는다
- * (`unordered-pagination-loses-rows.md` §3 조용한 폴백 금지).
+ * 재시도까지 소진하거나 응답에 `documents` 배열이 없으면 **로그를 남기고 `null`(실패)** 을 준다.
+ * `[]` 는 카카오가 정상으로 답한 0건뿐이다(`transport-tago.mjs` 꼴 — null = 실패 / [] = 성공 0건).
+ * 세션548: 옛 코드는 실패도 `[]` 로 줘서 카카오 장애·429 소진이 "게이트 통과 후보 없음 = 미확정"
+ * 으로 보였고, 전량 장애여도 geocode-missing 이 failed 0·exit 0 으로 끝났다
+ * (`unordered-pagination-loses-rows.md` §3 조용한 폴백 금지). 실패를 "못 찾음"으로 다루던 옛
+ * 동작을 지키는 호출자는 `?? []` 로 직접 접는다(collect-applyhome-seed).
  *
  * `size` 기본 15 인 이유: 1위만 받으면 구청 같은 대표 장소가 그대로 채택된다(이 모듈이 막으려는
  * 바로 그 사고). 여러 개를 받아 게이트로 거른다. 카카오 `size` 허용 범위는 1~15 라 그 밖의
@@ -466,7 +469,7 @@ export function isPreciseGeocode(doc, query) {
  * @param {string} query
  * @param {string | undefined} kakaoKey
  * @param {{ size?: number, retries?: number }} [opts] `retries` 는 `fetchWithRetry` 에 그대로(기본 3)
- * @returns {Promise<any[]>}
+ * @returns {Promise<any[] | null>} null = 받기 실패 · [] = 정상 0건
  */
 export async function fetchKakaoKeywordDocs(query, kakaoKey, { size = 15, retries = 3 } = {}) {
   const n = Math.min(15, Math.max(1, Number(size) || 15));
@@ -474,12 +477,13 @@ export async function fetchKakaoKeywordDocs(query, kakaoKey, { size = 15, retrie
   try {
     const res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${kakaoKey}` } }, retries);
     const data = await res.json();
-    return Array.isArray(data?.documents) ? data.documents : [];
+    if (!Array.isArray(data?.documents)) throw new Error("응답에 documents 배열이 없음");
+    return data.documents;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     // 질의는 JSON.stringify — 단지명에 섞인 개행·제어문자가 로그 줄을 쪼개지 못하게.
-    logError(PHASE, `키워드 검색 실패 — 빈 결과로 처리 (q=${JSON.stringify(query)}): ${msg}`);
-    return [];
+    logError(PHASE, `키워드 검색 실패 (q=${JSON.stringify(query)}): ${msg}`);
+    return null;
   }
 }
 
@@ -493,9 +497,14 @@ export async function fetchKakaoKeywordDocs(query, kakaoKey, { size = 15, retrie
  *
  * ⚠️ `sido` 를 모르면 **호출 전에** 접는다. `pickCleanPoi` 가 어차피 전부 거부하므로 카카오를
  * 2~3회 두드려 놓고 버리는 셈이 되는데, `geocode-missing` 의 region null 행은 매일 다시 온다.
+ *
+ * ⚠️ `fetchDocs` 가 `null`(받기 실패)을 주면 **던진다**(세션548). null 반환은 "게이트 통과 후보
+ * 없음"이라는 뜻이라, 받기 실패를 거기에 섞으면 카카오 장애가 정상 미확정으로 보인다. 남은 질의는
+ * 부르지 않는다(같은 장애면 헛호출이다).
  * @param {{ name: string, sido: string | null, gu?: string | null }} ctx
- * @param {{ fetchDocs: (q: string) => Promise<any[]>, sleepMs?: number }} deps
+ * @param {{ fetchDocs: (q: string) => Promise<any[] | null>, sleepMs?: number }} deps
  * @returns {Promise<{ lat: number, lng: number, placeName: string, tier: string } | null>}
+ * @throws {Error} 카카오 받기 실패
  */
 export async function geocodeApartmentByName({ name, sido, gu = null }, { fetchDocs, sleepMs = 100 }) {
   const clean = cleanName(name);
@@ -512,6 +521,7 @@ export async function geocodeApartmentByName({ name, sido, gu = null }, { fetchD
   for (const a of attempts) {
     const docs = await fetchDocs(a.q);
     if (sleepMs > 0) await sleep(sleepMs); // 카카오 호출마다 — 옛 수집기가 쓰던 페이스
+    if (docs == null) throw new Error(`카카오 키워드 받기 실패 — 못 찾음이 아님 (q=${JSON.stringify(a.q)})`);
     const picked = pickCleanPoi(a.matchName, docs, { sido, gu }); // matchName 은 이미 정리된 이름
     if (picked) return { lat: picked.lat, lng: picked.lng, placeName: picked.placeName, tier: a.tier };
   }

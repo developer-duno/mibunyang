@@ -196,6 +196,20 @@ def order_targets(targets,visits,skip_before=None):
         ranked.append((v,cn,cx))
     ranked.sort(key=lambda t:(t[0],t[1]))
     return [t[2] for t in ranked],skipped
+def mark_visit(visits,cn,nf,now=None):
+    """방문 스탬프 — 수집이 실패(nf>0: 429/403 재시도 소진·응답 이상)한 단지는 찍지 않는다(세션548).
+    옛 코드는 실패해도 "봤다"를 찍어 7일간 재방문 제외 → 실패 단지가 일주일 비었다. 안 찍으면
+    order_targets 가 그 단지를 다음 회차 맨 앞(오래 안 본 순)으로 올린다. 매물 0건(nf=0)은 그대로 찍는다
+    — articles 행이 안 생기는 단지가 매 회차 예산을 태우던 누수 차단(옛 이유 유지).
+    반환: 찍었으면 True."""
+    if nf>0:return False
+    visits[cn]=time.time() if now is None else now
+    return True
+def run_status(failed,budget_hit):
+    """collector_runs.status — 실패가 있으면 failure(세션548). 시간 상한(partial)보다 앞선다: 상한은
+    거의 매 회차 걸려 partial 이 실패를 가리고, 감시 ⑬ 은 failure 만 본다(partial 은 정상 중단으로 침묵)."""
+    if failed>0:return "failure"
+    return "partial" if budget_hit else "success"
 def thr(s=5.0):
     # 세션118 긴급 완화: 네이버 IP 쿨다운 대응 (cooldown_fix.md ②)
     # 기본 요청 간격 1초 → 5초로 상향 (naver-listings.mjs MIN_INTERVAL과 일치)
@@ -499,12 +513,11 @@ def main():
         cn=cx["complex_no"]
         na,np_,nf=collect_complex(cn)  # 매물·시세를 같은 단지에서 한 번에 (기아 구조 해소)
         ta+=na;tp+=np_;failed+=nf
-        # 매물이 0건이어도 "봤다"는 스탬프를 남긴다 — articles 에 행이 안 생기는 단지가
-        # 매 실행 재방문 대상이 되어 예산을 태우던 누수 차단.
-        visits[cn]=time.time()
+        # 매물이 0건이어도 "봤다"는 스탬프를 남긴다(누수 차단) — 단 실패한 단지는 안 찍는다(세션548, mark_visit).
+        mark_visit(visits,cn,nf)
         if(i+1)%20==0:save_visits(visits)  # 중간 저장 — 강제종료돼도 진행분이 남게
     save_visits(visits)
-    log(f"매물 {ta}건 / 시세 {tp}건")
+    log(f"매물 {ta}건 / 시세 {tp}건 / 실패 {failed}건(스탬프 안 찍음 — 다음 회차가 다시 시도)")
     # 단지 상세 정보 (ejwt에서 수집) → complexes UPDATE
     if COMPLEX_DETAILS and not a.dry_run:
         du=0
@@ -519,9 +532,11 @@ def main():
     # 실행 기록 — 이 수집기가 한 달 내내 잘려 나가는 동안 아무도 몰랐던 이유가 "기록 0" 이었다.
     # (.mjs recordCollectorRun 과 같은 collector_runs 스키마. dry-run 은 위에서 이미 return.)
     # 기록 실패가 파이프라인을 막으면 안 되므로 로그만 남기고 넘어간다.
+    # ⚠️ 실패가 있어도 exit 코드는 0 그대로다(세션548) — run-naver-local.bat 이 이 단계의 errorlevel 1 에서
+    # `exit /b 1` 로 2~5단계(sync·presale·units·전용률)를 통째로 건너뛴다. 실패는 status=failure·fail_count 로 알린다.
     try:
         SB.insert("collector_runs",[{"collector":"naver-collect",
-            "status":"partial" if budget_hit else "success",
+            "status":run_status(failed,budget_hit),
             "ok_count":ta,"fail_count":failed,"skip_count":skipped,
             "elapsed_sec":round(time.time()-t0,1),
             "started_at":started_at,"finished_at":datetime.now(timezone.utc).isoformat()}])
