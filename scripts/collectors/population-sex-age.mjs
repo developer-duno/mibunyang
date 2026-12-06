@@ -191,17 +191,52 @@ export function normalizeItems(json) {
 }
 
 /**
+ * 세션 548: 행안부 응답이 오류 봉투면 사유 문자열, 쓸 수 있으면 null — population.mjs `moisResponseError` 와
+ * 같은 판정(두 파일은 normalizeItems·parseGu 처럼 서로 옮겨 적는 관례). 정상 = 0 으로만 된 코드.
+ * 이 창구 묶음은 HTTP 200 + resultCode "10"(자료 없음)·"11"(인자 누락)을 준다.
+ * @param {any} json
+ * @returns {string | null}
+ */
+export function moisResponseError(json) {
+  const root = json?.Response ?? json?.response;
+  /** @type {any} */
+  let code = null;
+  /** @type {any} */
+  let msg = null;
+  if (root && typeof root === "object") {
+    if (root.resultCode != null) { code = root.resultCode; msg = root.resultMsg; }
+    else {
+      for (const [k, v] of Object.entries(root)) {
+        if (k !== "items" && v && typeof v === "object" && /** @type {any} */ (v).resultCode != null) {
+          code = /** @type {any} */ (v).resultCode; msg = /** @type {any} */ (v).resultMsg; break;
+        }
+      }
+    }
+  }
+  const env = json?.OpenAPI_ServiceResponse?.cmmMsgHeader ?? json?.cmmMsgHeader;
+  if (code == null && env && typeof env === "object") { code = env.returnReasonCode; msg = env.returnAuthMsg ?? env.errMsg; }
+  const c = code == null ? "" : String(code).trim();
+  if (c) return /^0+$/.test(c) ? null : `resultCode ${c}${msg ? ` ${msg}` : ""}`;
+  return normalizeItems(json).length ? null : "응답 모양 모름 (resultCode·item 없음)";
+}
+
+/**
+ * 세션 548: 시도 하나라도 받기 실패(예외·오류 봉투)면 `failed` 에 그 시도코드를 넣는다 — main 이
+ * 받은 시도만 쓰고(실패한 시도의 행은 만들어지지 않는다) 회차를 실패로 끝낸다. 옛 코드는 skip 로그뿐이었다.
  * @param {number} year
  * @param {number} month
- * @returns {Promise<Array<Record<string, unknown>>>}
+ * @param {{ fetcher?: (url: string) => Promise<{ json(): Promise<any> }>; delayMs?: number }} [opts] 시험용 주입
+ * @returns {Promise<{ items: Array<Record<string, unknown>>; failed: string[] }>}
  */
-async function fetchSexAge(year, month) {
+export async function fetchSexAge(year, month, { fetcher = fetchWithRetry, delayMs = 150 } = {}) {
   if (!API_KEY) throw new Error("MOIS_SEX_AGE_KEY 환경변수 필요");
   const ym = `${year}${String(month).padStart(2, "0")}`;
   log("fetch", `${year}년 ${month}월 성/연령 인구 조회 (${SIDO_CODES.length} 시도코드)...`);
 
   /** @type {Array<Record<string, unknown>>} */
   const allItems = [];
+  /** @type {string[]} */
+  const failed = [];
   for (const stdgCd of SIDO_CODES) {
     const params = new URLSearchParams({
       serviceKey: API_KEY,
@@ -215,18 +250,21 @@ async function fetchSexAge(year, month) {
       regSeCd: "1",   // 전체
     });
     try {
-      const res = await fetchWithRetry(`${BASE_URL}?${params}`);
+      const res = await fetcher(`${BASE_URL}?${params}`);
       const json = /** @type {any} */ (await res.json());
-      allItems.push(...normalizeItems(json));
+      const err = moisResponseError(json);
+      if (err) { logError("fetch", `  ${ym} ${stdgCd}: ${err} — 실패`); failed.push(stdgCd); }
+      else allItems.push(...normalizeItems(json));
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      log("fetch", `  ${stdgCd}: ${msg} — skip`);
+      logError("fetch", `  ${ym} ${stdgCd}: ${msg} — 실패`);
+      failed.push(stdgCd);
     }
-    await new Promise(r => setTimeout(r, 150));
+    await new Promise(r => setTimeout(r, delayMs));
   }
 
-  log("fetch", `${year}년 ${month}월: ${allItems.length}건`);
-  return allItems;
+  log("fetch", `${year}년 ${month}월: ${allItems.length}건${failed.length ? ` (실패 시도 ${failed.length}곳: ${failed.join(", ")})` : ""}`);
+  return { items: allItems, failed };
 }
 
 async function main() {
@@ -241,7 +279,10 @@ async function main() {
 
   log("init", `대상: ${curYear}년 ${curMonth}월`);
 
-  const items = await fetchSexAge(curYear, curMonth);
+  const { items, failed: failedSido } = await fetchSexAge(curYear, curMonth);
+  if (failedSido.length) {
+    logError("data", `받기 실패 시도 ${failedSido.length}곳(${failedSido.join(", ")}) — 그 시도 행은 쓰지 않음(기존 값 유지). 회차는 실패로 끝낸다`);
+  }
   if (!items.length) {
     logError("data", "성/연령 데이터 비어있음. API 키 확인 자리.");
     process.exit(1);
@@ -305,6 +346,8 @@ async function main() {
     rpt.success(1);
   }
   log("done", `regions ${saved}/${rows.length}건 sex_age 채움 (${today()})`);
+  // 세션 548: 받기 실패한 시도가 있으면 회차는 실패(collector_runs failure + exit 1 → 러너 알림)
+  if (failedSido.length) rpt.fail(failedSido.length);
   const result = rpt.summary();
 
   if (!dryRun) await recordApiQuota("population-sex-age", "MOIS_SEX_AGE_KEY", SIDO_CODES.length);

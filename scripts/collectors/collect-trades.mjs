@@ -38,7 +38,7 @@ const API_BASE = "https://apis.data.go.kr/1613000";
  * @typedef {{ region: string; gu: string | null; dong: string | null; deal_month: string; area: number; price: number; floor: number | null; build_year: number | null; trade_type?: string; deposit?: number | null; apt_name?: string | null; dealing_type?: string | null; cancel_date?: string | null }} TradeRow
  * @typedef {"sale" | "jeonse" | "presale"} TradeType
  * @typedef {import("./_trade-deals.mjs").DealRow} DealRow
- * @typedef {{ rows: TradeRow[]; deals: DealRow[]; skippedOwnership: number; apiCalls: number; apiFails: number; fallbackUsed: boolean }} FetchResult
+ * @typedef {{ rows: TradeRow[]; deals: DealRow[]; skippedOwnership: number; apiCalls: number; apiFails: number; failures: string[]; fallbackUsed: boolean }} FetchResult
  */
 
 /**
@@ -47,6 +47,35 @@ const API_BASE = "https://apis.data.go.kr/1613000";
  */
 function extractItems(xml) {
   return [...xml.matchAll(/<item>[\s\S]*?<\/item>/g)].map(m => m[0]);
+}
+
+/**
+ * 세션 548: XML 응답의 결과 코드가 정상이 아니면 던진다(HTTP 200 + 오류 봉투 = 빈 성공이 아니다).
+ * 정상 = 0 으로만 된 코드(실거래 새 창구 "000" · 옛 창구 "00" — 2u `backend/crawler/public_data_api.py`
+ * 와 같은 판정). 공공데이터포털 공통 봉투는 `<returnReasonCode>`. 코드가 아예 없으면 지금처럼 통과
+ * (기존 시험 사본이 header 없는 모양이라 — 모양 판정은 이 PR 범위 밖).
+ * @param {string} xml
+ */
+export function assertXmlResultOk(xml) {
+  const code = (/<resultCode>\s*([^<\s]*)\s*<\/resultCode>/.exec(xml)?.[1]
+    ?? /<returnReasonCode>\s*([^<\s]*)\s*<\/returnReasonCode>/.exec(xml)?.[1] ?? "").trim();
+  if (code && !/^0+$/.test(code)) {
+    const msg = /<(?:resultMsg|returnAuthMsg|errMsg)>([^<]*)<\//.exec(xml)?.[1] ?? "";
+    throw new Error(`결과 코드 ${code}${msg ? ` ${msg}` : ""}`);
+  }
+}
+
+/**
+ * 세션 548: 실패한 (시군구·월·종류) 목록을 로그 한 줄로. 실패가 없으면 null.
+ * @param {string[]} failures
+ * @param {number} [limit]
+ * @returns {string | null}
+ */
+export function summarizeApiFailures(failures, limit = 50) {
+  if (!failures.length) return null;
+  const shown = failures.slice(0, limit).join(", ");
+  const more = failures.length > limit ? ` 외 ${failures.length - limit}개` : "";
+  return `API 실패 ${failures.length}건 (시군구/월/종류): ${shown}${more}`;
 }
 
 // regex 캐싱 — 호출당 new RegExp 생성 방지
@@ -164,6 +193,9 @@ export async function fetchTradeRows(lawdCd, months, type, rg, seen, prevFallbac
   // 세션 503: 실패 횟수를 세어 올린다. 안 세면 "전부 실패해서 0건"과 "부를 게 없어서 0건"이
   // 구분되지 않아, 아래 main() 이 두 경우를 똑같이 성공으로 끝낸다(그게 2개월 공백을 숨겼다).
   let apiFails = 0;
+  // 세션 548: 실패한 (시군구/월/종류) — main 이 회차를 실패로 끝내며 로그에 남긴다
+  /** @type {string[]} */
+  const failures = [];
   let fallbackUsed = prevFallbackUsed || false;
   let regionFallback = false;
 
@@ -185,6 +217,8 @@ export async function fetchTradeRows(lawdCd, months, type, rg, seen, prevFallbac
       // presale: SERVICE_KEY 미등록 시 무시
       if (config.skipUnregistered && xml && xml.includes("SERVICE_KEY_IS_NOT_REGISTERED")) continue;
       if (!xml) continue;
+      // 세션 548: 결과 코드가 정상이 아니면 그 호출은 실패(아래 catch 가 apiFails·failures 로 센다)
+      assertXmlResultOk(xml);
 
       for (const item of extractItems(xml)) {
         const price = parseInt((getTag(item, config.priceTag) || "0").replace(/,/g, ""));
@@ -216,12 +250,13 @@ export async function fetchTradeRows(lawdCd, months, type, rg, seen, prevFallbac
       apiCalls++;
     } catch (err) {
       apiFails++;
+      failures.push(`${lawdCd}/${month}/${type}`);
       const msg = err instanceof Error ? err.message : String(err);
       logError(PHASE, `${config.label} API 실패 ${lawdCd}/${month}: ${msg}`);
     }
     await sleep(200);
   }
-  return { rows, deals, skippedOwnership, apiCalls, apiFails, fallbackUsed };
+  return { rows, deals, skippedOwnership, apiCalls, apiFails, failures, fallbackUsed };
 }
 
 /**
@@ -238,13 +273,15 @@ export async function fetchTradeRows(lawdCd, months, type, rg, seen, prevFallbac
  *   shouldStop?: () => "interrupt" | "budget" | null;
  *   onDeals?: (lawdCd: string, type: TradeType, result: FetchResult) => Promise<void>;
  * }} ctx
- * @returns {Promise<{ rows: TradeRow[]; apiCalls: number; apiFails: number; fallbackUsed: boolean; stopped: "interrupt" | "budget" | null; dealErrors: number }>}
+ * @returns {Promise<{ rows: TradeRow[]; apiCalls: number; apiFails: number; failures: string[]; fallbackUsed: boolean; stopped: "interrupt" | "budget" | null; dealErrors: number }>}
  */
 export async function collectRegion(rg, codes, months, ctx) {
   /** @type {TradeRow[]} */
   const rows = [];
   let apiCalls = 0;
   let apiFails = 0;
+  /** @type {string[]} */
+  const failures = [];
   let dealErrors = 0;
   let fallbackUsed = ctx.fallbackUsed;
   /** @type {"interrupt" | "budget" | null} */
@@ -260,6 +297,7 @@ export async function collectRegion(rg, codes, months, ctx) {
       rows.push(...result.rows);
       apiCalls += result.apiCalls;
       apiFails += result.apiFails;
+      failures.push(...result.failures);
       fallbackUsed = result.fallbackUsed;
       // trade_deals 저장이 예외를 던져도 trades 수집·저장·회차 기록은 계속 돌아야 한다(검사관 C8 — 세션503 꼴)
       if (ctx.onDeals) {
@@ -272,7 +310,7 @@ export async function collectRegion(rg, codes, months, ctx) {
       }
     }
   }
-  return { rows, apiCalls, apiFails, fallbackUsed, stopped, dealErrors };
+  return { rows, apiCalls, apiFails, failures, fallbackUsed, stopped, dealErrors };
 }
 
 /**
@@ -454,6 +492,8 @@ async function main() {
   const rows = [];
   let apiCalls = 0;
   let apiFails = 0;
+  /** @type {string[]} */
+  const apiFailures = [];
   let fallbackUsed = false;
   /** @type {Set<string>} */
   const seen = new Set();
@@ -493,6 +533,7 @@ async function main() {
     rows.push(...result.rows);
     apiCalls += result.apiCalls;
     apiFails += result.apiFails;
+    apiFailures.push(...result.failures);
     fallbackUsed = result.fallbackUsed;
     dealStats.failKeys += result.dealErrors;
     if (result.stopped === "budget") budgetHit = true;
@@ -510,6 +551,9 @@ async function main() {
   const presaleCount = rows.filter(r => r.trade_type === "presale").length;
   log(PHASE, "API 총 " + apiCalls + "건 호출" + (fallbackUsed ? " (매매: 기존 API 폴백)" : " (매매: AptTradeDev)"));
   log(PHASE, "수집 완료: 매매 " + saleCount + "건 + 전세 " + jeonseCount + "건 + 분양권 " + presaleCount + "건 = 총 " + rows.length + "건");
+  // 세션 548: 실패한 (시군구/월/종류) 목록 — 아래에서 회차를 실패로 끝낸다
+  const apiFailMsg = summarizeApiFailures(apiFailures);
+  if (apiFailMsg) logError(PHASE, apiFailMsg);
 
   // 세션589: trade_deals 요약 한 줄 — 입주권 제외는 skip(실패 아님), 쓰기 실패 열쇠는 fail(회차 실패)
   const n = (/** @type {number} */ v) => v.toLocaleString("en-US");
@@ -576,6 +620,13 @@ async function main() {
   await recordApiQuota("collect-trades", "MOLIT_KEY", apiCalls);
   if (dealStats.failKeys) {
     logError(PHASE, `trade_deals 쓰기 실패 열쇠 ${dealStats.failKeys}개 — trades 는 저장됨(${inserted}건). 회차는 실패로 끝낸다`);
+  }
+  // 세션 548: 일부 (시군구·월) 받기가 실패했으면 받은 것은 저장하되(trade_deals 는 0건 열쇠를 지우지
+  // 않고 실패한 달은 deals 를 안 넘긴다 — 덮어쓰기 없음) 회차는 실패로 끝내 러너가 알림을 보낸다.
+  // 옛 코드는 rows>0 이면 일부 공백이 있어도 success·exit 0 이었다(8/06 사고의 일부판).
+  if (apiFails > 0) {
+    logError(PHASE, `API 실패 ${apiFails}건 — trades 는 받은 만큼 저장됨(${inserted}건). 회차는 실패로 끝낸다`);
+    rpt.fail(apiFails);
   }
 
   rpt.success(inserted);

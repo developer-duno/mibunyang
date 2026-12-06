@@ -23,7 +23,12 @@ const {
   summarizeGrowth,
   parseTargetArg,
   parseFocusArg,
+  moisResponseError,
+  fetchPopulation,
+  excludeFailedSido,
+  SIDO_REGIONS,
 } = await import("./population.mjs");
+const { VALID_REGIONS } = await import("./_shared.mjs");
 
 // ── 픽스처 헬퍼 (행안부 응답 형태 그대로) ─────────────────────
 /**
@@ -809,5 +814,102 @@ describe("resolveRegion — 부분 매칭이 모호하면 판정하지 않는다
   it("프로토타입 키는 표에 없는 것으로 본다", () => {
     expect(resolveRegion("constructor")).toBeNull();
     expect(resolveRegion("toString")).toBeNull();
+  });
+});
+
+// ── 세션 548: 시도 받기 실패는 「그 시도 0건」이 아니다 — 그 시도 행을 안 쓰고 회차는 실패 ──
+describe("moisResponseError — 오류 봉투 판정 (세션 548)", () => {
+  const item = { ctpvNm: "서울특별시", sggNm: "종로구", totNmprCnt: "100" };
+  it("정상 코드(0·00·000) + 줄 있음 → null", () => {
+    expect(moisResponseError({ Response: { head: { resultCode: "0", resultMsg: "NORMAL_SERVICE" }, items: { item: [item] } } })).toBeNull();
+    expect(moisResponseError({ Response: { header: { resultCode: "00" }, items: { item } } })).toBeNull();
+    expect(moisResponseError({ Response: { resultCode: "000", items: { item: [item] } } })).toBeNull();
+  });
+  it("코드 없어도 줄이 있으면 null (지금 시험 사본 모양)", () => {
+    expect(moisResponseError({ Response: { items: { item: [item] } } })).toBeNull();
+  });
+  it("resultCode 10(자료 없음) + 0행 → 오류", () => {
+    expect(moisResponseError({ Response: { head: { resultCode: "10", resultMsg: "NODATA_ERROR" }, items: "" } })).toBe("resultCode 10 NODATA_ERROR");
+  });
+  it("resultCode 22 는 줄이 섞여 와도 오류", () => {
+    expect(moisResponseError({ Response: { header: { resultCode: "22" }, items: { item: [item] } } })).toMatch(/^resultCode 22/);
+  });
+  it("공통 봉투 returnReasonCode 30 → 오류", () => {
+    expect(moisResponseError({ OpenAPI_ServiceResponse: { cmmMsgHeader: { returnReasonCode: "30", returnAuthMsg: "SERVICE_KEY_IS_NOT_REGISTERED_ERROR" } } })).toMatch(/^resultCode 30/);
+  });
+  it("코드도 줄도 없으면 「모양 모름」", () => {
+    expect(moisResponseError({})).toMatch(/모양 모름/);
+    expect(moisResponseError({ Response: { items: {} } })).toMatch(/모양 모름/);
+  });
+});
+
+describe("fetchPopulation — 시도별 실패 목록 (세션 548)", () => {
+  const okJson = (/** @type {string} */ ctpv) => ({ Response: { head: { resultCode: "0" }, items: { item: [{ ctpvNm: ctpv, sggNm: "가구", totNmprCnt: "1000", hhCnt: "400" }] } } });
+  /** @param {(stdgCd: string) => any} answer 시도코드 → 응답(던지면 예외) */
+  const fakeFetch = (answer) => async (/** @type {string} */ url) => {
+    const code = /stdgCd=(\d+)/.exec(url)?.[1] ?? "";
+    const a = answer(code);
+    return { ok: a.ok ?? true, status: a.status ?? 200, json: async () => a.json };
+  };
+  it("16곳 다 정상이면 실패 0 · 줄 16", async () => {
+    const r = await fetchPopulation(2026, 7, { fetcher: fakeFetch(() => ({ json: okJson("서울특별시") })), delayMs: 0 });
+    expect(r.failed).toEqual([]);
+    expect(r.items).toHaveLength(16);
+  });
+  it("HTTP 500 · resultCode 10 · 예외인 시도는 실패 목록에, 나머지 줄만 모은다", async () => {
+    const r = await fetchPopulation(2026, 7, {
+      delayMs: 0,
+      fetcher: fakeFetch((c) => {
+        if (c === "4100000000") return { ok: false, status: 500, json: null };
+        if (c === "2800000000") return { json: { Response: { head: { resultCode: "10", resultMsg: "NODATA_ERROR" } } } };
+        if (c === "1200000000") throw new Error("fetch failed");
+        return { json: okJson("서울특별시") };
+      }),
+    });
+    expect(r.failed).toEqual(["2800000000", "1200000000", "4100000000"]);
+    expect(r.items).toHaveLength(13);
+  });
+});
+
+describe("excludeFailedSido — 실패한 시도 행은 쓰지 않는다 (세션 548)", () => {
+  it("SIDO_REGIONS 는 SIDO_CODES 16개 전부 · 17 시도 전부를 덮는다", () => {
+    const raw = readFileSync(new URL("./population.mjs", import.meta.url), "utf8");
+    const block = /const SIDO_CODES = \[([\s\S]*?)\];/.exec(raw)?.[1] ?? "";
+    const codes = [...block.matchAll(/"(\d{10})"/g)].map((m) => m[1]);
+    expect(codes).toHaveLength(16);
+    expect(Object.keys(SIDO_REGIONS).sort()).toEqual([...codes].sort());
+    expect(Object.values(SIDO_REGIONS).flat().sort()).toEqual([...VALID_REGIONS].sort());
+  });
+  it("작년 경기 받기 실패 → 경기 시군구의 pop_growth null 행과 경기 시도행을 빼고 나머지는 둔다", () => {
+    const gu = buildGuRows({
+      curRows: [{ region: "경기", gu: "수원시", population: 1000, households: 400 }, { region: "서울", gu: "종로구", population: 500, households: 200 }],
+      prevRows: [{ region: "서울", gu: "종로구", population: 490 }], // 경기 작년이 통째로 빠짐
+      recordedAt: "2026-07-01",
+    });
+    expect(gu.rows.find((r) => r.region === "경기")?.pop_growth).toBeNull(); // 막지 않으면 이 null 이 기존 값을 덮는다
+    const rows = [...gu.rows, { region: "경기", gu: null, pop_growth: 0.1, population: 1, households: 1, recorded_at: "2026-07-01" }];
+    const r = excludeFailedSido(rows, ["4100000000"]);
+    expect(r.blocked).toEqual(["경기"]);
+    expect(r.rows.map((x) => `${x.region}:${x.gu}`)).toEqual(["서울:종로구"]);
+  });
+  it("1200000000 실패면 광주·전남 둘 다 막는다 · 실패 없으면 그대로", () => {
+    const rows = [{ region: "광주" }, { region: "전남" }, { region: "부산" }];
+    expect(excludeFailedSido(rows, ["1200000000"])).toEqual({ rows: [{ region: "부산" }], blocked: ["광주", "전남"] });
+    expect(excludeFailedSido(rows, [])).toEqual({ rows, blocked: [] });
+  });
+  it("배선 — main 이 저장 전에 실패 시도를 빼고, 실패가 있으면 rpt.fail 로 회차를 실패시킨다", () => {
+    const src = stripComments(readFileSync(new URL("./population.mjs", import.meta.url), "utf8"));
+    const main = src.slice(src.indexOf("async function main()"));
+    const exclude = main.search(/const excluded = excludeFailedSido\(\s*allRows\s*,\s*failedSido\s*\);\s*const rows = excluded\.rows;/);
+    // 저장 반복은 걸러진 rows 를 돈다(allRows 를 돌면 빼기가 껍데기다)
+    expect(main).toMatch(/for \(const row of rows\) \{/);
+    expect(main).not.toMatch(/for \(const row of allRows\)/);
+    const save = main.indexOf('sb.from("regions")');
+    expect(exclude).toBeGreaterThan(0);
+    expect(exclude).toBeLessThan(save);
+    expect(main).toMatch(/failedSido = \[\.\.\.new Set\(\[\.\.\.curFetch\.failed, \.\.\.prevFetch\.failed\]\)\]/);
+    const fail = main.search(/if \(failedSido\.length\) rpt\.fail\(failedSido\.length\);/);
+    expect(fail).toBeGreaterThan(save);
+    expect(fail).toBeLessThan(main.indexOf("rpt.summary()"));
   });
 });
