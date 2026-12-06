@@ -46,6 +46,7 @@ jobs:
         run: node scripts/collectors/sync-naver-complex.mjs
 
       - name: Geocode missing coordinates
+        id: geocode
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
@@ -53,6 +54,8 @@ jobs:
         run: node scripts/collectors/geocode-missing.mjs
 
       - name: Reverse geocode addresses
+        # 좌표 채우기가 카카오 장애로 실패(exit 1 · 2u 세션 548)해도 아래 두 단계는 돈다 — 잡은 빨강으로 남아 실패가 보인다
+        if: ${{ success() || (failure() && steps.geocode.outcome == 'failure') }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
@@ -60,6 +63,8 @@ jobs:
         run: node scripts/collectors/reverse-geocode.mjs
 
       - name: Calculate exclusive ratio
+        # 좌표 채우기가 카카오 장애로 실패(exit 1 · 2u 세션 548)해도 아래 두 단계는 돈다 — 잡은 빨강으로 남아 실패가 보인다
+        if: ${{ success() || (failure() && steps.geocode.outcome == 'failure') }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

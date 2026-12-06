@@ -18,13 +18,22 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
     log: vi.fn(),
     logError: vi.fn(),
     sleep: vi.fn(),
+    recordCollectorRun: vi.fn(async () => {}),
   };
+});
+
+// 카카오 받기만 가짜(세션548) — 게이트(geocodeApartmentByName·pickCleanPoi)는 진짜를 지난다.
+vi.mock("./_kakao-poi.mjs", async (importOriginal) => {
+  const orig = /** @type {Record<string, unknown>} */ (await importOriginal());
+  return { ...orig, fetchKakaoKeywordDocs: vi.fn() };
 });
 
 // KAKAO_KEY 설정 — 모듈 로드 시 process.exit 방지
 process.env.KAKAO_KEY = "test-key";
 
-const { resolveRegionFromName, extractGu } = await import("./geocode-missing.mjs");
+const { resolveRegionFromName, extractGu, main } = await import("./geocode-missing.mjs");
+const sharedMock = await import("./_shared.mjs");
+const kakaoMock = await import("./_kakao-poi.mjs");
 
 // ── resolveRegionFromName ─────────────────────────────────────
 describe("resolveRegionFromName", () => {
@@ -183,5 +192,85 @@ describe("미확정(notFound) 집계 — 실패로 새지 않는다", () => {
   it("★ notFound 를 failed 에 합산하지 않는다", () => {
     expect(SRC).not.toMatch(/failed\s*\+=\s*notFound/);
     expect(SRC).not.toMatch(/notFound\s*\+=\s*failed/);
+  });
+});
+
+// ── 세션548: 카카오 받기 실패는 미확정이 아니라 실패 ─────────────
+/**
+ * 옛 코드는 카카오 장애·429 소진을 `[]` 로 받아 "게이트 통과 후보 없음 = 미확정(skip)" 으로 셌다 —
+ * 전량 장애여도 failed 0 · status success · exit 0. region/gu 고침 update 오류도 결과를 안 봤다.
+ * main() 을 가짜 Supabase·가짜 카카오 받기로 끝까지 돌려 집계·exit 를 잰다.
+ */
+describe("main 집계 — 받기 실패는 failed, 정상 0건은 미확정 (세션548)", () => {
+  const OK_DOC = { place_name: "힐스테이트 몬테로이", address_name: "경기 용인시 처인구 전대리 1", category_name: "부동산 > 주거시설 > 아파트", x: "127.2", y: "37.2" };
+
+  /** @param {Array<Record<string, any>>} apts @param {{ updateError?: (obj: Record<string, any>) => string | null }} [opt] */
+  function fakeSb(apts, opt = {}) {
+    /** @type {Array<Record<string, any>>} */
+    const updates = [];
+    const sb = {
+      from: () => ({
+        select: () => ({ or: async () => ({ data: apts, error: null }) }),
+        update: (/** @type {Record<string, any>} */ obj) => ({
+          eq: async () => {
+            const msg = opt.updateError?.(obj) ?? null;
+            if (!msg) updates.push(obj);
+            return { error: msg ? { message: msg } : null };
+          },
+        }),
+      }),
+    };
+    return { sb, updates };
+  }
+
+  const APT = { id: "a1", name: "힐스테이트 몬테로이", gu: "용인시 처인구", region: "경기" };
+
+  async function run(/** @type {any} */ sb, /** @type {(q: string) => any} */ docsFor) {
+    vi.mocked(sharedMock.getSupabase).mockReturnValue(sb);
+    vi.mocked(sharedMock.recordCollectorRun).mockClear();
+    const fetchMock = vi.mocked(kakaoMock.fetchKakaoKeywordDocs);
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (q) => docsFor(q));
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(/** @type {any} */ (() => undefined));
+    try {
+      await main();
+      const rec = vi.mocked(sharedMock.recordCollectorRun).mock.calls.at(-1)?.[1];
+      return { rec, exitCodes: exitSpy.mock.calls.map((c) => c[0]), calls: fetchMock.mock.calls.length };
+    } finally {
+      exitSpy.mockRestore();
+    }
+  }
+
+  it("★ 카카오 받기 실패(null)면 failed 로 세고 status failure · exit 1 — 좌표는 안 쓴다", async () => {
+    const { sb, updates } = fakeSb([APT, { ...APT, id: "a2" }]);
+    const r = await run(sb, () => null);
+    expect(r.rec).toMatchObject({ ok: 0, fail: 2, skip: 0, status: "failure" });
+    expect(r.exitCodes).toEqual([1]);
+    expect(updates).toEqual([]);
+  });
+
+  it("★ 카카오가 정상으로 0건([])을 주면 미확정(skip) · status success · exit 없음", async () => {
+    const { sb, updates } = fakeSb([APT]);
+    const r = await run(sb, () => []);
+    expect(r.rec).toMatchObject({ ok: 0, fail: 0, skip: 1, status: "success" });
+    expect(r.exitCodes).toEqual([]);
+    expect(updates).toEqual([]);
+  });
+
+  it("게이트를 통과하면 좌표를 쓴다 (양성 대조)", async () => {
+    const { sb, updates } = fakeSb([APT]);
+    const r = await run(sb, (q) => (q === "경기 용인시 처인구 힐스테이트 몬테로이" ? [OK_DOC] : []));
+    expect(r.rec).toMatchObject({ ok: 1, fail: 0, status: "success" });
+    expect(updates).toEqual([{ lat: 37.2, lng: 127.2 }]);
+  });
+
+  it("★ region/gu 고침 update 가 오류면 failed 로 세고 그 단지는 카카오를 안 부른다", async () => {
+    const apt = { id: "a3", name: "서울 래미안", gu: "강남구", region: "서울,경기" }; // region 콤마 → 고침 발생
+    const { sb, updates } = fakeSb([apt], { updateError: (obj) => ("region" in obj ? "permission denied" : null) });
+    const r = await run(sb, () => []);
+    expect(r.rec).toMatchObject({ ok: 0, fail: 1, skip: 0, status: "failure" });
+    expect(r.exitCodes).toEqual([1]);
+    expect(r.calls).toBe(0);
+    expect(updates).toEqual([]);
   });
 });

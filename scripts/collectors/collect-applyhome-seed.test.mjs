@@ -431,6 +431,13 @@ describe("지오코딩 배선 — 주소는 주소검색, 키워드는 게이트
     expect(SRC).toMatch(/geocodeApartmentByName\(\s*\{ name: cand\.name, sido: cand\.region, gu: cand\.gu \}/);
   });
 
+  // 세션548: 헬퍼가 받기 실패를 null 로 주고 geocodeApartmentByName 이 null 에 던지게 바뀌었다.
+  // 이 수집기는 옛 동작(실패 = 못 찾음, 좌표 없이 진행)을 지키려고 `?? []` 로 접는다 — 빠지면
+  // 카카오 한 번 실패가 후보 처리 루프 밖으로 던져져 회차가 통째로 죽는다.
+  it("★ 키워드 받기 실패(null)를 `?? []` 로 접어 옛 동작을 지킨다 (세션548)", () => {
+    expect(SRC).toMatch(/fetchDocs: async \(q\) => \(await fetchKakaoKeywordDocs\(q, KAKAO_KEY\)\) \?\? \[\]/);
+  });
+
   it("★ geocodeAddr 의 무검증 키워드 폴백이 부활하지 않았다", () => {
     expect(SRC).not.toContain(OLD_KEYWORD_FALLBACK);
   });

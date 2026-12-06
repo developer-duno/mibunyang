@@ -21,6 +21,11 @@
  * 남아도 `exit 1` 이 되고, `collect-naver-listings.yml` 의 뒤 step(reverse-geocode·전용률…)이
  * 매일 통째로 건너뛰어진다.
  *
+ * ⚠️ 반대로 **카카오 받기 실패(장애·429 소진)는 실패**다(세션548). 헬퍼가 null 을 주면
+ * `geocodeApartmentByName` 이 던지고 아래 catch 가 failed 로 센다 → status failure · exit 1.
+ * 옛 코드는 그걸 `[]` 로 삼켜 미확정으로 셌고, 전량 장애여도 exit 0 이었다.
+ * region/gu 고침 update 오류도 실패로 센다(옛 코드는 결과를 안 봤다).
+ *
  * 사용법:
  *   node scripts/collectors/geocode-missing.mjs              (Supabase UPDATE)
  *   node scripts/collectors/geocode-missing.mjs --dry-run    (미리보기만)
@@ -59,7 +64,8 @@ export function extractGu(gu, aptName) {
   return guMatch ? guMatch[1] : null;
 }
 
-async function main() {
+// export = 시험이 가짜 Supabase·카카오로 집계(실패·exit)를 재기 위해서(세션548). CLI 진입은 아래 isCLI.
+export async function main() {
   const dryRun = process.argv.includes("--dry-run");
   if (dryRun) log(PHASE, "=== DRY-RUN 모드 ===");
 
@@ -122,7 +128,10 @@ async function main() {
 
       // DB 수정 적용
       if (!dryRun && Object.keys(dbUpdates).length > 0) {
-        await sb.from("apartments").update(dbUpdates).eq("id", apt.id);
+        // 세션548: 결과를 본다 — 옛 코드는 오류를 버려 고침이 안 들어가도 성공처럼 흘렀다.
+        // 실패면 이 단지는 좌표 찾기도 건너뛴다(다음 회차가 둘 다 다시 한다).
+        const { error: rErr } = await sb.from("apartments").update(dbUpdates).eq("id", apt.id);
+        if (rErr) { logError(PHASE, `${apt.name}: region/gu 고침 실패 — ${rErr.message}`); failed++; continue; }
       }
 
       // 단지명 키워드 — 게이트(카테고리·시도+시군구·이름 유사도)를 통과한 후보만.
