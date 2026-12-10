@@ -44,7 +44,8 @@ const ORIGIN = "https://www.xn--hg3bi2ac4o1ig57cnoa.com";
 // 봇이 읽을 홈 화면 정적 골격. 사용자 화면엔 React 가 교체하므로 미노출.
 // aria-hidden 불필요(React 가 즉시 비움). 화면에 실제 노출되는 정보만 담아 cloaking 회피.
 const SKELETON_HEAD = `<div id="root" class="notranslate"><main style="max-width:960px;margin:0 auto;padding:24px;font-family:sans-serif"><h1>전국 미분양 비교 엔진</h1><p>전국 미분양·분양 예정 아파트를 6개 카테고리 41개 지표로 AHP 점수화하고, 실거주·투자·신혼·교육·은퇴 5가지 사용자 프로필 가중치를 적용해 개인 맞춤 추천을 제공하는 다기준 의사결정 엔진입니다.</p><h2>주요 기능</h2><ul><li>전국 미분양 아파트 비교 분석</li><li>분양 예정 단지 정보</li><li>실거주·투자·신혼·교육·은퇴 프로필별 맞춤 점수</li><li>입지·가격·안전도·미래가치·환경 등 다기준 평가</li></ul>`;
-const SKELETON_TAIL = `<p>화면이 보이지 않으면 JavaScript 를 활성화해 주세요.</p></main></div>`;
+// 꼬리 「JavaScript 를 활성화해 주세요」 안내는 홈·허브·/upcoming 에서도 뺐다(2u 세션 550 — 단지 장 세션672 ③9 와 같은 처리).
+const SKELETON_TAIL = `</main></div>`;
 
 /** 홈 골격에서 지역마다 보여 줄 단지 링크 수 (홈 화면 목록에 실제 보이는 단지 앞쪽) */
 const HOME_LINKS_PER_REGION = 8;
@@ -496,14 +497,183 @@ function ldStringify(obj) {
   return JSON.stringify(obj).replace(/[<>&\u2028\u2029]/g, (c) => ESCAPES[c]);
 }
 
+// ── /upcoming 정적 단지 목록 (2u 세션 550) ────────────────────
+// 화면(UpcomingPage 첫 진입 = 탭 「전체」·지역 「전국」)이 /api/upcoming 으로 그리는 목록을 빌드 자료로 굽는다 — 이름·시도 구·단계·모집일 + 단지 장 링크.
+// 고르는 규칙 = api/upcoming.ts(단계 셋 · 분양계획은 recruitDateIsPast 로 지난 공고 뺌 · 단계마다 id 오름차순 · 분양계획→청약중→분양중),
+// 묶음·순서 = src/lib/upcomingGroups.ts groupUpcoming(임박 7일 → 월 예정(이번 달 이후 먼저) → 일정 미정) — 같음 시험 = src/utils/upcomingStatic.test.jsx.
+// 화면과 어긋날 수 있는 경우(알고 둔다):
+//  ① 빌드 자료는 하루 한 번(daily refresh 03:0x → 빌드) · 화면은 요청마다 — 그 사이 단계가 바뀐 단지는 다음 빌드까지 하루 늦다.
+//  ② 화면의 (A) 규칙(청약홈 공식 접수일 presale_schedule_official 로 지난 공고 빼기)은 빌드 자료에 없어 안 쓴다 — 그 규칙으로만 빠지는
+//     분양계획 단지는 정적 목록에 남는다(12-10 실측: 라이브 232곳 = 빌드 232곳 · 차이 0).
+//  ③ 임박 7일·월 묶음·「N월 예정」·지난 공고 판정은 빌드 날(KST) 기준 — 다음 빌드 전까지 하루 어긋날 수 있다.
+//  ④ id 정렬은 JS 부호 단위 비교 · 화면은 Postgres 정렬 — 지금 id 꼴(ap-/ah- + 숫자)에선 같다(12-10 실측 232곳).
+// 화면 카드의 D-day 글자·분양가·유형 칩은 싣지 않는다(빼기만 · 화면에 없는 값은 넣지 않는다).
+
+/** 화면 목록의 단계(api/upcoming.ts STAGE_MAP 순서) */
+const UPCOMING_STAGES = ["분양계획", "청약중", "분양중"];
+/** 단계 배지 글자 — src/components/UpcomingCardList.tsx STAGE_STYLES 의 label 사본 */
+/** @type {Record<string, string>} */
+const UPCOMING_STAGE_LABEL = { 분양계획: "분양 예정", 청약중: "청약중", 분양중: "분양중" };
+
+/**
+ * 오늘 날짜(KST, YYYY-MM-DD) — 빌드는 UTC 런타임일 수 있으므로 Asia/Seoul 로 고정(api/upcoming.ts todayIso 와 같은 식).
+ * @param {Date} [now]
+ * @returns {string}
+ */
+export function kstToday(now = new Date()) {
+  return now.toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
+}
+
+/**
+ * 분양계획 단지의 모집일이 오늘보다 과거인가 — api/upcoming.ts recruitDateIsPast 사본(같음 시험 = upcomingStatic.test.jsx).
+ * @param {unknown} recruitDate
+ * @param {string} today YYYY-MM-DD
+ * @returns {boolean}
+ */
+export function recruitDateIsPast(recruitDate, today) {
+  if (!recruitDate || typeof recruitDate !== "string") return false;
+  const s = recruitDate.trim().replace(/\./g, "-");
+  if (/^(\d{4})-(\d{2})-(\d{2})$/.test(s)) return s < today;
+  const month = s.match(/^(\d{4})-(\d{2})$/);
+  if (month) return `${month[1]}-${month[2]}` < today.slice(0, 7);
+  return false;
+}
+
+/**
+ * 화면 첫 진입 목록과 같은 단지·같은 순서(분양계획 → 청약중 → 분양중 · 단계마다 id 오름차순).
+ * @param {Array<Record<string, any>>} list apartments-list.json 행(임대형은 이미 빠져 있다)
+ * @param {string} today KST YYYY-MM-DD
+ * @returns {Array<Record<string, any>>}
+ */
+export function upcomingItems(list, today) {
+  /** @param {Record<string, any>} a @param {Record<string, any>} b */
+  const byId = (a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
+  return UPCOMING_STAGES.flatMap((stage) => {
+    const rows = list.filter((a) => a.presaleStage === stage).sort(byId);
+    return stage === "분양계획" ? rows.filter((a) => !recruitDateIsPast(a.presaleRecruitDate, today)) : rows;
+  });
+}
+
+/** @param {unknown} rd @returns {boolean} 월만 있는 모집일(YYYY-MM · YYYY.MM) — upcomingGroups.ts isMonthOnly 사본 */
+const isMonthOnlyRd = (rd) => typeof rd === "string" && /^\d{4}[.-]\d{2}$/.test(rd.trim());
+
+/** @param {unknown} rd @returns {string | null} 월 키 YYYY-MM — upcomingGroups.ts monthKey 사본 */
+function upcomingMonthKey(rd) {
+  if (!rd || typeof rd !== "string") return null;
+  const m = rd.trim().replace(/\./g, "-").match(/^(\d{4})-(\d{2})/);
+  return m ? `${m[1]}-${m[2]}` : null;
+}
+
+/**
+ * 화면 묶음(groupUpcoming)과 같은 묶음·순서·제목 — 「🔥 청약 임박」(일자 확정 + 오늘~7일, 가까운 날 먼저) →
+ * 「📆 N월 예정」(이번 달 이후 오름차순, 지난 달은 뒤) → 「📋 일정 미정」. 기준일 = KST 오늘.
+ * @param {Array<Record<string, any>>} items
+ * @param {string} today KST YYYY-MM-DD
+ * @returns {Array<{ label: string, items: Array<Record<string, any>> }>}
+ */
+export function groupUpcomingStatic(items, today) {
+  const thisMonth = today.slice(0, 7);
+  const thisYear = Number(today.slice(0, 4));
+  const t0 = Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, Number(today.slice(8, 10)));
+  /** @type {Array<{ a: Record<string, any>, days: number }>} */
+  const imminent = [];
+  /** @type {Map<string, Array<Record<string, any>>>} */
+  const byMonth = new Map();
+  /** @type {Array<Record<string, any>>} */
+  const etc = [];
+  for (const a of items) {
+    const rd = a.presaleRecruitDate;
+    const mk = upcomingMonthKey(rd);
+    if (!mk) {
+      etc.push(a);
+      continue;
+    }
+    if (!isMonthOnlyRd(rd)) {
+      const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(rd).replace(/\./g, "-"));
+      if (d) {
+        const days = Math.round((Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3])) - t0) / 86400000);
+        if (days >= 0 && days <= 7) {
+          imminent.push({ a, days });
+          continue;
+        }
+      }
+    }
+    byMonth.set(mk, [...(byMonth.get(mk) ?? []), a]);
+  }
+  /** @type {Array<{ label: string, items: Array<Record<string, any>> }>} */
+  const groups = [];
+  if (imminent.length) {
+    imminent.sort((x, y) => x.days - y.days);
+    groups.push({ label: "🔥 청약 임박", items: imminent.map((x) => x.a) });
+  }
+  const keys = [...byMonth.keys()].sort();
+  for (const k of [...keys.filter((x) => x >= thisMonth), ...keys.filter((x) => x < thisMonth)]) {
+    const [y, mo] = k.split("-");
+    const label = Number(y) === thisYear ? `${Number(mo)}월 예정` : `${y}년 ${Number(mo)}월 예정`;
+    groups.push({ label: `📆 ${label}`, items: byMonth.get(k) ?? [] });
+  }
+  if (etc.length) groups.push({ label: "📋 일정 미정", items: etc });
+  return groups;
+}
+
+/**
+ * 목록 한 줄의 글자 조각 — 화면 카드에 보이는 글자만: 「N월 예정」 칩 · 단계 배지 · 단지 이름 · 「시도 구」 · 「YYYY.MM.DD 모집」.
+ * 모집일 글자 = format.ts fmtRecruitDate 와 같은 결과(일자 꼴은 점 구분 · 못 읽는 글자는 원문 그대로).
+ * @param {Record<string, any>} a
+ * @returns {{ chip: string | null, stage: string, name: string, place: string, recruit: string | null }}
+ */
+export function upcomingLineParts(a) {
+  const rd = a.presaleRecruitDate;
+  const monthOnly = isMonthOnlyRd(rd);
+  const mo = monthOnly ? /^\d{4}[.-](\d{2})/.exec(String(rd)) : null;
+  const full = typeof rd === "string" ? /^(\d{4})[.-](\d{2})[.-](\d{2})$/.exec(rd) : null;
+  return {
+    chip: mo ? `${Number(mo[1])}월 예정` : null,
+    stage: UPCOMING_STAGE_LABEL[String(a.presaleStage ?? "")] ?? UPCOMING_STAGE_LABEL["분양중"],
+    name: String(a.name ?? ""),
+    place: `${a.region ?? ""} ${a.gu || ""}`.trim(),
+    recruit: rd && !monthOnly ? `${full ? `${full[1]}.${full[2]}.${full[3]}` : String(rd)} 모집` : null,
+  };
+}
+
+/**
+ * /upcoming 정적 목록 HTML — 「전체 N」 + 묶음마다 제목(「라벨 개수」)과 단지 줄. 비면 화면과 같은 안내 한 줄.
+ * @param {Array<Record<string, any>>} items upcomingItems 결과
+ * @param {string} today KST YYYY-MM-DD
+ * @returns {string}
+ */
+export function buildUpcomingListHtml(items, today) {
+  if (items.length === 0) return `<p>현재 분양 임박 단지가 없습니다.</p>`;
+  const line = (/** @type {Record<string, any>} */ a) => {
+    const p = upcomingLineParts(a);
+    const parts = [
+      ...(p.chip ? [esc(p.chip)] : []),
+      esc(p.stage),
+      `<a href="/apt/${encodeURIComponent(a.id)}">${esc(p.name)}</a>`,
+      ...(p.place ? [esc(p.place)] : []),
+      ...(p.recruit ? [esc(p.recruit)] : []),
+    ];
+    return `<li>${parts.join(" · ")}</li>`;
+  };
+  return (
+    `<h2>전체 ${items.length}</h2>` +
+    groupUpcomingStatic(items, today)
+      .map((g) => `<h3>${esc(g.label)} ${g.items.length}</h3><ul>${g.items.map(line).join("")}</ul>`)
+      .join("")
+  );
+}
+
 /**
  * 분양 예정(/upcoming) 페이지 HTML 생성.
  * 홈 index.html 을 틀로 삼아 head (canonical, og, twitter, title, desc) + #root 를 바꾼다.
+ * 본문에 화면 첫 진입 목록(2u 세션 550 — buildUpcomingListHtml)을 싣는다.
  *
  * @param {string} template dist/index.html 원본 (프리렌더 주입 전)
+ * @param {Array<Record<string, any>>} [list] apartments-list.json 행 — 안 주면 빈 목록 안내
+ * @param {string} [today] KST YYYY-MM-DD
  * @returns {string}
  */
-export function buildUpcomingHtml(template) {
+export function buildUpcomingHtml(template, list = [], today = kstToday()) {
   const title = "분양 예정 아파트 캘린더·일정 | 전국 미분양 비교 엔진";
   const desc = "전국 분양 예정·청약 일정 및 분양 현황을 캘린더와 단지 목록으로 확인하고 비교 분석해 보세요.";
   const url = `${ORIGIN}/upcoming`;
@@ -519,8 +689,8 @@ export function buildUpcomingHtml(template) {
     `<li>지역별 분양 예정·청약중 단지 필터링</li>` +
     `<li>단지별 분양가 및 상세 분석 정보</li>` +
     `</ul>` +
+    buildUpcomingListHtml(upcomingItems(list, today), today) +
     `<p><a href="/">전국 미분양 아파트 비교 목록으로</a></p>` +
-    `<p>화면이 보이지 않으면 JavaScript 를 활성화해 주세요.</p>` +
     `</main></div>`;
 
   let html = template;
@@ -536,30 +706,62 @@ export function buildUpcomingHtml(template) {
   return html;
 }
 
-/**
- * sitemap.xml 생성. 고정 경로 + 색인할 지역 허브(세션669) + 단지 전량.
- * `<lastmod>` 는 쓰지 않는다 — 실제 변경일을 모르는데 빌드 날짜를 넣으면 매일 전 페이지가 "오늘 바뀜"이 된다(구글 지침).
- * @param {string[]} ids
- * @param {Array<{ loc: string, pri: string }>} [hubs] 절대 주소(인코딩됨)·우선순위 — buildRegionPages 의 sitemapEntries
- * @returns {string}
- */
-export function buildSitemap(ids, hubs = []) {
-  const urls = [
-    { loc: `${ORIGIN}/`, pri: "1.0" },
-    { loc: `${ORIGIN}/upcoming`, pri: "0.8" },
-    ...hubs,
-    ...ids.map((id) => ({ loc: `${ORIGIN}/apt/${encodeURIComponent(id)}`, pri: "0.6" })),
-  ];
+// ── 사이트맵 = 묶음 색인 + 세 묶음 (2u 세션 550) ────────────────────
+// `/sitemap.xml` 은 묶음 색인(sitemapindex)이고 세 묶음 파일을 가리킨다 — 주소가 그대로라 robots·서치콘솔 재제출이 필요 없다.
+// 나눈 까닭 = 서치콘솔이 사이트맵마다 색인 수를 따로 보여 줘서 허브·단지 색인 상태를 따로 볼 수 있다(진단 세션549 ⑩).
+// 구글 공식 「대규모 사이트맵 관리」: 묶음 파일은 색인 파일과 같은 사이트·같은 폴더 또는 그 아래 · 색인 안 lastmod 는 선택 · 중첩 색인 안 됨.
+// 세 파일은 dist 맨 위(sitemap.xml 과 같은 곳)에 쓴다 — Vercel 은 파일을 rewrites 보다 먼저 보므로 sitemap.xml 과 같은 길로 나간다.
+// `<lastmod>` 는 색인·묶음 어디에도 쓰지 않는다 — 실제 변경일을 모르는데 빌드 날짜를 넣으면 매일 전 페이지가 "오늘 바뀜"이 된다(구글 지침 · 결정 28~35).
+
+/** 묶음 파일 이름 — 색인(sitemap.xml)이 이 순서로 가리킨다. */
+export const SITEMAP_FILES = Object.freeze({
+  pages: "sitemap-pages.xml",
+  regions: "sitemap-regions.xml",
+  apts: "sitemap-apts.xml",
+});
+
+/** @param {Array<{ loc: string, pri: string }>} urls @returns {string} */
+function urlsetXml(urls) {
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-    urls
-      .map(
-        (u) =>
-          `  <url><loc>${esc(u.loc)}</loc><priority>${u.pri}</priority></url>`,
-      )
-      .join("\n") +
+    urls.map((u) => `  <url><loc>${esc(u.loc)}</loc><priority>${u.pri}</priority></url>`).join("\n") +
     `\n</urlset>\n`
+  );
+}
+
+/**
+ * 사이트맵 세 묶음 — 고정 경로(홈·/upcoming) · 색인할 지역 허브(세션669) · 색인할 단지. 세 묶음 주소 합 = 옛 한 파일의 주소.
+ * @param {string[]} ids 사이트맵에 넣을 단지 id(buildAptPages 의 sitemapIds)
+ * @param {Array<{ loc: string, pri: string }>} [hubs] 절대 주소(인코딩됨)·우선순위 — buildRegionPages 의 sitemapEntries
+ * @returns {Array<{ file: string, xml: string, count: number }>}
+ */
+export function buildSitemaps(ids, hubs = []) {
+  const groups = [
+    {
+      file: SITEMAP_FILES.pages,
+      urls: [
+        { loc: `${ORIGIN}/`, pri: "1.0" },
+        { loc: `${ORIGIN}/upcoming`, pri: "0.8" },
+      ],
+    },
+    { file: SITEMAP_FILES.regions, urls: hubs },
+    { file: SITEMAP_FILES.apts, urls: ids.map((id) => ({ loc: `${ORIGIN}/apt/${encodeURIComponent(id)}`, pri: "0.6" })) },
+  ];
+  return groups.map((g) => ({ file: g.file, xml: urlsetXml(g.urls), count: g.urls.length }));
+}
+
+/**
+ * 묶음 색인(sitemap.xml) — 묶음 파일마다 절대 주소 한 줄. lastmod 없음.
+ * @param {string[]} files 묶음 파일 이름(dist 맨 위 기준)
+ * @returns {string}
+ */
+export function buildSitemapIndex(files) {
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+    files.map((f) => `  <sitemap><loc>${esc(`${ORIGIN}/${f}`)}</loc></sitemap>`).join("\n") +
+    `\n</sitemapindex>\n`
   );
 }
 
@@ -689,7 +891,10 @@ const hubTitle = (place, n, m) => `${place} 분양·미분양 아파트 ${n}곳 
 /**
  * 허브 장 HTML — 틀(index.html 원본)의 head 를 단지 장과 같은 치환 꼴로 바꾼다.
  * @param {string} template
- * @param {{ url: string, title: string, desc: string, body: string, crumbs: Array<{ name: string, url: string }>, noindex: boolean }} o
+ * 구조화 정보 = BreadcrumbList(경로 줄) + CollectionPage·ItemList(2u 세션 550 — 본문 목록 링크와 같은 줄·같은 순서 · 이름·주소만,
+ * 화면에 없는 평점·가격은 싣지 않는다 · 구글 「구조화 데이터 일반 지침」: 보이는 내용만·페이지 내용 그대로).
+ * @param {{ url: string, title: string, heading: string, desc: string, body: string, crumbs: Array<{ name: string, url: string }>, items: Array<{ name: string, url: string }>, noindex: boolean }} o
+ *   heading = 본문 h1 글자 · items = 본문 목록(`<ul>`)의 링크 줄 그대로(구 허브 = 단지 · 시도 허브 = 시군구 허브 → 구 빈 단지)
  * @returns {string}
  */
 function buildHubHtml(template, o) {
@@ -714,17 +919,35 @@ function buildHubHtml(template, o) {
     "@type": "BreadcrumbList",
     itemListElement: o.crumbs.map((c, i) => ({ "@type": "ListItem", position: i + 1, name: c.name, item: c.url })),
   };
+  const collection = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: o.heading,
+    url: o.url,
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: o.items.length,
+      itemListElement: o.items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, url: it.url })),
+    },
+  };
   const robots = o.noindex ? `<meta name="robots" content="noindex,follow" />\n` : "";
-  html = html.replace("</head>", () => `<script type="application/ld+json">${ldStringify(ld)}</script>\n${robots}</head>`);
+  html = html.replace(
+    "</head>",
+    () =>
+      `<script type="application/ld+json">${ldStringify(ld)}</script>\n` +
+      `<script type="application/ld+json">${ldStringify(collection)}</script>\n${robots}</head>`,
+  );
   return html;
 }
+
+/** 허브 ItemList 단지 줄 — hubAptLine 의 링크와 같은 주소(절대)·같은 이름. @param {Record<string, any>} a */
+const hubAptItem = (a) => ({ name: String(a.name), url: `${ORIGIN}/apt/${encodeURIComponent(a.id)}` });
 
 /** @param {string} inner @returns {string} */
 const hubBody = (inner) =>
   `<div id="root" class="notranslate">` +
   `<main style="max-width:960px;margin:0 auto;padding:24px;font-family:sans-serif">` +
   inner +
-  `<p>화면이 보이지 않으면 JavaScript 를 활성화해 주세요.</p>` +
   `</main></div>`;
 
 /**
@@ -810,6 +1033,7 @@ export function buildRegionPages(template, list) {
       const html = buildHubHtml(template, {
         url,
         title: `${title} | 미분양 비교`,
+        heading: title,
         desc,
         body,
         crumbs: [
@@ -817,6 +1041,7 @@ export function buildRegionPages(template, list) {
           { name: sido, url: sidoUrl },
           { name: gu, url },
         ],
+        items: sorted.map(hubAptItem),
         noindex,
       });
       pages.push({ segments: [sido, gu], path, html, noindex });
@@ -848,11 +1073,17 @@ export function buildRegionPages(template, list) {
     const html = buildHubHtml(template, {
       url: sidoUrl,
       title: `${title} | 미분양 비교`,
+      heading: title,
       desc,
       body,
       crumbs: [
         { name: "전국", url: `${ORIGIN}/` },
         { name: sido, url: sidoUrl },
+      ],
+      // 본문 목록 순서 그대로 — 시군구 허브 줄 먼저, 그다음 구 빈 단지 줄
+      items: [
+        ...gus.map(([gu]) => ({ name: gu, url: `${ORIGIN}${regionHubPath(sido, gu)}` })),
+        ...noGuSorted.map(hubAptItem),
       ],
       noindex: false,
     });
@@ -963,8 +1194,10 @@ export function main(dist = DIST) {
   // ── /upcoming 정적 페이지 ──
   const upcomingDir = join(dist, "upcoming");
   mkdirSync(upcomingDir, { recursive: true });
-  writeFileSync(join(upcomingDir, "index.html"), buildUpcomingHtml(template), "utf-8");
-  console.log("[postbuild-prerender] dist/upcoming/index.html 프리렌더 주입 완료");
+  // 본문 목록 = 빌드 자료(list) + KST 오늘로 화면 첫 진입 목록을 굽는다(2u 세션 550)
+  const today = kstToday();
+  writeFileSync(join(upcomingDir, "index.html"), buildUpcomingHtml(template, list, today), "utf-8");
+  console.log(`[postbuild-prerender] dist/upcoming/index.html 프리렌더 주입 완료 (목록 ${upcomingItems(list, today).length}곳 · 기준일 ${today})`);
 
   // ── 단지별 정적 페이지 + sitemap (세션 504) ──
 
@@ -1010,9 +1243,12 @@ export function main(dist = DIST) {
     `[postbuild-prerender] 지역 허브 ${region.pages.length}장 (시도 ${region.pages.filter((p) => p.segments.length === 1).length} · 구 ${region.pages.filter((p) => p.segments.length === 2).length} · noindex ${hubNoindex}) · 건너뜀: 시도 밖 ${region.skipped.notSido} · 구 허브 못 만든 구 이름 ${region.skipped.badName}(그 단지는 시도 허브에)`,
   );
 
-  writeFileSync(DIST_SITEMAP, buildSitemap(sitemapIds, region.sitemapEntries), "utf-8");
+  // 사이트맵 = 세 묶음을 먼저 쓰고 색인(sitemap.xml)을 마지막에(2u 세션 550 — 색인이 없는 묶음을 가리키지 않게)
+  const sitemaps = buildSitemaps(sitemapIds, region.sitemapEntries);
+  for (const s of sitemaps) writeFileSync(join(dist, s.file), s.xml, "utf-8");
+  writeFileSync(DIST_SITEMAP, buildSitemapIndex(sitemaps.map((s) => s.file)), "utf-8");
   console.log(
-    `[postbuild-prerender] 단지 페이지 ${pages.length}개 생성 (dist/apt/{id}/index.html) + sitemap ${sitemapIds.length + region.sitemapEntries.length + 2}개 URL`,
+    `[postbuild-prerender] 단지 페이지 ${pages.length}개 생성 (dist/apt/{id}/index.html) + sitemap 묶음 색인 ${sitemaps.map((s) => `${s.file} ${s.count}`).join(" · ")} = ${sitemaps.reduce((n, s) => n + s.count, 0)}개 URL`,
   );
 }
 

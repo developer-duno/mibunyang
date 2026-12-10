@@ -257,7 +257,14 @@ describe("B1 — 본문 실패가 안전선(SEO_THIN_CAP 15)을 넘으면 빌드
     expect(rec.bodyErrorIds).toHaveLength(15);
     expect(typeof rec.builtAt).toBe("string");
     expect(readFileSync(join(dir, "apt", "b0", "index.html"), "utf-8")).toContain('<meta name="robots" content="noindex,follow" />');
-    const xml = readFileSync(join(dir, "sitemap.xml"), "utf-8");
+    // sitemap.xml = 묶음 색인 · 단지는 sitemap-apts.xml 에(2u 세션 550)
+    const index = readFileSync(join(dir, "sitemap.xml"), "utf-8");
+    expect(index).toContain("<sitemapindex ");
+    for (const f of ["sitemap-pages.xml", "sitemap-regions.xml", "sitemap-apts.xml"]) {
+      expect(index).toContain(`/${f}</loc>`);
+      expect(existsSync(join(dir, f))).toBe(true);
+    }
+    const xml = readFileSync(join(dir, "sitemap-apts.xml"), "utf-8");
     expect(xml).toContain("/apt/ok<");
     expect(xml).not.toContain("/apt/b0<");
     expect((r.err.match(/단지 장 본문 실패 → 얇은 본문으로: /g) ?? []).length).toBe(15);
@@ -269,6 +276,7 @@ describe("B1 — 본문 실패가 안전선(SEO_THIN_CAP 15)을 넘으면 빌드
     expect(r.err).toContain("단지 장 본문 실패 16곳 > 안전선 15");
     expect(r.err).toContain("b0,b1,b2");
     expect(existsSync(join(dir, "sitemap.xml"))).toBe(false);
+    expect(existsSync(join(dir, "sitemap-apts.xml"))).toBe(false);
     expect(existsSync(join(dir, "data", "seo-thin.json"))).toBe(false);
   });
 });
