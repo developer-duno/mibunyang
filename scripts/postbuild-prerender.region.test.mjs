@@ -20,7 +20,7 @@ import {
   sidoStatLine,
   guStatLine,
   buildRegionPages,
-  buildSitemap,
+  buildSitemaps,
   buildHomeSkeleton,
 } from "./postbuild-prerender.mjs";
 import { VALID_REGIONS } from "./collectors/_shared.mjs";
@@ -252,10 +252,81 @@ describe("1~2곳 구 허브 = noindex,follow + 사이트맵 제외 (결정 31) �
       expect(inMap).toBe(!p.noindex);
     }
     expect(R.sitemapEntries.filter((e) => e.pri === "0.7")).toHaveLength(3);
-    const xml = buildSitemap(["a1"], R.sitemapEntries);
+    // 허브는 sitemap-regions.xml 묶음에만(2u 세션 550)
+    const maps = buildSitemaps(["a1"], R.sitemapEntries);
+    const xml = /** @type {{ xml: string }} */ (maps.find((m) => m.file === "sitemap-regions.xml")).xml;
     expect(xml).toContain(`<loc>${ORIGIN}/region/%EC%84%9C%EC%9A%B8</loc><priority>0.7</priority>`);
     expect(xml).not.toContain("lastmod");
-    expect(countOf(xml, "<url>")).toBe(2 + R.sitemapEntries.length + 1);
+    expect(countOf(xml, "<url>")).toBe(R.sitemapEntries.length);
+    expect(maps.reduce((n, m) => n + countOf(m.xml, "<url>"), 0)).toBe(2 + R.sitemapEntries.length + 1);
+    for (const m of maps) if (m.file !== "sitemap-regions.xml") expect(m.xml).not.toContain("/region/");
+  });
+});
+
+describe("허브 CollectionPage·ItemList JSON-LD (2u 세션 550) — 본문 목록 링크와 같은 줄·같은 순서", () => {
+  /** @param {string} html @returns {any[]} */
+  const ldsOf = (html) =>
+    [...html.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)].map((m) => JSON.parse(m[1]));
+  /** @param {string} s */
+  const unesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  /** 본문(#root ~ </main>)의 <ul> 안 링크만 — 경로 줄·「전체 보기」·「전국 목록으로」는 빼고 @param {string} html */
+  const listLinksOf = (html) => {
+    const root = html.slice(html.indexOf('<div id="root"'), html.indexOf("</main>"));
+    return [...root.matchAll(/<ul>(.*?)<\/ul>/g)].flatMap((u) =>
+      [...u[1].matchAll(/<a href="([^"]+)">([^<]*)<\/a>/g)].map((m) => ({ url: `${ORIGIN}${unesc(m[1])}`, name: unesc(m[2]) })),
+    );
+  };
+
+  it("모든 허브(구·시도·noindex 구 포함): 스크립트 2개 = BreadcrumbList 다음 CollectionPage, 둘 다 파싱", () => {
+    expect(R.pages.length).toBeGreaterThan(5);
+    for (const p of R.pages) {
+      const lds = ldsOf(p.html);
+      expect(lds.map((x) => x["@type"])).toEqual(["BreadcrumbList", "CollectionPage"]);
+    }
+  });
+  it("ItemList 줄 = 본문 목록 링크 줄 그대로(주소·이름·순서) · position 1부터 · numberOfItems = 줄 수", () => {
+    for (const p of R.pages) {
+      const col = ldsOf(p.html)[1];
+      const list = col.mainEntity;
+      expect(list["@type"]).toBe("ItemList");
+      const want = listLinksOf(p.html);
+      expect(want.length).toBeGreaterThan(0);
+      expect(list.itemListElement.map((/** @type {any} */ x) => ({ url: x.url, name: x.name }))).toEqual(want);
+      expect(list.itemListElement.map((/** @type {any} */ x) => x.position)).toEqual(want.map((_, i) => i + 1));
+      expect(list.itemListElement.every((/** @type {any} */ x) => x["@type"] === "ListItem")).toBe(true);
+      expect(list.numberOfItems).toBe(want.length);
+    }
+  });
+  it("구 허브 = 단지 줄(화면 순서 g2·g1·g3) · 시도 허브 = 시군구 허브 줄 → 구 빈 단지 줄", () => {
+    const gu = ldsOf(/** @type {any} */ (page("서울/구로구")).html)[1].mainEntity.itemListElement;
+    expect(gu.map((/** @type {any} */ x) => x.url)).toEqual(["g2", "g1", "g3"].map((id) => `${ORIGIN}/apt/${id}`));
+    expect(gu.map((/** @type {any} */ x) => x.name)).toEqual(["가단지", "나단지", "완판단지"]);
+    const seoul = ldsOf(/** @type {any} */ (page("서울")).html)[1].mainEntity.itemListElement;
+    expect(seoul.map((/** @type {any} */ x) => x.name)).toEqual(["구로구", "강서구", "중구", "단지x2"]);
+    expect(seoul[0].url).toBe(`${ORIGIN}/region/%EC%84%9C%EC%9A%B8/%EA%B5%AC%EB%A1%9C%EA%B5%AC`);
+    const sejong = ldsOf(/** @type {any} */ (page("세종")).html)[1].mainEntity.itemListElement;
+    expect(sejong.every((/** @type {any} */ x) => x.url.startsWith(`${ORIGIN}/apt/`))).toBe(true);
+  });
+  it("CollectionPage 이름 = h1 글자 · url = canonical · 화면에 없는 값(가격·평점·점수) 0", () => {
+    for (const p of R.pages) {
+      const col = ldsOf(p.html)[1];
+      const h1 = /<h1>([^<]*)<\/h1>/.exec(p.html);
+      expect(col.name).toBe(unesc(/** @type {RegExpExecArray} */ (h1)[1]));
+      expect(p.html).toContain(`<link rel="canonical" href="${col.url}" />`);
+      const s = JSON.stringify(col);
+      expect(s).not.toMatch(/price|rating|offers|review|점수|등급/i);
+      // 키 허용 목록 — 윗단·목록·모든 줄(첫 줄만 보면 뒤 줄에 붙은 값은 못 잡는다)
+      expect(Object.keys(col).sort()).toEqual(["@context", "@type", "mainEntity", "name", "url"]);
+      expect(Object.keys(col.mainEntity).sort()).toEqual(["@type", "itemListElement", "numberOfItems"]);
+      for (const it of col.mainEntity.itemListElement) expect(Object.keys(it).sort()).toEqual(["@type", "name", "position", "url"]);
+    }
+  });
+  it("단지 이름에 </script>·& 가 있어도 스크립트가 안 끊기고 파싱된다", () => {
+    const r = buildRegionPages(TEMPLATE, [apt("z1", { name: "</script><b>&단지" }), apt("z2"), apt("z3")]);
+    const p = /** @type {any} */ (r.pages.find((x) => x.segments.join("/") === "서울/구로구"));
+    expect(p.html).not.toContain("</script><b>");
+    const names = ldsOf(p.html)[1].mainEntity.itemListElement.map((/** @type {any} */ x) => x.name);
+    expect(names).toContain("</script><b>&단지");
   });
 });
 

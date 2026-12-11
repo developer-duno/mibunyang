@@ -13,7 +13,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { esc, buildAptHtml, buildAptJsonLd, buildHomeSkeleton, buildUpcomingHtml, buildSitemap, isThinApt, planThin, buildAptPages, SEO_THIN_CAP, seoThinRecord, isNewApt, SEO_NEW_DAYS } from "./postbuild-prerender.mjs";
+import { esc, buildAptHtml, buildAptJsonLd, buildHomeSkeleton, buildUpcomingHtml, kstToday, upcomingItems, groupUpcomingStatic, buildSitemaps, buildSitemapIndex, SITEMAP_FILES, isThinApt, planThin, buildAptPages, SEO_THIN_CAP, seoThinRecord, isNewApt, SEO_NEW_DAYS } from "./postbuild-prerender.mjs";
 
 /** index.html 의 관련 태그만 추린 최소 틀 (실제 파일과 같은 형태) */
 const TEMPLATE = [
@@ -141,20 +141,123 @@ describe("buildUpcomingHtml — /upcoming 정적 페이지 프리렌더", () => 
     expect(html).toContain("<h1>전국 분양 예정 아파트</h1>");
     expect(html).not.toMatch(/<div id="root"[^>]*>\s*<\/div>/);
   });
+
+  it("목록을 안 주면 화면의 빈 목록 안내 한 줄(2u 세션 550)", () => {
+    expect(html).toContain("<p>현재 분양 임박 단지가 없습니다.</p>");
+    expect(html).not.toContain("/apt/");
+  });
 });
 
-describe("buildSitemap — 단지를 구글이 발견할 수 있게", () => {
-  const xml = buildSitemap(["ah-1", "ap-2"]);
+// 화면 목록과 같은 단지·묶음·글자인지는 src/utils/upcomingStatic.test.jsx 가 실제 /api/upcoming 처리기·UpcomingCardList 로 맞댄다.
+// 여기서는 KST 날짜·골라 내기·HTML 모양만 본다.
+describe("/upcoming 정적 단지 목록 (2u 세션 550)", () => {
+  /** @param {string} id @param {string} stage @param {string | null} rd @param {Record<string, any>} [o] */
+  const U = (id, stage, rd, o = {}) => ({ id, name: `단지${id}`, region: "서울", gu: "구로구", presaleStage: stage, presaleRecruitDate: rd, ...o });
+  const T = "2026-12-10";
 
-  it("lastmod 를 쓰지 않는다 (실제 변경일을 모르므로 빌드 날짜를 넣지 않는다)", () => {
-    expect(xml).not.toContain("lastmod");
+  it("kstToday = 한국 날짜 — UTC 15:00 부터 다음 날(빌드 PC 가 UTC 여도)", () => {
+    expect(kstToday(new Date("2026-12-09T14:59:59Z"))).toBe("2026-12-09");
+    expect(kstToday(new Date("2026-12-09T15:00:00Z"))).toBe("2026-12-10");
+    expect(kstToday(new Date("2026-12-09T15:30:00Z"))).toBe("2026-12-10");
   });
 
-  it("고정 경로 2개 + 단지 전량이 들어간다", () => {
-    expect((xml.match(/<url>/g) ?? [])).toHaveLength(4);
-    expect(xml).toContain("<loc>https://www.xn--hg3bi2ac4o1ig57cnoa.com/</loc>");
-    expect(xml).toContain("<loc>https://www.xn--hg3bi2ac4o1ig57cnoa.com/upcoming</loc>");
-    expect(xml).toContain("<loc>https://www.xn--hg3bi2ac4o1ig57cnoa.com/apt/ah-1</loc>");
+  it("upcomingItems = 단계 셋만 · 분양계획의 지난 모집일(일자·월)만 뺌 · 분양계획→청약중→분양중 · 단계마다 id 오름차순", () => {
+    const list = [
+      U("ah-9", "분양중", "2026-01-01"),
+      U("ap-3", "분양계획", "2026-12-09"),
+      U("ap-2", "분양계획", "2026-12-10"),
+      U("ah-10", "분양중", null),
+      U("ap-1", "분양계획", "2026-11"),
+      U("ap-4", "분양계획", "2026-12"),
+      U("ap-5", "분양계획", "미정"),
+      U("ah-1", "청약중", "2026-11-01"),
+      U("ah-2", "분양완료", "2027-01-01"),
+    ];
+    expect(upcomingItems(list, T).map((a) => a.id)).toEqual(["ap-2", "ap-4", "ap-5", "ah-1", "ah-10", "ah-9"]);
+  });
+
+  it("묶음 = 임박(오늘~7일, 가까운 날 먼저) → 이번 달 이후 월 → 지난 월 → 일정 미정 · 다른 해는 「YYYY년 N월」", () => {
+    const items = [
+      U("a", "분양중", "2026-12-17"),
+      U("b", "분양중", "2025-08-03"),
+      U("c", "분양중", "2027-02"),
+      U("d", "분양중", "2026-12-18"),
+      U("e", "분양중", "2026.12.10"),
+      U("f", "분양중", "2026 하반기"),
+      U("g", "분양중", "2026-12"),
+    ];
+    const g = groupUpcomingStatic(items, T);
+    expect(g.map((x) => [x.label, x.items.map((a) => a.id)])).toEqual([
+      ["🔥 청약 임박", ["e", "a"]],
+      ["📆 12월 예정", ["d", "g"]],
+      ["📆 2027년 2월 예정", ["c"]],
+      ["📆 2025년 8월 예정", ["b"]],
+      ["📋 일정 미정", ["f"]],
+    ]);
+  });
+
+  it("줄 글자 = 칩·단계 배지·이름 링크·시도 구·모집일(점 구분 · 못 읽는 글자는 원문) — 이름은 escape", () => {
+    const html = buildUpcomingHtml(TEMPLATE, [
+      U("ap-1", "분양계획", "2026-12", { name: "가&나 <단지>" }),
+      U("ah 2", "분양중", "2026-12-20", { gu: "" }),
+      U("ah-3", "청약중", "2026 하반기"),
+    ], T);
+    expect(html).toContain("<h2>전체 3</h2>");
+    expect(html).toContain(`<li>12월 예정 · 분양 예정 · <a href="/apt/ap-1">가&amp;나 &lt;단지&gt;</a> · 서울 구로구</li>`);
+    expect(html).toContain(`<li>분양중 · <a href="/apt/ah%202">단지ah 2</a> · 서울 · 2026.12.20 모집</li>`);
+    expect(html).toContain(`<li>청약중 · <a href="/apt/ah-3">단지ah-3</a> · 서울 구로구 · 2026 하반기 모집</li>`);
+    expect(html).toContain("<h3>📆 12월 예정 2</h3>");
+    expect(html).toContain("<h3>📋 일정 미정 1</h3>");
+    expect(html).not.toContain("현재 분양 임박 단지가 없습니다");
+  });
+});
+
+describe("buildSitemaps · buildSitemapIndex — 묶음 색인 + 세 묶음으로 단지를 구글이 발견할 수 있게(2u 세션 550)", () => {
+  const O = "https://www.xn--hg3bi2ac4o1ig57cnoa.com";
+  const hubs = [
+    { loc: `${O}/region/%EC%84%9C%EC%9A%B8`, pri: "0.7" },
+    { loc: `${O}/region/%EC%84%9C%EC%9A%B8/%EA%B5%AC%EB%A1%9C%EA%B5%AC`, pri: "0.6" },
+  ];
+  const maps = buildSitemaps(["ah-1", "ap-2", "ap 3"], hubs);
+  const index = buildSitemapIndex(maps.map((m) => m.file));
+  /** @param {string} f */
+  const xmlOf = (f) => /** @type {{ xml: string }} */ (maps.find((m) => m.file === f)).xml;
+
+  it("lastmod 를 쓰지 않는다 — 색인·묶음 모두 (실제 변경일을 모르므로 빌드 날짜를 넣지 않는다)", () => {
+    expect(index).not.toContain("lastmod");
+    for (const m of maps) expect(m.xml).not.toContain("lastmod");
+  });
+
+  it("묶음 = 고정 장 · 지역 허브 · 단지 순서, 파일 이름 고정", () => {
+    expect(maps.map((m) => m.file)).toEqual(["sitemap-pages.xml", "sitemap-regions.xml", "sitemap-apts.xml"]);
+    expect(Object.values(SITEMAP_FILES)).toEqual(maps.map((m) => m.file));
+  });
+
+  it("세 묶음 주소 합 = 옛 한 파일의 주소 그대로(홈·/upcoming·허브·단지 순) — 빠짐·더함·겹침 0", () => {
+    const all = maps.flatMap((m) => locs(m.xml));
+    expect(all).toEqual([`${O}/`, `${O}/upcoming`, hubs[0].loc, hubs[1].loc, `${O}/apt/ah-1`, `${O}/apt/ap-2`, `${O}/apt/ap%203`]);
+    expect(new Set(all).size).toBe(all.length);
+    expect(maps.map((m) => m.count)).toEqual([2, 2, 3]);
+    for (const m of maps) expect(countOf(m.xml, "<url>")).toBe(m.count);
+  });
+
+  it("묶음마다 자기 몫만 — 고정 장 2 · 허브는 /region/ 만 · 단지는 /apt/ 만 · 우선순위 그대로", () => {
+    expect(locs(xmlOf("sitemap-pages.xml"))).toEqual([`${O}/`, `${O}/upcoming`]);
+    expect(xmlOf("sitemap-pages.xml")).toContain(`<loc>${O}/</loc><priority>1.0</priority>`);
+    expect(xmlOf("sitemap-pages.xml")).toContain(`<loc>${O}/upcoming</loc><priority>0.8</priority>`);
+    expect(locs(xmlOf("sitemap-regions.xml")).every((u) => u.startsWith(`${O}/region/`))).toBe(true);
+    expect(xmlOf("sitemap-regions.xml")).toContain(`<loc>${hubs[0].loc}</loc><priority>0.7</priority>`);
+    expect(locs(xmlOf("sitemap-apts.xml")).every((u) => u.startsWith(`${O}/apt/`))).toBe(true);
+    expect(xmlOf("sitemap-apts.xml")).toContain(`<loc>${O}/apt/ah-1</loc><priority>0.6</priority>`);
+  });
+
+  it("색인 = sitemapindex · 묶음 파일마다 절대 주소 한 줄(같은 사이트·같은 폴더)", () => {
+    expect(index.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
+    expect(index).toContain('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+    expect(index.trimEnd().endsWith("</sitemapindex>")).toBe(true);
+    expect(locs(index)).toEqual(maps.map((m) => `${O}/${m.file}`));
+    expect(countOf(index, "<sitemap>")).toBe(3);
+    expect(index).not.toContain("<urlset");
   });
 
   it("단지 주소가 buildAptHtml 의 canonical 과 정확히 같다", () => {
@@ -162,12 +265,15 @@ describe("buildSitemap — 단지를 구글이 발견할 수 있게", () => {
     const html = buildAptHtml(TEMPLATE, { ...APT, id: "ah-1" }, { details: D({ id: "ah-1" }) });
     const canonical = html.match(/rel="canonical" href="([^"]+)"/)?.[1];
     expect(canonical).toBeTruthy();
-    expect(xml).toContain(`<loc>${canonical}</loc>`);
+    expect(xmlOf("sitemap-apts.xml")).toContain(`<loc>${canonical}</loc>`);
   });
 
-  it("유효한 XML 머리와 닫는 태그를 갖는다", () => {
-    expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
-    expect(xml.trimEnd().endsWith("</urlset>")).toBe(true);
+  it("묶음마다 유효한 XML 머리와 닫는 태그를 갖는다", () => {
+    for (const m of maps) {
+      expect(m.xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
+      expect(m.xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+      expect(m.xml.trimEnd().endsWith("</urlset>")).toBe(true);
+    }
   });
 });
 
@@ -191,11 +297,12 @@ describe("buildHomeSkeleton — 홈에서 지역별 단지로 건너갈 링크",
     expect(h).not.toContain("<r>");
   });
 
-  it("기존 h1·소개·주요 기능과 마지막 안내문을 유지한다", () => {
+  it("기존 h1·소개·주요 기능을 유지하고 꼬리 JavaScript 안내는 없다(2u 세션 550)", () => {
     expect(html).toContain("<h1>전국 미분양 비교 엔진</h1>");
     expect(html).toContain("<h2>주요 기능</h2>");
     expect(html.startsWith('<div id="root" class="notranslate">')).toBe(true);
-    expect(html).toContain("<p>화면이 보이지 않으면 JavaScript 를 활성화해 주세요.</p>");
+    expect(html).not.toContain("JavaScript");
+    expect(html.endsWith("</ul></main></div>")).toBe(true);
   });
 
   it("분양 예정 링크가 있다", () => {
@@ -456,11 +563,11 @@ describe("buildAptPages — 얇은 장은 noindex + sitemap 제외, 장은 계�
   });
   it("sitemap 에는 보통 장만 — noindex 장 id 는 없다 · lastmod 없음", () => {
     expect(r.sitemapIds).toEqual(["a1", "a2", "a3"]);
-    const xml = buildSitemap(r.sitemapIds);
-    const urls = locs(xml);
+    const maps = buildSitemaps(r.sitemapIds);
+    const urls = maps.flatMap((m) => locs(m.xml));
     expect(urls).toHaveLength(5); // 홈 + /upcoming + 3
     for (const t of ["t1", "t2", "t3", "t4", "t5"]) expect(urls.some((u) => u.endsWith(`/apt/${t}`))).toBe(false);
-    expect(xml.includes("lastmod")).toBe(false);
+    for (const m of maps) expect(m.xml.includes("lastmod")).toBe(false);
   });
   it("seo-thin 기록 모양 = {count, ids, names, applied, cap, newCount, newDays, bodyErrors, bodyErrorIds} (+ builtAt 은 seoThinRecord 가 · 세션697·698)", () => {
     expect(JSON.parse(JSON.stringify(r.thin))).toEqual({
@@ -490,8 +597,15 @@ describe("buildAptPages — 얇은 장은 noindex + sitemap 제외, 장은 계�
     // 본문 실패 단지마다 로그 한 줄(id·오류 첫 줄 · 세션697 C3)
     expect(body).toMatch(/for \(const e of errors\) \{\r?\n\s+console\.error\(`\[postbuild-prerender\] 단지 장 본문 실패 → 얇은 본문으로: \$\{e\.id\} — \$\{e\.message\}`\);/);
     // 사이트맵 쓰기는 얇은 장을 뺀 목록만 — 전 장(pages·list)을 넘기면 빨강
-    expect(body).toMatch(/writeFileSync\(DIST_SITEMAP, buildSitemap\(sitemapIds, region\.sitemapEntries\), "utf-8"\);/);
-    expect((body.match(/buildSitemap\(/g) ?? []).length).toBe(1);
+    expect(body).toMatch(/const sitemaps = buildSitemaps\(sitemapIds, region\.sitemapEntries\);/);
+    expect((body.match(/buildSitemaps\(/g) ?? []).length).toBe(1);
+    // 묶음 세 파일을 dist 맨 위에 쓰고, 색인(sitemap.xml)은 그 뒤 묶음 이름으로(2u 세션 550)
+    expect(body).toMatch(/for \(const s of sitemaps\) writeFileSync\(join\(dist, s\.file\), s\.xml, "utf-8"\);/);
+    expect(body).toMatch(/writeFileSync\(DIST_SITEMAP, buildSitemapIndex\(sitemaps\.map\(\(s\) => s\.file\)\), "utf-8"\);/);
+    expect(body.indexOf("for (const s of sitemaps)")).toBeLessThan(body.indexOf("writeFileSync(DIST_SITEMAP"));
+    // /upcoming 은 목록 자료(list)와 KST 오늘로 굽는다 — 틀만 넘기면 빈 목록 안내만 나간다(2u 세션 550)
+    expect(body).toMatch(/const today = kstToday\(\);/);
+    expect(body).toMatch(/writeFileSync\(join\(upcomingDir, "index\.html"\), buildUpcomingHtml\(template, list, today\), "utf-8"\);/);
     // 기록 파일 쓰기는 main 맨 바깥 줄(들여쓰기 2칸)에 — 조건 한 줄(`if (…) writeFileSync`)이면 빨강
     expect(body).toMatch(/\r?\n  writeFileSync\(DIST_SEO_THIN, JSON\.stringify\(seoThinRecord\(thin\)\), "utf-8"\);\r?\n/);
     // 조건 블록 안으로 들어가면 그 앞까지 중괄호가 안 맞는다 — buildAptPages 부터 기록 쓰기까지 { 와 } 개수가 같아야 한다
