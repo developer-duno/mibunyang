@@ -1325,6 +1325,10 @@ await Promise.all(promises);   // 단지 1곳당 요청 1개 × 2,211곳
   **미확인 가설**: 난방값 있는 행이 137만 행 중 드물게 흩어져 있어, 커서가 깊어지면 한 페이지(1,000행)를 채우려고 null 구간을 길게 훑다 statement timeout.
   다음 조사 = 페이지별 소요시간·커서 위치 로그로 어느 깊이에서 끊기는지 실측 → 처방 후보 ①부분 색인 `WHERE heating_type IS NOT NULL`(**`articles` 는 naver-estate-web 공용 표** — [[migration-safety]] 검토·Dashboard 수동 적용)
   ②페이지 크기 축소 ③집계를 DB 쪽(RPC/VIEW)으로. 어느 쪽이든 **폴백 시 skip 카운트로 `collector_runs` 에 드러내기**는 공통.
+  ✅ **시간 초과는 해소(2u 세션550 · 2026-12-10)**: 가설이 맞았다 — 활성 구간이 끝난 직후 마지막 쪽이 13,071ms(걸러 낸 행 791,769 · 돌려준 행 877).
+  처방 ① 을 2u 쪽 마이그레이션 V076(`ix_articles_heating_article_no`, 2u PR #904)으로 적용 → 마지막 쪽 168ms ·
+  12-10 08:00 회차 「heating_type 집계: 11486개 단지」 실패 없음. 그동안 비활성에만 난방 값이 있던 단지 약 410곳이 집계에서 빠져 있었다.
+  **남은 것** = 위 「실패해도 success 로 기록 → `collector_runs` 에 안 보임」(fail-open 가시화)만 — 다시 실패하면 드러나게.
 
 - 🟢 **KOSIS 순이동에서 29/46 계열이 되살아나 새·옛 계열이 동시에 살아 있게 되면 어느 쪽이 맞는지 코드가 판정하지 않는다** (세션548 PR #499 잔여 우려).
   파생 시도 entry 는 `liveSidoRegions` 로 자동 억제돼 중복 UPDATE 는 없다. 그 시점에 raw 재실측(접두별 전입·전출·순이동 합) 후 결정.

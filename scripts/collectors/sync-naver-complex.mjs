@@ -288,7 +288,11 @@ export async function main(opts = {}) {
 
   // 1-b. articles에서 complex_no별 최다 빈도 heating_type 집계
   // 세션534: .range 도 .limit 도 없던 생 쿼리 → PostgREST 가 1000행에서 조용히 잘랐다.
-  // heating_type not-null 행이 지금은 0이라 잠복 상태였을 뿐 같은 뿌리 결함 → 커서 경유로 전환.
+  // 같은 뿌리 결함 → 커서 경유로 전환. (그때 「not-null 행 0 이라 잠복」은 낡았다 — 2026-12 기준 약 51만 행.)
+  // 이 조회는 is_active 조건이 없다(비활성 매물의 난방 값도 건물 성질이라 씀). 그래서 활성 구간이 끝난 뒤
+  // 옛 비활성 구간을 기본 키로 훑다 8초에 걸렸다(09-17~12-07 매 회차) → 2u V076 부분 색인
+  // `ix_articles_heating_article_no (article_no) WHERE heating_type IS NOT NULL`(2026-12-10)로 해소.
+  // 이 필터·정렬을 바꾸면 그 색인을 못 탈 수 있다 — 바꾸기 전에 EXPLAIN 으로 확인.
   const { rows: heatingRows, error: hErr } = await fetchAllPages(
     (s) => s.from("articles").select("article_no, complex_no, heating_type").not("heating_type", "is", null),
     sbMibunyang,
