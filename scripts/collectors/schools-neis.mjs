@@ -12,7 +12,7 @@
  *   node scripts/collectors/schools-neis.mjs --rescale-only [--dry-run]
  *       저장된 nearby_schools 만 읽어 school_score/school_grade 재계산 (외부 API 호출 0)
  */
-import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, getLawdCd, stringSimilarity, recordApiQuota, recordCollectorRun, createReporter, selectAll } from "./_shared.mjs";
+import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, getLawdCd, stringSimilarity, recordApiQuota, recordCollectorRun, createReporter, selectAll, createConnectionBreaker } from "./_shared.mjs";
 import { isSchoolPlace, isElementarySchoolDoc } from "./_school-place.mjs";
 
 loadEnv();
@@ -724,7 +724,11 @@ export function shouldRefuseLocalWriteWithoutSchoolInfo({ dryRun, rescaleOnly, h
 }
 
 // ── 메인 수집 로직 ──────────────────────────────────────────────
-async function main() {
+/** 카카오 연결 실패가 이만큼 연속이면 회차를 멈춘다(2u 세션552 · 한 곳씩 부르므로 5곳 ≈ 3분). */
+const KAKAO_CONN_FAIL_LIMIT = 5;
+
+// export = 시험이 가짜 Supabase·카카오로 차단기·집계를 재기 위해서(2u 세션552). CLI 진입은 아래 isCLI.
+export async function main() {
   const dryRun = process.argv.includes("--dry-run");
   const limitIdx = process.argv.indexOf("--limit");
   const limit = limitIdx !== -1 ? Number(process.argv[limitIdx + 1]) : Infinity;
@@ -812,9 +816,13 @@ async function main() {
   // rpt.fail 0 · exit 0 이었다 — 전량 실패해도 "건너뜀"으로 보였다.
   let updated = 0, skipped = 0, failed = 0;
   const rpt = createReporter(PHASE);  // 세션 327: graceful shutdown 등록 (SIGTERM 핸들러)
+  // 카카오 단계만 센다 — NEIS·학교알리미 실패는 받기 함수가 일반 Error 로 바꿔 던져 연결 실패로 안 세진다
+  // (세면 같은 지역 단지가 몰려 실패할 때 회차가 매번 앞에서 멈춰 뒤가 굶는다).
+  const breaker = createConnectionBreaker(KAKAO_CONN_FAIL_LIMIT);
 
   for (let i = 0; i < targets.length; i++) {
     if (rpt.interrupted()) break;  // 세션 327: graceful shutdown (SIGTERM 받으면 다음 단지 처리 전 중단)
+    if (breaker.tripped()) break;
     const apt = targets[i];
 
     // 세션 338: NEIS 보강 완료 + 30일 이내 단지 skip
@@ -830,6 +838,7 @@ async function main() {
       const middle = await searchKakao(apt.lat, apt.lng, "중학교", 2000);
       await sleep(100);
       const high = await searchKakao(apt.lat, apt.lng, "고등학교", 2000);
+      breaker.success();
       await sleep(100);
 
       // 2단계: nearby_schools 생성 + NEIS 보강
@@ -893,6 +902,7 @@ async function main() {
       // 받기 실패면 여기로 온다 — upsert 를 안 했으니 옛 값·updated_at 그대로(다음 회차가 다시 본다).
       logError(PHASE, `${apt.name}: ${err instanceof Error ? err.message : String(err)}`);
       failed++;
+      breaker.failure(err);
     }
 
     if ((i + 1) % 100 === 0) log(PHASE, `진행: ${i + 1}/${targets.length} (갱신 ${updated} skip ${skipped} 실패 ${failed})`);
@@ -908,7 +918,9 @@ async function main() {
   rpt.success(updated);
   rpt.skip(skipped);
   rpt.fail(failed);
-  const result = rpt.summary();  // 세션 327: graceful 중단 시 status=partial 자동 판정
+  const stopped = breaker.tripped(targets.length - updated - skipped - failed);
+  if (stopped) logError(PHASE, stopped);
+  const result = { ...rpt.summary(), errorMessage: stopped };  // 세션 327: graceful 중단 시 status=partial 자동 판정
   await recordCollectorRun(PHASE, result);
   // 세션548: 실패가 있으면 exit 1. collect-schools.yml 에서는 워크플로가 빨강이 되지만, incremental
   // 워크플로의 이 단계는 continue-on-error 라 잡이 초록이고 뒤 단계도 그대로 돈다. 소수 단지 실패는

@@ -44,7 +44,7 @@
  *   SUPABASE_URL / SUPABASE_SERVICE_KEY   — collector_runs / regions 조회
  */
 import { readFileSync } from "node:fs";
-import { loadEnv, getSupabase, selectAll, viewJoinGu, parseRegionUnresolved, isApplyhomeExpired, isAsOfFuture, asOfRespectState, kstDayOf, APPLYHOME_EXPIRY_MONTHS, GOVLIST_EXPIRY_MONTHS, HWASEONG_LAWD_CODES, parseSgisSidoMismatch, hasSgisFirstRunPending } from "./collectors/_shared.mjs";
+import { loadEnv, getSupabase, selectAll, viewJoinGu, parseRegionUnresolved, isApplyhomeExpired, isAsOfFuture, asOfRespectState, kstDayOf, APPLYHOME_EXPIRY_MONTHS, GOVLIST_EXPIRY_MONTHS, HWASEONG_LAWD_CODES, parseSgisSidoMismatch, hasSgisFirstRunPending, KAKAO_CONN_BREAKER } from "./collectors/_shared.mjs";
 import { isMissingTable } from "./collectors/_trade-deals.mjs";
 import { isLeaseUnit } from "../src/constants/leaseTypes.mjs";
 import { GOVLIST_DROP_RATIO } from "./collectors/_govlist-plan.mjs";
@@ -2318,6 +2318,7 @@ export const LOCAL_FAILURE_RATIO_LIMIT = 0.1;
  *   ok 0 은 비율 1 로 계산돼 비율 조건 하나로 합쳐진다(합 0 인 차단기 행도 1).
  *   - 울림: kosis-unsold 차단기(ok 0) · naver-pipeline 치명 단계 실패(STEP_FAILED 마커, ok ≤ 4 · fail 1 → 비율 ≥ 20%)
  *   - 침묵: naver-presale 4/1301(0.3%) · naver-collect `partial`(시간 상한 정상 중단) · success 행
+ *   - 비율 무관 울림: error_message 에 `KAKAO_CONN_BREAKER`(infra·schools 가 카카오 연결 끊김으로 도중에 멈춘 회차 · 2u 세션552)
  * ⚠️ GitHub 워크플로 수집기가 failure 행을 남기면 ① 과 겹쳐 두 번 알릴 수 있다(판정은 이름이 아니라 상태로 한다).
  * `at` = `finished_at` 이라 같은 행은 한 번만 알리고(dedup), 창(50시간 — LOCAL_FAILURE_WINDOW_HOURS) 밖으로 나가면 자연 소멸한다.
  *
@@ -2345,7 +2346,8 @@ export function checkLocalFailures(rows, opts = {}) {
     // error_message 만 남긴다(_shared.mjs recordCollectorRun). 비율만 보면 이런 행이 침묵한다
     // (market-stats ok17·fail null·error 있음 / compute-scores ok1500·fail0·error 있음, 세션570).
     const isSilentException = (r.fail_count == null || r.fail_count === 0) && msg !== "";
-    if (ratio < ratioLimit && !isSilentException) continue;
+    const kakaoStopped = msg.includes(KAKAO_CONN_BREAKER); // 앞에서 많이 성공한 뒤 멈추면 비율이 낮다
+    if (ratio < ratioLimit && !isSilentException && !kakaoStopped) continue;
     const name = r.collector ?? "(이름 없음)";
     const when = toKst(r.finished_at) ?? r.finished_at;
     issues.push({
@@ -2353,7 +2355,9 @@ export function checkLocalFailures(rows, opts = {}) {
       collector: name,
       detail: `status=failure · 성공 ${ok} · 실패 ${fail}${msg ? ` · ${msg.slice(0, 80)}` : ""} · ${when}`,
       lines: [
-        `실패 비율 ${(ratio * 100).toFixed(1)}% (${fail}/${ok + fail}) — 성공 0건이거나 ${Math.round(ratioLimit * 100)}% 이상이면 알립니다.`,
+        kakaoStopped
+          ? "카카오에 연결이 안 돼서 도중에 멈췄습니다 — 옛 값은 그대로이고, 다음 회차가 남은 단지를 다시 합니다."
+          : `실패 비율 ${(ratio * 100).toFixed(1)}% (${fail}/${ok + fail}) — 성공 0건이거나 ${Math.round(ratioLimit * 100)}% 이상이면 알립니다.`,
         // 세션696 B7(g): failure 행은 GitHub Actions 수집기(예: infra = collect-infra.yml)도 남긴다 — 로컬 러너 로그만 가리키면 엉뚱하다
         `[조치] 로그 = 로컬 러너 수집기면 러너 로그 파일(naver-collect.log · kosis-local.log · childcare-local.log) · GitHub Actions 수집기(예: infra → collect-infra.yml)면 그 워크플로 실행 로그 / collector_runs.error_message`,
       ],
@@ -5709,7 +5713,8 @@ async function main() {
     // 신선도 가드 36h: 다른 수집기 완료로 트리거됐을 때 housing-permits 식 옛 stale 0건 행을
     // 매번 ② 로 재알림하던 스팸 차단. 옛 행은 daily 스윕의 ⑤(checkExternalApiStale)가 단독 처리.
     const { latest, prevOk } = await fetchLatestCollectorRuns();
-    issues = issues.concat(checkEmptyRuns(latest, prevOk, { maxAgeHours: 36 }));
+    // 0건이 정상인 수집기(purge-consults 등)는 daily 와 같이 뺀다 — 안 빼면 다른 워크플로 실패 알림에 거짓 경보가 같이 실린다(2u 세션552).
+    issues = issues.concat(checkEmptyRuns(latest, prevOk, { maxAgeHours: 36, externalApiCollectors: idempotentCollectorSet() }));
   } else {
     // daily 스윕 — 전체 점검 (①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬)
     // ⚠️ ①③ 은 GitHub Actions REST(actions/runs·workflows)에 의존한다. 로컬 PC 처럼

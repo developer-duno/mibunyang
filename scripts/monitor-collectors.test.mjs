@@ -248,6 +248,20 @@ describe("checkEmptyRuns — ② 데이터 0건", () => {
     );
     expect(issues.map((i) => i.collector)).toEqual(["school-walk", "calc-floors"]);
   });
+
+  // 2u 세션552: run 길(다른 워크플로가 끝나면 도는 점검)만 멱등 집합을 안 넘겨, 남의 실패 날 purge-consults 0건(정상)이 같이 울렸다.
+  it("run 길 옵션 — purge-consults 0건은 조용 · 다른 수집기 0건은 발화 · 소스도 그 옵션을 넘긴다", () => {
+    const finished_at = new Date().toISOString();
+    const issues = checkEmptyRuns(
+      ["purge-consults", "calc-floors"].map((collector) => ({ collector, status: "success", ok_count: 0, skip_count: 0, finished_at })),
+      {},
+      { maxAgeHours: 36, externalApiCollectors: idempotentCollectorSet() },
+    );
+    expect(issues.map((i) => i.collector)).toEqual(["calc-floors"]);
+    const src = readFileSync(new URL("./monitor-collectors.mjs", import.meta.url), "utf8");
+    const runBranch = src.slice(src.indexOf('if (mode === "run") {'), src.indexOf("// daily 스윕 — 전체 점검"));
+    expect(runBranch).toMatch(/^[ \t]*issues = issues\.concat\(checkEmptyRuns\(latest, prevOk, \{ maxAgeHours: 36, externalApiCollectors: idempotentCollectorSet\(\) \}\)\);/m);
+  });
 });
 
 describe("dedupKey / filterUnsent — 알림 dedup (텔레그램 스팸 차단)", () => {

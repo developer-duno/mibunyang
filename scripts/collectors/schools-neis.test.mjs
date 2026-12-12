@@ -7,7 +7,7 @@
  *       getAcademicYear, fetchNeisClassInfo,
  *       fetchStudentBulk, enrichWithStudents, calcDensityBonus
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,8 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
     logError: vi.fn(),
     fetchWithRetry: vi.fn(),
     sleep: vi.fn(),
+    recordCollectorRun: vi.fn(), // 2u 세션552: main 을 돌리는 시험용(실제 DB 기록 0)
+    recordApiQuota: vi.fn(),
   };
 });
 
@@ -1319,5 +1321,82 @@ describe("main 실패 집계 배선 (세션548)", () => {
   it("★ rpt.fail(failed) 를 기록하고 실패가 있으면 exit 1", () => {
     expect(COLLECTOR_SRC).toMatch(/^[ \t]*rpt\.fail\(failed\);/m);
     expect(COLLECTOR_SRC).toMatch(/await recordCollectorRun\(PHASE, result\);[\s\S]{0,300}?^[ \t]*if \(failed > 0\) process\.exit\(1\);/m);
+  });
+});
+
+// ── 2u 세션552: 카카오 연결 차단기 — main 을 가짜 DB·가짜 카카오·가짜 NEIS 로 끝까지 돌린다 ──────────
+describe("카카오 연결 차단기 — main (2u 세션552)", () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+  /**
+   * 단지 n 곳(lat = 순번)을 돌린다. 단지마다 중학교 1곳이 잡혀 NEIS 를 한 번 부른다.
+   * @param {number} n
+   * @param {(i: number) => "ok" | "kakao" | "neis"} state 그 단지에서 연결이 끊긴 곳("kakao" = 마지막 질의 고등학교에서)
+   */
+  async function run(n, state) {
+    vi.stubEnv("NEIS_KEY", "test-neis");
+    vi.stubEnv("GITHUB_ACTIONS", "true"); // 로컬 실쓰기 거부(SCHOOLINFO_KEY 없음)를 지나기 위해
+    vi.resetModules();
+    const mod = await import("./schools-neis.mjs");
+    const shared = await import("./_shared.mjs");
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(/** @type {any} */ (() => undefined));
+    const apts = Array.from({ length: n }, (_, i) => ({ id: `a${String(i + 1).padStart(4, "0")}`, name: `단지${i + 1}`, lat: i + 1, lng: 127 }));
+    /** @type {string[]} */
+    const saved = [];
+    vi.mocked(shared.getSupabase).mockReturnValue(/** @type {any} */ ({
+      from: (/** @type {string} */ table) => ({
+        select: () => ({ order: () => ({ limit: async () => ({ data: table === "apartments" ? apts : [], error: null }) }) }),
+        upsert: async (/** @type {Array<{ apartment_id: string }>} */ rows) => { saved.push(rows[0].apartment_id); return { error: null }; },
+      }),
+    }));
+    /** @type {Set<number>} */
+    const called = new Set();
+    vi.mocked(shared.fetchWithRetry).mockImplementation(/** @type {any} */ (async (/** @type {string} */ url) => {
+      const q = new URL(url).searchParams;
+      if (url.includes("neis.go.kr")) {
+        const i = Number(/[0-9]+/.exec(q.get("SCHUL_NM") ?? "")?.[0]);
+        if (state(i) === "neis") throw new TypeError("fetch failed");
+        return { json: async () => ({ RESULT: { CODE: "INFO-200" } }) };
+      }
+      const i = Number(q.get("y"));
+      called.add(i);
+      if (state(i) === "kakao" && q.get("query") === "고등학교") throw new TypeError("fetch failed");
+      const documents = q.get("query") === "중학교" ? [{ id: `m${i}`, place_name: `시험${i}중학교`, distance: "300" }] : [];
+      return { json: async () => ({ documents, meta: { is_end: true } }) };
+    }));
+    await mod.main();
+    const rec = vi.mocked(shared.recordCollectorRun);
+    expect(rec).toHaveBeenCalledTimes(1);
+    expect(shared.recordApiQuota).toHaveBeenCalledTimes(1); // 멈춘 회차도 쿼터 기록 길을 그대로 지난다
+    return { called: called.size, saved, result: rec.mock.calls[0][1], exitSpy };
+  }
+
+  it("카카오 연결 실패 5연속 → 6번째 단지 안 부름 · 저장 0 · failure + 사유 · exit 1", async () => {
+    const { called, saved, result, exitSpy } = await run(8, () => "kakao");
+    expect(called).toBe(5);
+    expect(saved).toEqual([]);
+    expect(result).toMatchObject({ status: "failure", ok: 0, fail: 5, skip: 0 });
+    expect(result.errorMessage).toBe("KAKAO_CONN_BREAKER 카카오 연결 실패 연속 5곳 — 남은 3곳 안 함 (fetch failed)");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  it("NEIS 연결 실패가 이어져도 멈추지 않는다 — 8곳 다 부르고 사유 글 없음", async () => {
+    const { called, result } = await run(8, () => "neis");
+    expect(called).toBe(8);
+    expect(result).toMatchObject({ status: "failure", fail: 8 });
+    expect(result.errorMessage).toBeNull();
+  });
+
+  it("NEIS 실패는 연속 수에 안 들어간다 — NEIS 1 + 카카오 4 는 5 가 아니다", async () => {
+    const { called, result } = await run(8, (i) => (i === 1 ? "neis" : i <= 5 ? "kakao" : "ok"));
+    expect(called).toBe(8);
+    expect(result).toMatchObject({ ok: 3, fail: 5 });
+    expect(result.errorMessage).toBeNull();
+  });
+
+  it("카카오 세 번이 끝나면 0 부터 — 그 단지가 NEIS 에서 실패해도", async () => {
+    const { called, result } = await run(9, (i) => (i === 5 ? "neis" : "kakao"));
+    expect(called).toBe(9);
+    expect(result.errorMessage).toBeNull();
   });
 });
