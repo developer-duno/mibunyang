@@ -1,5 +1,5 @@
 // @ts-check
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
@@ -11,6 +11,7 @@ import {
   dedupKey,
 } from "./monitor-collectors.mjs";
 import { formatIssue } from "./notify-telegram.mjs";
+import { createConnectionBreaker, joinRunMessage, KAKAO_CONN_MIN_MS } from "./collectors/_shared.mjs";
 
 // 감시 ⑬ 로컬 수집기 실패 명단(세션570). collector_runs.status=failure 는 ①(GitHub 만)·②(success 만)·
 // ⑤(신선도만) 어디에도 안 보여 10/09 미분양 러너의 차단기 failure 도 무음이었다.
@@ -100,6 +101,26 @@ describe("checkLocalFailures — 판정", () => {
     expect(checkLocalFailures([row(49.9)], { now: NOW })).toHaveLength(1);
     expect(checkLocalFailures([row(50.1)], { now: NOW })).toHaveLength(0);
     expect(checkLocalFailures([{ collector: "x", status: "failure", ok_count: 0, fail_count: 1, finished_at: null }], { now: NOW })).toHaveLength(0);
+  });
+
+  it("카카오 연결 차단기로 멈춘 회차는 실패 비율이 낮아도 알린다 · 표식 없는 같은 수는 침묵 (2u 세션552)", () => {
+    vi.useFakeTimers();
+    const b = createConnectionBreaker(1);
+    b.failure(new TypeError("fetch failed"));
+    vi.advanceTimersByTime(KAKAO_CONN_MIN_MS);
+    b.failure(new TypeError("fetch failed"));
+    vi.useRealTimers();
+    const row = { collector: "infra", status: "failure", ok_count: 400, fail_count: 10, finished_at: at(1) };
+    const issues = checkLocalFailures([{ ...row, error_message: joinRunMessage(b.tripped(390), "INFRA_DEFERRED=7") }], { now: NOW });
+    expect(issues).toHaveLength(1);
+    expect(issues[0].detail).toContain("남은 390곳 안 함 (fetch failed)"); // 앞 80자 안에 다 들어간다
+    expect(formatIssue(issues[0])).toContain("카카오에 연결이 안 돼서 도중에 멈췄습니다");
+    expect(checkLocalFailures([{ ...row, error_message: "INFRA_DEFERRED=7" }], { now: NOW })).toEqual([]);
+    // 수집기 이름과 상관없이 표식으로 울린다(schools) · 표식이 있어도 failure 가 아닌 행은 ⑬ 몫이 아니다
+    expect(checkLocalFailures([{ ...row, collector: "schools", error_message: b.tripped(390) }], { now: NOW })).toHaveLength(1);
+    for (const status of ["success", "partial"]) {
+      expect(checkLocalFailures([{ ...row, status, error_message: b.tripped(390) }], { now: NOW })).toEqual([]);
+    }
   });
 
   it("error_message 는 앞 80자만", () => {

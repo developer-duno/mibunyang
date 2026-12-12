@@ -289,7 +289,7 @@ describe("단지 처리 오류 — 절반 이상이면 실패로 센다 (세션5
   // 배선 — 함수만 옳고 main 이 안 부르면 위 시험은 초록이다(guards-must-be-mutation-tested).
   it("main 이 오류를 errored 로 세고, 판정 결과를 rpt.fail 로 넘기며 0 이면 rpt.skip 으로", () => {
     const body = COLLECTOR_SRC.slice(COLLECTOR_SRC.indexOf("async function main()"));
-    expect(body).toMatch(/const errFailN = errorFailCount\(\{ ok: updated, err: errored \}\);\s*if \(errFailN > 0\) rpt\.fail\(errFailN\);\s*else rpt\.skip\(errored\);/);
+    expect(body).toMatch(/const errFailN = stopped \? errored : errorFailCount\(\{ ok: updated, err: errored \}\);\s*if \(errFailN > 0\) rpt\.fail\(errFailN\);\s*else rpt\.skip\(errored\);/);
     // catch·upsert 오류 둘 다 errored 로(skipped 칸이 되살아나면 red)
     expect(body.match(/errored\+\+;/g)?.length).toBe(2);
     expect(body).not.toMatch(/skipped\+\+/);
@@ -408,7 +408,7 @@ describe("상한 배선 — main(소스 확인 · 세션679)", () => {
   });
   it("넘긴 수는 collector_runs.error_message 표식으로 남긴다(INFRA_DEFERRED=N)", () => {
     expect(INFRA_DEFERRED_MARKER).toBe("INFRA_DEFERRED=");
-    expect(body).toMatch(/errorMessage: joinRunMessage\(undefined, `\$\{INFRA_DEFERRED_MARKER\}\$\{deferred\}`\)/);
+    expect(body).toMatch(/errorMessage: joinRunMessage\(stopped, deferred > 0 \? `\$\{INFRA_DEFERRED_MARKER\}\$\{deferred\}` : null\)/);
     expect(body).toMatch(/await recordCollectorRun\(PHASE, result\);/);
   });
 });
@@ -446,7 +446,7 @@ describe("카카오 시계 배선 — main(소스 확인 · 세션681)", () => {
     expect(row.subway_dist).toBe(9999);
   });
   it("main 의 단지 처리는 buildInfraRow 로 행을 만든다(배선)", () => {
-    expect(body).toMatch(/const row = await buildInfraRow\(apt, new Date\(\)\.toISOString\(\)\);/);
+    expect(body).toMatch(/const row = await buildInfraRow\(apt, new Date\(\)\.toISOString\(\)\)\.catch\(/);
   });
   it("관찰 로그 — 남의 시계 최신 M행 / kakao 시계 NULL K행", () => {
     expect(body).toMatch(/const clock = countClockStats\(infraRows\);/);
@@ -507,5 +507,150 @@ describe("resolveMaxApts — --force 는 --max-apts 와 함께만 (세션681 B6)
   });
   it("--max-apts=300 → 300", () => {
     expect(resolveMaxApts(["node", "x.mjs", "--dry-run", "--max-apts=300"])).toEqual({ force: false, maxApts: 300 });
+  });
+});
+
+// ── 2u 세션552: 카카오 연결 차단기 — main 을 가짜 DB·가짜 카카오로 끝까지 돌린다 ──────────
+// 사건 2026-12-11: 카카오에 연결이 안 되는 날 800곳 전부 36초씩 헛기다렸다(96분).
+const { main } = await import("./infra-kakao.mjs");
+
+describe("카카오 연결 차단기 — main (2u 세션552)", () => {
+  const rec = /** @type {import('vitest').Mock} */ (/** @type {unknown} */ (shared.recordCollectorRun));
+  const originalArgv = process.argv;
+  /** @type {import('vitest').MockInstance} */ let exitSpy;
+  beforeEach(async () => {
+    const actual = await vi.importActual("./_shared.mjs");
+    vi.mocked(shared.createReporter).mockImplementation(/** @type {any} */ (actual).createReporter);
+    rec.mockReset();
+    exitSpy = vi.spyOn(process, "exit").mockImplementation(/** @type {any} */ (() => undefined));
+  });
+  afterEach(() => { vi.useRealTimers(); exitSpy.mockRestore(); process.argv = originalArgv; });
+
+  /**
+   * 단지 n 곳(lat = 순번)을 가짜 시계로 돌린다. down(순번, 시작 뒤 ms) 이 부를 때도 끝날 때도 참이면 그 카카오 호출은 연결 실패.
+   * @param {number} n @param {(i: number, t: number) => boolean} down
+   * @param {{ args?: string[], failMs?: number, okMs?: (t: number) => number, upsertFail?: (id: string) => Promise<{ error: { message: string } | null }> }} [opts]
+   *   failMs = 한 곳이 실패로 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초) · okMs = 받기 성공까지(기본 0)
+   */
+  async function run(n, down, { args = [], failMs = 36_500, okMs = () => 0, upsertFail } = {}) {
+    vi.useFakeTimers();
+    const t0 = Date.now();
+    const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+    process.argv = ["node", "infra", ...args];
+    const apts = Array.from({ length: n }, (_, i) => ({ id: `a${String(i + 1).padStart(4, "0")}`, name: `단지${i + 1}`, lat: i + 1, lng: 127 }));
+    /** @type {string[]} */
+    const saved = [];
+    vi.mocked(shared.getSupabase).mockReturnValue(/** @type {any} */ ({
+      from: (/** @type {string} */ table) => ({
+        select: () => ({ order: () => ({ limit: async () => ({ data: table === "apartments" ? apts : [], error: null }) }) }),
+        upsert: async (/** @type {Array<{ apartment_id: string }>} */ rows) => {
+          const bad = await upsertFail?.(rows[0].apartment_id);
+          if (bad?.error) return bad;
+          saved.push(rows[0].apartment_id);
+          return { error: null };
+        },
+      }),
+    }));
+    /** @type {Set<number>} */
+    const called = new Set();
+    /** @type {any} */ (shared.fetchWithRetry).mockImplementation(async (/** @type {string} */ url) => {
+      const i = Number(new URL(url).searchParams.get("y"));
+      called.add(i);
+      if (down(i, Date.now() - t0)) {
+        await wait(failMs);
+        if (down(i, Date.now() - t0)) throw new TypeError("fetch failed");
+      } else if (url.includes("category.json")) await wait(okMs(Date.now() - t0));
+      return { json: async () => ({ meta: { total_count: 1 }, documents: [{ x: "127", y: "37", distance: "100" }] }) };
+    });
+    const done = main();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(rec).toHaveBeenCalledTimes(1);
+    return { called: called.size, saved, result: rec.mock.calls[0][1], sec: (Date.now() - t0) / 1000 };
+  }
+
+  // 첫 실패 시각 = 첫 바퀴가 끝난 36.5초 → 두 바퀴째(73초)는 36.5초밖에 안 지나 세 바퀴째(109.5초)에 걸린다.
+  it("사고 꼴(한 곳 36.5초 · 전부 연결 실패) → 세 바퀴 15곳 · 109.5초에 멈춤 · 저장 0 · failure + 사유 · exit 1", async () => {
+    const { called, saved, result, sec } = await run(100, () => true);
+    expect(called).toBe(15);
+    expect(sec).toBe(109.5);
+    expect(saved).toEqual([]);
+    expect(result).toMatchObject({ status: "failure", ok: 0, fail: called, skip: 0 });
+    expect(result.errorMessage).toBe(`KAKAO_CONN_BREAKER 카카오 연결 실패 연속 11곳 — 남은 85곳 안 함 (fetch failed)`);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  it("시간 초과 꼴(한 곳 95초 = 30초 × 3 + 대기 5초)이면 60초 조건은 이미 차서 정확히 10곳째에 걸린다", async () => {
+    const { called, result } = await run(100, () => true, { failMs: 95_000 });
+    expect(called).toBe(14); // 10곳째가 끝나기 직전에 빈 네 자리가 11~14번을 이미 시작했다
+    expect(result.errorMessage).toContain("연속 10곳 — 남은 86곳 안 함");
+  });
+
+  it("100곳 성공 뒤 연결이 끊기면 오류 비율이 낮아도 failure · exit 1", async () => {
+    const { called, saved, result } = await run(300, (i) => i > 100);
+    expect(saved).toHaveLength(100);
+    const err = called - 100;
+    expect(errorFailCount({ ok: 100, err })).toBe(0); // 비율만 보면 skip 이었을 회차
+    expect(result).toMatchObject({ status: "failure", ok: 100, fail: err, skip: 0 });
+    expect(result.errorMessage).toContain(`남은 ${300 - called}곳 안 함`);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  for (const [outage, err] of [[12, 10], [40, 35]]) {
+    it(`즉시 거절(한 곳 5초)로 ${outage}초 끊겼다 돌아오면 멈추지 않고 끝까지 간다`, async () => {
+      const { called, saved, result } = await run(300, (_, t) => t < outage * 1000, { failMs: 5000 });
+      // 12초 = 10연속 · 40초 = 35연속 — 둘 다 문턱 10곳은 채운다, 60초 조건만 막는다
+      expect(called).toBe(300);
+      expect(saved).toHaveLength(300 - err);
+      expect(result.errorMessage).toBeUndefined();
+      expect(exitSpy).not.toHaveBeenCalled();
+    });
+  }
+
+  it("즉시 거절이 60초 넘게 이어지면 멈춘다 — 사유 글의 연속 수는 걸린 순간의 실제 수", async () => {
+    const { called, result, sec } = await run(300, () => true, { failMs: 5000 });
+    expect(sec).toBe(65); // 첫 실패 5초 + 60초
+    expect(called).toBe(65);
+    expect(result.errorMessage).toBe("KAKAO_CONN_BREAKER 카카오 연결 실패 연속 61곳 — 남은 235곳 안 함 (fetch failed)");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  for (const how of ["오류로 돌려줌", "던짐"]) {
+    it(`DB 저장 실패(${how})는 카카오 실패로 안 센다 — 카카오 9연속 뒤에 끼어도 안 멈춘다`, async () => {
+      // 1·2번은 카카오 성공 뒤 저장이 112초에 실패. 나머지 3자리는 36.5초씩 세 바퀴 실패(3~11번 · 9연속 · 109.5초), 12번부터는 10초 걸려 성공.
+      const { called, result } = await run(60, (i) => i > 2 && i <= 11, {
+        okMs: (t) => (t > 100_000 ? 10_000 : 0),
+        upsertFail: async (id) => {
+          if (id !== "a0001" && id !== "a0002") return { error: null };
+          await new Promise((r) => setTimeout(r, 112_000));
+          if (how === "던짐") throw new TypeError("fetch failed");
+          return { error: { message: "fetch failed" } };
+        },
+      });
+      expect(called).toBe(60);
+      expect(result.errorMessage).toBeUndefined();
+      expect(result).toMatchObject({ ok: 49, skip: 11 });
+    });
+  }
+
+  it("dry-run 에서도 성공하면 0 부터 다시 센다", async () => {
+    const { called, saved, result } = await run(90, (i) => i % 3 === 0, { args: ["--dry-run"] });
+    expect(called).toBe(90);
+    expect(saved).toEqual([]);
+    expect(result.errorMessage).toBeUndefined();
+  });
+
+  it("중간에 성공이 섞이면 끝까지 간다 — 연결 실패가 많아도 사유 글 없음", async () => {
+    const { called, saved, result } = await run(90, (i) => i % 3 === 0);
+    expect(called).toBe(90);
+    expect(saved).toHaveLength(60);
+    expect(result).toMatchObject({ status: "success", ok: 60, fail: 0, skip: 30 });
+    expect(result.errorMessage).toBeUndefined();
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it("상한으로 넘긴 수(INFRA_DEFERRED=)는 사유 글 뒤에 이어 붙는다", async () => {
+    const { result } = await run(100, () => true, { args: ["--max-apts=40"] });
+    expect(result.errorMessage).toMatch(/^KAKAO_CONN_BREAKER .* \| INFRA_DEFERRED=60$/);
   });
 });

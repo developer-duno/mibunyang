@@ -12,7 +12,7 @@
  *   node scripts/collectors/infra-kakao.mjs --force --max-apts=N (신선도 무시하고 오래된 순 N단지 재수집)
  *     --force 는 --max-apts 와 함께만 — 단독이면 시작에서 던진다(전량 약 31,000콜 방지 · 세션681)
  */
-import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, createReporter, recordCollectorRun, createSemaphore, selectAll, joinRunMessage } from "./_shared.mjs";
+import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, createReporter, recordCollectorRun, createSemaphore, selectAll, joinRunMessage, createConnectionBreaker } from "./_shared.mjs";
 
 loadEnv();
 
@@ -23,6 +23,8 @@ if (!KAKAO_KEY) { logError(PHASE, "KAKAO_KEY 환경변수 필요"); process.exit
 // re-export for backward compat (infra-kakao.test.mjs에서 import)
 export { createSemaphore };
 const sem = createSemaphore(5); // 동시 5건 (Kakao 초당 50건 중 안전 마진)
+/** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 회차를 멈춘다 — 동시에 5곳을 부르니 5 는 한순간일 뿐이다(2u 세션552). */
+const KAKAO_CONN_FAIL_LIMIT = 10;
 
 /**
  * @typedef {{ x: string; y: string; distance: string; place_name?: string }} KakaoPlaceItem
@@ -280,7 +282,8 @@ export async function handleMainFailure(err) {
   process.exit(1);
 }
 
-async function main() {
+// export = 시험이 가짜 Supabase·카카오로 차단기·집계를 재기 위해서(2u 세션552). CLI 진입은 아래 isCLI.
+export async function main() {
   const dryRun = process.argv.includes("--dry-run");
   // 세션679: 한 회차 상한 — 인자 없으면 기본 DEFAULT_MAX_APTS · 세션681: --force 는 --max-apts 와 함께만(단독이면 던짐)
   const { force: forceAll, maxApts } = resolveMaxApts(process.argv);
@@ -312,14 +315,18 @@ async function main() {
   if (freshCount > 0) rpt.skip(freshCount);
   // 세션599: 오류(카카오·upsert)는 skip 이 아니라 errored 로 따로 센다 — 끝에서 비율로 fail/skip 을 가른다.
   let updated = 0, errored = 0;
+  const breaker = createConnectionBreaker(KAKAO_CONN_FAIL_LIMIT);
 
   /**
    * @param {InfraAptRow} apt
    * @param {number} i
    */
   const processApt = async (apt, i) => sem(async () => {
+    if (breaker.tripped()) return; // 걸렸으면 남은 단지는 카카오를 부르지 않는다(세마포어 안 = 시작 직전)
     try {
-      const row = await buildInfraRow(apt, new Date().toISOString());
+      // 카카오 받기 실패만 센다 — 아래 DB 저장 실패는 차단기와 상관없다
+      const row = await buildInfraRow(apt, new Date().toISOString()).catch((err) => { breaker.failure(err); throw err; });
+      breaker.success();
 
       if (dryRun) {
         log(PHASE, `  [DRY] ${apt.name}: 병원${row.hospital} 마트${row.mart} 편의점${row.conv} 지하철${row.subway_dist}m`);
@@ -343,21 +350,25 @@ async function main() {
   const BATCH = 30;
   for (let b = 0; b < targets.length; b += BATCH) {
     if (rpt.interrupted()) break;  // 세션 327: graceful shutdown (SIGTERM 받으면 다음 배치 전 중단)
+    if (breaker.tripped()) break;
     const batch = targets.slice(b, b + BATCH);
     await Promise.all(batch.map((apt, j) => processApt(apt, b + j)));
   }
 
   rpt.success(updated);
+  const stopped = breaker.tripped(targets.length - updated - errored);
+  if (stopped) logError(PHASE, stopped);
   // 오류가 시도의 절반 이상이면 실패로 센다(→ status failure · exit 1). 그 아래는 옛 동작대로 skip(세션599).
-  const errFailN = errorFailCount({ ok: updated, err: errored });
+  // 차단기로 멈춘 회차는 비율과 상관없이 실패 — 안 한 단지는 fail·skip 에 넣지 않고 사유 글에만 적는다.
+  const errFailN = stopped ? errored : errorFailCount({ ok: updated, err: errored });
   if (errFailN > 0) rpt.fail(errFailN);
   else rpt.skip(errored);
   log(PHASE, `갱신 ${updated} · 오류 ${errored} (${errFailN > 0 ? "실패" : "skip"}로 셈)`);
-  const summary = rpt.summary();
   // 세션679: 상한으로 넘긴 수는 조용히 버리지 않고 기록에 남긴다(data-changing-run-approval §4 — skip 칸이 아니라 표식)
-  const result = deferred > 0
-    ? { ...summary, errorMessage: joinRunMessage(undefined, `${INFRA_DEFERRED_MARKER}${deferred}`) }
-    : summary;
+  const result = {
+    ...rpt.summary(),
+    errorMessage: joinRunMessage(stopped, deferred > 0 ? `${INFRA_DEFERRED_MARKER}${deferred}` : null),
+  };
   await recordCollectorRun(PHASE, result);
   if (result.fail > 0) process.exit(1);
 }

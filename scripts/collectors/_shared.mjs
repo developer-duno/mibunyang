@@ -226,6 +226,54 @@ export async function fetchWithRetry(url, options = {}, retries = 3) {
   throw new Error(`fetchWithRetry: ${retries}회 재시도 소진`);
 }
 
+// ── 카카오 연결 차단기 (2u 세션552) ──────────────────────────
+// 사건 2026-12-11: GitHub 실행기에서 카카오에 연결이 안 되는 날, 단지마다 재시도 3회(약 36초)를 끝까지 헛기다려
+// infra 800곳 96분 · schools 는 잡 한도 240분에 잘려 기록도 못 남겼다 → 연속으로 연결이 안 되면 회차를 멈춘다.
+/** 멈춘 회차의 error_message 머리말 — 감시 ⑬(monitor-collectors checkLocalFailures)이 이 상수로 읽는다. */
+export const KAKAO_CONN_BREAKER = "KAKAO_CONN_BREAKER";
+/** 연속 실패가 이만큼 이어져야 걸린다 — 즉시 거절·DNS 실패는 한 곳이 약 5초라, 개수만 보면 12초 끊김에도 회차가 멈춘다. */
+export const KAKAO_CONN_MIN_MS = 60_000;
+
+/**
+ * 응답이 아예 안 온 실패인가 — `fetch failed`(연결 실패)·시간 초과만 참.
+ * 429·5xx 재시도 소진 · HTTP 4xx · 응답 모양 깨짐 · DB 오류는 거짓(그쪽은 응답이 왔다).
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+export function isConnectionFailure(err) {
+  if (!(err instanceof Error)) return false;
+  return (err.name === "TypeError" && err.message === "fetch failed") || err.name === "TimeoutError" || err.name === "AbortError";
+}
+
+/**
+ * 카카오 연결 실패가 `limit` 곳 이상 연속이고 그 연속이 `KAKAO_CONN_MIN_MS` 이상 이어졌으면 걸리는 차단기.
+ * 시각 = `failure()` 가 불린 때(재시도가 끝난 때). 한번 걸리면 뒤늦은 성공으로 안 풀린다.
+ * 연결 실패가 아닌 오류는 세지도, 0 으로 되돌리지도 않는다.
+ * @param {number} limit
+ * @returns {{ success: () => void, failure: (err: unknown) => void, tripped: (left?: number) => string | null }}
+ *   tripped(left) = 걸렸으면 error_message 에 쓸 사유 글(left = 안 한 단지 수), 아니면 null
+ */
+export function createConnectionBreaker(limit) {
+  let streak = 0;
+  /** @type {number | null} */
+  let firstAt = null; // 이번 연속의 첫 실패 시각
+  /** @type {{ streak: number, message: string } | null} */
+  let stop = null; // 걸린 순간의 연속 수·오류 글 — null 이면 안 걸림
+  return {
+    success() { streak = 0; firstAt = null; },
+    failure(err) {
+      if (!isConnectionFailure(err)) return;
+      const now = Date.now();
+      firstAt ??= now;
+      streak++;
+      if (streak >= limit && now - firstAt >= KAKAO_CONN_MIN_MS) stop ??= { streak, message: /** @type {Error} */ (err).message };
+    },
+    tripped(left = 0) {
+      return stop == null ? null : `${KAKAO_CONN_BREAKER} 카카오 연결 실패 연속 ${stop.streak}곳 — 남은 ${left}곳 안 함 (${stop.message})`;
+    },
+  };
+}
+
 // ── 지역 매핑 ──────────────────────────────────────────────
 /** @type {import("../types.ts").RegionMap} */
 export const REGION_MAP = {
