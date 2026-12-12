@@ -87,9 +87,25 @@ const ROWS = [
   U("ah-3", "분양완료", "2027-01-01"),
 ];
 
+// 지난 모집(2u 세션 551 「모집 시작한 분양 중」) — 지난 달 일자·월만, 이번 달 어제, 같은 날 둘, 오래된 해 · 이번 달 월만은 예정에 남는다.
+const PAST_ROWS = [
+  U("ah-1", "분양중", "2017-12-20"),
+  U("ah-2", "분양중", "2026-11"),
+  U("ah-3", "분양중", "2026-11-03"),
+  U("ah-4", "분양중", "2026.12.09"),
+  U("ah-5", "분양중", "2026-11-28"),
+  U("ah-6", "분양중", "2026-11-28"),
+  U("ah-7", "분양중", "2026-12"),
+  U("ah-8", "분양중", "2026-12-10"),
+  U("ah-9", "청약중", "2026-12-01"),
+  U("ah-91", "분양중", "2021-11"),
+  U("ap-1", "분양계획", "2027-01"),
+  U("ap-2", "분양계획", "미정"),
+];
+
 /** 처리기 응답 → 화면 첫 진입 목록(UpcomingPage filteredItems: plan + apply + sale, 지역 「전국」) */
-async function screenItems() {
-  db.rows = ROWS;
+async function screenItems(rows = ROWS) {
+  db.rows = rows;
   /** @type {any} */
   let body = null;
   const res = {
@@ -149,13 +165,74 @@ describe("/upcoming 정적 목록 = 화면 목록 (2u 세션 550)", () => {
     // 줄 조각이 모두 그 카드 글자 안에 있다(화면에 없는 글자 0)
     const cards = domGroups.flatMap((g) => g.cards);
     groups
-      .flatMap((g) => g.items)
-      .forEach((a, i) => {
-        const p = upcomingLineParts(a);
+      .flatMap((g) => g.items.map((a) => ({ a, started: g.started === true })))
+      .forEach(({ a, started }, i) => {
+        const p = upcomingLineParts(a, started, TODAY);
         for (const piece of [p.chip, p.stage, p.name, p.place, p.recruit].filter(Boolean)) {
           expect(cards[i].text).toContain(/** @type {string} */ (piece));
         }
       });
+  });
+
+  it("지난 모집이 많은 목록도 화면 = 정적 — 「모집 시작한 분양 중」 한 묶음 · 지난 달 「예정」 묶음 0", async () => {
+    const screen = await screenItems(PAST_ROWS);
+    const { container } = render(
+      <UpcomingCardList items={screen} onSubscribe={() => {}} onOpenDetail={() => {}} isMobile={false} />
+    );
+    const dom = [.../** @type {HTMLElement} */ (container.firstElementChild).children].map((g) => [
+      (g.children[0].textContent ?? "").trim(),
+      [...g.children[1].children].map((c) => (c.getAttribute("aria-label") ?? "").replace(/ 분양 정보 보기$/, "")),
+    ]);
+    const mine = groupUpcomingStatic(upcomingItems(PAST_ROWS, TODAY), TODAY).map((g) => [
+      `${g.label} ${g.items.length}`,
+      g.items.map((a) => a.name),
+    ]);
+    expect(mine).toEqual(dom);
+    // 화면·정적이 같이 틀리는 경우까지 막는 손 기대값(2026-12-10 기준)
+    expect(dom).toEqual([
+      ["🔥 청약 임박 1", ["단지ah-8"]],
+      ["📆 12월 예정 1", ["단지ah-7"]],
+      ["📆 2027년 1월 예정 1", ["단지ap-1"]],
+      [
+        "🏠 모집 시작한 분양 중 8",
+        ["단지ah-4", "단지ah-9", "단지ah-5", "단지ah-6", "단지ah-3", "단지ah-2", "단지ah-91", "단지ah-1"],
+      ],
+      ["📋 일정 미정 1", ["단지ap-2"]],
+    ]);
+  });
+
+  it("월 칩도 화면 = 정적 — 지난 달 「N월 모집 시작」(다른 해는 「YYYY년」) · 이번 달·미래 「N월 예정」 그대로", async () => {
+    const screen = await screenItems(PAST_ROWS);
+    const { container } = render(
+      <UpcomingCardList items={screen} onSubscribe={() => {}} onOpenDetail={() => {}} isMobile={false} />
+    );
+    /** @param {string} name */
+    const cardOf = (name) => container.querySelector(`[aria-label="${name} 분양 정보 보기"]`);
+    const domChip = Object.fromEntries(
+      screen.map((/** @type {any} */ a) => [
+        a.id,
+        cardOf(a.name)?.querySelector('[aria-label^="분양 일정 "]')?.textContent ?? null,
+      ])
+    );
+    const html = buildUpcomingListHtml(upcomingItems(PAST_ROWS, TODAY), TODAY);
+    const lineChip = Object.fromEntries(
+      [...html.matchAll(/<li>(.*?)<a href="\/apt\/([^"]+)">/g)].map((m) => {
+        const before = m[1].split(" · ").filter(Boolean); // [칩?, 단계]
+        return [m[2], before.length === 2 ? before[0] : null];
+      })
+    );
+    expect(lineChip).toEqual(domChip);
+    expect(Object.fromEntries(Object.entries(domChip).filter(([, v]) => v))).toEqual({
+      "ah-2": "11월 모집 시작",
+      "ah-91": "2021년 11월 모집 시작",
+      "ah-7": "12월 예정",
+      "ap-1": "1월 예정",
+    });
+    // 지난 모집 묶음의 카드 글자에 「예정」이 없다
+    const started = [.../** @type {HTMLElement} */ (container.firstElementChild).children].find((g) =>
+      g.children[0].textContent?.includes("모집 시작한")
+    );
+    expect(started?.textContent).not.toContain("예정");
   });
 
   it("정적 HTML 줄 = 위 조각만(「 · 」로 이음) · 묶음 머리 = 화면 머리 글자 · 「전체 N」 = 화면 탭 글자 꼴", async () => {

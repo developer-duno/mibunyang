@@ -500,12 +500,12 @@ function ldStringify(obj) {
 // ── /upcoming 정적 단지 목록 (2u 세션 550) ────────────────────
 // 화면(UpcomingPage 첫 진입 = 탭 「전체」·지역 「전국」)이 /api/upcoming 으로 그리는 목록을 빌드 자료로 굽는다 — 이름·시도 구·단계·모집일 + 단지 장 링크.
 // 고르는 규칙 = api/upcoming.ts(단계 셋 · 분양계획은 recruitDateIsPast 로 지난 공고 뺌 · 단계마다 id 오름차순 · 분양계획→청약중→분양중),
-// 묶음·순서 = src/lib/upcomingGroups.ts groupUpcoming(임박 7일 → 월 예정(이번 달 이후 먼저) → 일정 미정) — 같음 시험 = src/utils/upcomingStatic.test.jsx.
+// 묶음·순서 = src/lib/upcomingGroups.ts groupUpcoming(임박 7일 → 월 예정(이번 달 이후) → 모집 시작한 분양 중(지난 모집 · 최근 먼저) → 일정 미정) — 같음 시험 = src/utils/upcomingStatic.test.jsx.
 // 화면과 어긋날 수 있는 경우(알고 둔다):
 //  ① 빌드 자료는 하루 한 번(daily refresh 03:0x → 빌드) · 화면은 요청마다 — 그 사이 단계가 바뀐 단지는 다음 빌드까지 하루 늦다.
 //  ② 화면의 (A) 규칙(청약홈 공식 접수일 presale_schedule_official 로 지난 공고 빼기)은 빌드 자료에 없어 안 쓴다 — 그 규칙으로만 빠지는
 //     분양계획 단지는 정적 목록에 남는다(12-10 실측: 라이브 232곳 = 빌드 232곳 · 차이 0).
-//  ③ 임박 7일·월 묶음·「N월 예정」·지난 공고 판정은 빌드 날(KST) 기준 — 다음 빌드 전까지 하루 어긋날 수 있다.
+//  ③ 임박 7일·월 묶음·「N월 예정」·모집 시작 묶음·지난 공고 판정은 빌드 날(KST) 기준 — 다음 빌드 전까지 하루 어긋날 수 있다.
 //  ④ id 정렬은 JS 부호 단위 비교 · 화면은 Postgres 정렬 — 지금 id 꼴(ap-/ah- + 숫자)에선 같다(12-10 실측 232곳).
 // 화면 카드의 D-day 글자·분양가·유형 칩은 싣지 않는다(빼기만 · 화면에 없는 값은 넣지 않는다).
 
@@ -565,11 +565,24 @@ function upcomingMonthKey(rd) {
 }
 
 /**
+ * 모집 시작 묶음 정렬 키(내림차순 = 최근 먼저) — upcomingGroups.ts startedSortKey 사본.
+ * 일자 있음 = YYYY-MM-DD, 월만 있음 = YYYY-MM-00(같은 달 안에서 일자 있는 단지 뒤).
+ * @param {unknown} rd
+ * @param {string} mk 월 키 YYYY-MM
+ * @returns {string}
+ */
+function startedSortKey(rd, mk) {
+  const s = String(rd ?? "").trim().replace(/\./g, "-");
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : `${mk}-00`;
+}
+
+/**
  * 화면 묶음(groupUpcoming)과 같은 묶음·순서·제목 — 「🔥 청약 임박」(일자 확정 + 오늘~7일, 가까운 날 먼저) →
- * 「📆 N월 예정」(이번 달 이후 오름차순, 지난 달은 뒤) → 「📋 일정 미정」. 기준일 = KST 오늘.
+ * 「📆 N월 예정」(이번 달 이후 오름차순) → 「🏠 모집 시작한 분양 중」(지난 달 + 오늘보다 앞선 날, 최근 모집 먼저) → 「📋 일정 미정」.
+ * 기준일 = KST 오늘.
  * @param {Array<Record<string, any>>} items
  * @param {string} today KST YYYY-MM-DD
- * @returns {Array<{ label: string, items: Array<Record<string, any>> }>}
+ * @returns {Array<{ label: string, items: Array<Record<string, any>>, started?: boolean }>} started = 모집 시작 묶음(줄의 칩 글자가 갈린다)
  */
 export function groupUpcomingStatic(items, today) {
   const thisMonth = today.slice(0, 7);
@@ -579,6 +592,8 @@ export function groupUpcomingStatic(items, today) {
   const imminent = [];
   /** @type {Map<string, Array<Record<string, any>>>} */
   const byMonth = new Map();
+  /** @type {Array<{ a: Record<string, any>, sortKey: string }>} */
+  const started = [];
   /** @type {Array<Record<string, any>>} */
   const etc = [];
   for (const a of items) {
@@ -586,6 +601,11 @@ export function groupUpcomingStatic(items, today) {
     const mk = upcomingMonthKey(rd);
     if (!mk) {
       etc.push(a);
+      continue;
+    }
+    const sortKey = startedSortKey(rd, mk);
+    if (mk < thisMonth || (!sortKey.endsWith("-00") && sortKey < today)) {
+      started.push({ a, sortKey });
       continue;
     }
     if (!isMonthOnlyRd(rd)) {
@@ -600,35 +620,42 @@ export function groupUpcomingStatic(items, today) {
     }
     byMonth.set(mk, [...(byMonth.get(mk) ?? []), a]);
   }
-  /** @type {Array<{ label: string, items: Array<Record<string, any>> }>} */
+  /** @type {Array<{ label: string, items: Array<Record<string, any>>, started?: boolean }>} */
   const groups = [];
   if (imminent.length) {
     imminent.sort((x, y) => x.days - y.days);
     groups.push({ label: "🔥 청약 임박", items: imminent.map((x) => x.a) });
   }
-  const keys = [...byMonth.keys()].sort();
-  for (const k of [...keys.filter((x) => x >= thisMonth), ...keys.filter((x) => x < thisMonth)]) {
+  for (const k of [...byMonth.keys()].sort()) {
     const [y, mo] = k.split("-");
     const label = Number(y) === thisYear ? `${Number(mo)}월 예정` : `${y}년 ${Number(mo)}월 예정`;
     groups.push({ label: `📆 ${label}`, items: byMonth.get(k) ?? [] });
+  }
+  if (started.length) {
+    started.sort((x, y) => (x.sortKey < y.sortKey ? 1 : x.sortKey > y.sortKey ? -1 : 0));
+    groups.push({ label: "🏠 모집 시작한 분양 중", items: started.map((x) => x.a), started: true });
   }
   if (etc.length) groups.push({ label: "📋 일정 미정", items: etc });
   return groups;
 }
 
 /**
- * 목록 한 줄의 글자 조각 — 화면 카드에 보이는 글자만: 「N월 예정」 칩 · 단계 배지 · 단지 이름 · 「시도 구」 · 「YYYY.MM.DD 모집」.
+ * 목록 한 줄의 글자 조각 — 화면 카드에 보이는 글자만: 월 칩 · 단계 배지 · 단지 이름 · 「시도 구」 · 「YYYY.MM.DD 모집」.
  * 모집일 글자 = format.ts fmtRecruitDate 와 같은 결과(일자 꼴은 점 구분 · 못 읽는 글자는 원문 그대로).
+ * 월 칩 = upcomingGroups.ts monthChipLabel 과 같은 글자 — 「N월 예정」, 모집 시작 묶음이면 「N월 모집 시작」(올해가 아니면 앞에 「YYYY년」).
  * @param {Record<string, any>} a
+ * @param {boolean} started groupUpcomingStatic 의 모집 시작 묶음에 든 단지인가(날짜를 다시 판정하지 않는다)
+ * @param {string} today KST YYYY-MM-DD
  * @returns {{ chip: string | null, stage: string, name: string, place: string, recruit: string | null }}
  */
-export function upcomingLineParts(a) {
+export function upcomingLineParts(a, started, today) {
   const rd = a.presaleRecruitDate;
   const monthOnly = isMonthOnlyRd(rd);
-  const mo = monthOnly ? /^\d{4}[.-](\d{2})/.exec(String(rd)) : null;
+  const [y, mo] = (monthOnly ? upcomingMonthKey(rd) : null)?.split("-") ?? [];
+  const startedMonth = `${y === today.slice(0, 4) ? "" : `${y}년 `}${Number(mo)}월 모집 시작`;
   const full = typeof rd === "string" ? /^(\d{4})[.-](\d{2})[.-](\d{2})$/.exec(rd) : null;
   return {
-    chip: mo ? `${Number(mo[1])}월 예정` : null,
+    chip: mo ? (started ? startedMonth : `${Number(mo)}월 예정`) : null,
     stage: UPCOMING_STAGE_LABEL[String(a.presaleStage ?? "")] ?? UPCOMING_STAGE_LABEL["분양중"],
     name: String(a.name ?? ""),
     place: `${a.region ?? ""} ${a.gu || ""}`.trim(),
@@ -644,8 +671,8 @@ export function upcomingLineParts(a) {
  */
 export function buildUpcomingListHtml(items, today) {
   if (items.length === 0) return `<p>현재 분양 임박 단지가 없습니다.</p>`;
-  const line = (/** @type {Record<string, any>} */ a) => {
-    const p = upcomingLineParts(a);
+  const line = (/** @type {Record<string, any>} */ a, /** @type {boolean} */ started) => {
+    const p = upcomingLineParts(a, started, today);
     const parts = [
       ...(p.chip ? [esc(p.chip)] : []),
       esc(p.stage),
@@ -658,7 +685,7 @@ export function buildUpcomingListHtml(items, today) {
   return (
     `<h2>전체 ${items.length}</h2>` +
     groupUpcomingStatic(items, today)
-      .map((g) => `<h3>${esc(g.label)} ${g.items.length}</h3><ul>${g.items.map(line).join("")}</ul>`)
+      .map((g) => `<h3>${esc(g.label)} ${g.items.length}</h3><ul>${g.items.map((a) => line(a, g.started === true)).join("")}</ul>`)
       .join("")
   );
 }
