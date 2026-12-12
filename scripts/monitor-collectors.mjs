@@ -44,7 +44,7 @@
  *   SUPABASE_URL / SUPABASE_SERVICE_KEY   — collector_runs / regions 조회
  */
 import { readFileSync } from "node:fs";
-import { loadEnv, getSupabase, selectAll, viewJoinGu, parseRegionUnresolved, isApplyhomeExpired, isAsOfFuture, asOfRespectState, kstDayOf, APPLYHOME_EXPIRY_MONTHS, GOVLIST_EXPIRY_MONTHS, HWASEONG_LAWD_CODES, parseSgisSidoMismatch, hasSgisFirstRunPending, KAKAO_CONN_BREAKER } from "./collectors/_shared.mjs";
+import { loadEnv, getSupabase, selectAll, viewJoinGu, parseRegionUnresolved, isApplyhomeExpired, isAsOfFuture, asOfRespectState, kstDayOf, APPLYHOME_EXPIRY_MONTHS, GOVLIST_EXPIRY_MONTHS, HWASEONG_LAWD_CODES, parseSgisSidoMismatch, hasSgisFirstRunPending, KAKAO_CONN_BREAKER, TRANSPORT_GONE_BLOCKED } from "./collectors/_shared.mjs";
 import { isMissingTable } from "./collectors/_trade-deals.mjs";
 import { isLeaseUnit } from "../src/constants/leaseTypes.mjs";
 import { GOVLIST_DROP_RATIO } from "./collectors/_govlist-plan.mjs";
@@ -2319,6 +2319,7 @@ export const LOCAL_FAILURE_RATIO_LIMIT = 0.1;
  *   - 울림: kosis-unsold 차단기(ok 0) · naver-pipeline 치명 단계 실패(STEP_FAILED 마커, ok ≤ 4 · fail 1 → 비율 ≥ 20%)
  *   - 침묵: naver-presale 4/1301(0.3%) · naver-collect `partial`(시간 상한 정상 중단) · success 행
  *   - 비율 무관 울림: error_message 에 `KAKAO_CONN_BREAKER`(infra·schools 가 카카오 연결 끊김으로 도중에 멈춘 회차 · 2u 세션552)
+ *     또는 `TRANSPORT_GONE`(교통 다시 받기가 저장을 막은 회차 — 21/500 = 4% 라 비율로는 침묵한다 · 2u 세션553)
  * ⚠️ GitHub 워크플로 수집기가 failure 행을 남기면 ① 과 겹쳐 두 번 알릴 수 있다(판정은 이름이 아니라 상태로 한다).
  * `at` = `finished_at` 이라 같은 행은 한 번만 알리고(dedup), 창(50시간 — LOCAL_FAILURE_WINDOW_HOURS) 밖으로 나가면 자연 소멸한다.
  *
@@ -2347,7 +2348,8 @@ export function checkLocalFailures(rows, opts = {}) {
     // (market-stats ok17·fail null·error 있음 / compute-scores ok1500·fail0·error 있음, 세션570).
     const isSilentException = (r.fail_count == null || r.fail_count === 0) && msg !== "";
     const kakaoStopped = msg.includes(KAKAO_CONN_BREAKER); // 앞에서 많이 성공한 뒤 멈추면 비율이 낮다
-    if (ratio < ratioLimit && !isSilentException && !kakaoStopped) continue;
+    const goneBlocked = msg.includes(TRANSPORT_GONE_BLOCKED);
+    if (ratio < ratioLimit && !isSilentException && !kakaoStopped && !goneBlocked) continue;
     const name = r.collector ?? "(이름 없음)";
     const when = toKst(r.finished_at) ?? r.finished_at;
     issues.push({
@@ -2357,6 +2359,8 @@ export function checkLocalFailures(rows, opts = {}) {
       lines: [
         kakaoStopped
           ? "카카오에 연결이 안 돼서 도중에 멈췄습니다 — 옛 값은 그대로이고, 다음 회차가 남은 단지를 다시 합니다."
+          : goneBlocked
+          ? "있던 역·정류장이 한꺼번에 「없음」으로 바뀌어 저장을 막았습니다 — 옛 값은 그대로입니다. 로그의 「있던 것이 없음으로」 단지 몇 곳을 카카오맵에서 보고, 정말 없어졌으면 상한(transport-tago.mjs GONE_SAVE_LIMIT)을 올립니다."
           : `실패 비율 ${(ratio * 100).toFixed(1)}% (${fail}/${ok + fail}) — 성공 0건이거나 ${Math.round(ratioLimit * 100)}% 이상이면 알립니다.`,
         // 세션696 B7(g): failure 행은 GitHub Actions 수집기(예: infra = collect-infra.yml)도 남긴다 — 로컬 러너 로그만 가리키면 엉뚱하다
         `[조치] 로그 = 로컬 러너 수집기면 러너 로그 파일(naver-collect.log · kosis-local.log · childcare-local.log) · GitHub Actions 수집기(예: infra → collect-infra.yml)면 그 워크플로 실행 로그 / collector_runs.error_message`,
@@ -3671,7 +3675,7 @@ export function checkKakaoNullAfterCycle(input, now = new Date()) {
     lines: [
       `좌표 있고 만든 지 ${KAKAO_NULL_GRACE_DAYS}일 넘은 단지(좌표 없는 곳까지 치면 빈 시계 infra 행 ${input.nullTotal}개): ${shown.join(", ")}${hit.length > shown.length ? ` 외 ${hit.length - shown.length}곳` : ""}`,
       "시계 빈칸 = 시설 표(infra)에 줄은 있는데 카카오 시각(kakao_updated_at)이 빔 · 행 없음 = 그 줄 자체가 아직 없음(시설·교통 수집이 한 번도 저장하지 못함).",
-      "교통 값 없음 = 지하철·버스·나들목·KTX 를 한 번도 저장하지 못함 — 채워질 때까지 그 단지는 「지하철 없음」으로 점수가 매겨집니다. 시설과 둘 다 걸린 단지도 1곳으로 셉니다.",
+      "교통 값 없음 = 지하철·버스·나들목·KTX 를 한 번도 저장하지 못함 — 채워질 때까지 버스·나들목·KTX 가 빠진 채 점수가 매겨집니다(시설 값도 없으면 지하철까지). 시설과 둘 다 걸린 단지도 1곳으로 셉니다.",
       "한 번 채운 값은 다시 비지 않습니다 — 남은 곳은 카카오 회차가 못 집었거나(오류) 좌표를 최근에 받은 단지입니다.",
       "같은 명단이 이어지는 동안 이 알림은 주 1회(월요일)만 다시 보냅니다 — 명단이 바뀌면 그날 바로 보냅니다.",
     ],

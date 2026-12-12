@@ -20,14 +20,14 @@
  *   node scripts/collectors/transport-tago.mjs --budget-min=180    (벽시계 예산 분 — 기본 180, 0=무제한)
  */
 import { parse } from "csv-parse/sync";
-import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, recordCollectorRun, createReporter, selectAll, budgetExceeded, haversineKm, createConnectionBreaker, isConnectionFailure, assertKakaoShape } from "./_shared.mjs";
+import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, recordCollectorRun, createReporter, selectAll, budgetExceeded, haversineKm, createConnectionBreaker, isConnectionFailure, assertKakaoShape, joinRunMessage, TRANSPORT_GONE_BLOCKED } from "./_shared.mjs";
 
 /**
  * @typedef {{ place_name?: string, category_name?: string, distance?: string|number, x?: string|number, y?: string|number }} KakaoDoc
  * @typedef {{ documents?: KakaoDoc[], meta?: { is_end?: boolean } }} KakaoSearchResponse
  * @typedef {{ nodenm?: string, [k: string]: unknown }} TagoBusStop
  * @typedef {{ name: string, lat: number, lng: number }} BusStopRecord
- * @typedef {{ apartment_id: string, updated_at: string, subway_dist: number, ic_dist: number, ktx_dist: number }} OldTransportRow
+ * @typedef {{ apartment_id: string, updated_at: string, subway_dist: number, ic_dist: number, ktx_dist: number, bus_routes: number }} OldTransportRow
  */
 
 loadEnv();
@@ -75,6 +75,13 @@ export const FILTER_FIX_AT = "2026-08-07T00:00:00.000Z";
  */
 export const REFRESH_DAYS = 30;
 export const REFRESH_LIMIT = 500;
+/** 다시 받기는 회차 시작 이만큼 뒤엔 멈춘다 — 429·503 만 오는 날 뒤의 시설·학교 단계를 밀지 않게(신규·재시도의 180분 예산은 그대로). */
+export const REFRESH_STOP_MIN = 60;
+/**
+ * 다시 받았더니 있던 것이 「없음」이 된 단지는 모아 뒀다가 회차 끝에 이 수 이하일 때만 저장한다. 넘으면 역이 없어진 게 아니라
+ * 카카오 분류·버스 파일 모양이 바뀐 것으로 보고 하나도 저장하지 않는다 — 정상 응답 0건이라 실패로는 안 잡힌다.
+ */
+export const GONE_SAVE_LIMIT = 20;
 
 const DEFAULT_SUBWAY_DIST = 9999;
 const DEFAULT_IC_DIST = 99;
@@ -553,19 +560,35 @@ export function findStale(withCoords, doneSet, oldRows, nowMs) {
 }
 
 /**
- * 다시 받은 단지의 옛 값과 새 값을 견줘 바뀐 수를 더한다(로그용). gone = 있던 시설이 「없음」 값(9999·99)이 된 수.
- * @param {{ subway: number, ic: number, ktx: number, gone: number }} changed
+ * 다시 받았더니 있던 것이 「없음」(지하철 9999 · IC/KTX 99 · 버스 0)이 된 종류.
  * @param {OldTransportRow} old
- * @param {{ subway_dist: number, ic_dist: number, ktx_dist: number }} row
+ * @param {{ subway_dist: number, ic_dist: number, ktx_dist: number, bus_routes: number | null }} row
+ * @returns {string[]}
  */
-export function countChanges(changed, old, row) {
-  if (old.subway_dist !== row.subway_dist) { changed.subway++; if (row.subway_dist === DEFAULT_SUBWAY_DIST) changed.gone++; }
-  if (old.ic_dist !== row.ic_dist) { changed.ic++; if (row.ic_dist === DEFAULT_IC_DIST) changed.gone++; }
-  if (old.ktx_dist !== row.ktx_dist) { changed.ktx++; if (row.ktx_dist === DEFAULT_KTX_DIST) changed.gone++; }
+export function findGone(old, row) {
+  const gone = [];
+  if (old.subway_dist !== DEFAULT_SUBWAY_DIST && row.subway_dist === DEFAULT_SUBWAY_DIST) gone.push("지하철");
+  if (old.ic_dist !== DEFAULT_IC_DIST && row.ic_dist === DEFAULT_IC_DIST) gone.push("IC");
+  if (old.ktx_dist !== DEFAULT_KTX_DIST && row.ktx_dist === DEFAULT_KTX_DIST) gone.push("KTX");
+  if (old.bus_routes > 0 && row.bus_routes === 0) gone.push("버스");
+  return gone;
 }
 
 /**
- * transport 테이블에 이미 있는(성공 여부 무관) 행 — apartment_id → 저장 시각·옛 거리 값(다시 받기 순서와 바뀐 수 세기용).
+ * 다시 받은 단지의 옛 값과 새 값을 견줘 바뀐 수를 더한다(로그용). gone = 있던 것이 「없음」이 된 수(findGone).
+ * @param {{ subway: number, ic: number, ktx: number, gone: number }} changed
+ * @param {OldTransportRow} old
+ * @param {{ subway_dist: number, ic_dist: number, ktx_dist: number, bus_routes: number | null }} row
+ */
+export function countChanges(changed, old, row) {
+  if (old.subway_dist !== row.subway_dist) changed.subway++;
+  if (old.ic_dist !== row.ic_dist) changed.ic++;
+  if (old.ktx_dist !== row.ktx_dist) changed.ktx++;
+  changed.gone += findGone(old, row).length;
+}
+
+/**
+ * transport 테이블에 이미 있는(성공 여부 무관) 행 — apartment_id → 저장 시각·옛 값(다시 받기 순서와 바뀐 수 세기용).
  *
  * 신규 단지(행 자체가 없는 단지)와 재시도 대상(행은 있으나 bus_routes 가 null)을 구분해
  * 신규를 항상 먼저 처리하기 위한 보조 조회 — 벽시계 예산 초과로 대상이 잘려도 신규 단지가
@@ -576,7 +599,7 @@ export function countChanges(changed, old, row) {
  */
 export async function fetchTransportRows(sb) {
   const rows = /** @type {OldTransportRow[]} */ (
-    await selectAll((s) => s.from("transport").select("apartment_id, updated_at, subway_dist, ic_dist, ktx_dist"), sb, "apartment_id")
+    await selectAll((s) => s.from("transport").select("apartment_id, updated_at, subway_dist, ic_dist, ktx_dist, bus_routes"), sb, "apartment_id")
   );
   return new Map(rows.map((r) => [r.apartment_id, r]));
 }
@@ -646,6 +669,7 @@ export async function main() {
   const budgetArg = process.argv.find(a => a.startsWith("--budget-min="));
   const budgetMin = budgetArg ? parseInt(budgetArg.replace("--budget-min=", ""), 10) : DEFAULT_BUDGET_MIN;
   let budgetHit = false;
+  let refreshStopped = false;
   let subwayFailCount = 0, busFailCount = 0, icFailCount = 0, ktxFailCount = 0;
   let attemptedCount = 0;
   const breaker = createConnectionBreaker(KAKAO_CONN_FAIL_LIMIT);
@@ -665,12 +689,30 @@ export async function main() {
     const old = refreshIds.has(id) ? oldRows.get(id) : undefined;
     if (old) countChanges(changed, old, row);
   };
+  /** 단지 하나 저장(dry-run 은 찍기만). @param {{ id: string, name: string | null }} apt @param {ReturnType<typeof buildTransportRow>} row */
+  const save = async (apt, row) => {
+    if (dryRun) {
+      const busLabel = row.bus_routes === null
+        ? "버스수집실패"
+        : `버스${row.bus_routes}(${(row.bus_stop_names || "").split(",").slice(0, 3).join("·")})`;
+      log(PHASE, `  [DRY] ${apt.name}: 지하철${row.subway_dist}m(${row.subway_name || "없음"},${row.subway_lines || "?"}) ${busLabel} IC${row.ic_dist}km KTX${row.ktx_dist}km`);
+      okApt(apt.id, row);
+      return;
+    }
+    const { error: uErr } = await sb.from("infra").upsert([{ apartment_id: apt.id }], { onConflict: "apartment_id", ignoreDuplicates: true });
+    const { error: tErr } = await sb.from("transport").upsert([row], { onConflict: "apartment_id" });
+    if (tErr) failApt(apt, tErr.message);
+    else okApt(apt.id, row);
+  };
+  /** @type {{ apt: typeof withCoords[number], row: ReturnType<typeof buildTransportRow> }[]} 있던 것이 「없음」이 된 단지 — 회차 끝에 판단(GONE_SAVE_LIMIT) */
+  const held = [];
 
   for (let i = 0; i < targets.length; i++) {
     if (rpt.interrupted()) break;  // 세션 327: graceful shutdown (SIGTERM 받으면 다음 단지 처리 전 중단)
     if (budgetExceeded(startedAt, budgetMin)) { budgetHit = true; break; }  // 세션 496
     if (breaker.tripped()) break;
     const apt = targets[i];
+    if (refreshIds.has(apt.id) && budgetExceeded(startedAt, REFRESH_STOP_MIN)) { refreshStopped = true; break; } // 다시 받기는 맨 뒤라 멈춰도 신규·재시도는 다 끝난 뒤다
     attemptedCount++;
     try {
       // busStops 초기값 null = "버스정류장 파일 매칭 미수행/실패" 로 취급
@@ -725,20 +767,14 @@ export async function main() {
       breaker.success();
 
       const row = buildTransportRow({ apartmentId: apt.id, subways, busStops, validICs, validKTX });
-
-      if (dryRun) {
-        const busLabel = row.bus_routes === null
-          ? "버스수집실패"
-          : `버스${row.bus_routes}(${(row.bus_stop_names || "").split(",").slice(0, 3).join("·")})`;
-        log(PHASE, `  [DRY] ${apt.name}: 지하철${row.subway_dist}m(${row.subway_name || "없음"},${row.subway_lines || "?"}) ${busLabel} IC${row.ic_dist}km KTX${row.ktx_dist}km`);
-        okApt(apt.id, row);
-        continue;
+      const old = refreshIds.has(apt.id) ? oldRows.get(apt.id) : undefined;
+      const gone = old ? findGone(old, row) : [];
+      if (gone.length > 0) {
+        log(PHASE, `${apt.name}: 있던 것이 없음으로 — ${gone.join("·")} (회차 끝에 저장 판단)`);
+        held.push({ apt, row });
+      } else {
+        await save(apt, row);
       }
-
-      const { error: uErr } = await sb.from("infra").upsert([{ apartment_id: apt.id }], { onConflict: "apartment_id", ignoreDuplicates: true });
-      const { error: tErr } = await sb.from("transport").upsert([row], { onConflict: "apartment_id" });
-      if (tErr) failApt(apt, tErr.message);
-      else okApt(apt.id, row);
     } catch (err) {
       failApt(apt, err instanceof Error ? err.message : String(err));
     }
@@ -746,6 +782,21 @@ export async function main() {
     if ((i + 1) % 30 === 0) log(PHASE, `진행: ${i + 1}/${targets.length}`);
   }
 
+  // 모아 둔 단지 — 도중에 멈춘 회차도 같은 잣대. 어느 쪽이든 안 저장하면 옛 값·옛 시계가 남아 다음 회차가 다시 본다.
+  let goneNote = null;
+  if (held.length > GONE_SAVE_LIMIT) {
+    rpt.fail(held.length);
+    goneNote = `${TRANSPORT_GONE_BLOCKED} 있던 역·정류장이 없음으로 바뀐 단지 ${held.length}곳 — 저장 안 함(카카오·버스 자료 모양이 바뀐 듯)`;
+    logError(PHASE, goneNote);
+  } else {
+    for (const { apt, row } of held) {
+      try { await save(apt, row); } catch (err) { failApt(apt, err instanceof Error ? err.message : String(err)); }
+    }
+  }
+
+  if (refreshStopped) {
+    log(PHASE, `시작 ${REFRESH_STOP_MIN}분이 지나 다시 받기를 멈춤 — 남은 ${targets.length - attemptedCount}곳은 다음 회차`);
+  }
   if (budgetHit) {
     log(PHASE, `[budget] ${budgetMin}분 예산 초과 — 여기까지 수집분을 저장하고 종료. 남은 대상(신규 우선)은 다음 회차가 이어받음`);
   }
@@ -771,7 +822,9 @@ export async function main() {
   const failNote = failedNames.length > 0
     ? `${lastError.replace(/\s*\n\s*/g, " ").slice(0, 40)} — 실패 단지 ${failedNames.slice(0, 3).join(" · ")}${more > 0 ? ` 외 ${more}곳` : ""}`
     : null;
-  const result = { ...rpt.summary(), errorMessage: stopped ?? failNote };
+  // 성공으로 끝나도 남긴다 — 버스 파일이 계속 안 오면 다시 받기가 조용히 멈춰 있게 된다.
+  const restNote = !busGrid && stale.length > 0 ? `버스 정류장 파일을 못 받아 다시 받기 ${stale.length}곳을 쉼` : null;
+  const result = { ...rpt.summary(), errorMessage: joinRunMessage(stopped, goneNote) ?? failNote ?? restNote };
 
   await recordCollectorRun("transport-tago", result);
   if (result.fail > 0) process.exit(1);

@@ -226,6 +226,9 @@ export async function fetchWithRetry(url, options = {}, retries = 3) {
   throw new Error(`fetchWithRetry: ${retries}회 재시도 소진`);
 }
 
+/** 교통 다시 받기가 「있던 것이 없음으로」 바뀐 단지가 너무 많아 저장을 막은 회차의 error_message 머리말 — 감시 ⑬ 이 이 상수로 읽는다(2u 세션553). */
+export const TRANSPORT_GONE_BLOCKED = "TRANSPORT_GONE";
+
 // ── 카카오 연결 차단기 (2u 세션552) ──────────────────────────
 // 사건 2026-12-11: GitHub 실행기에서 카카오에 연결이 안 되는 날, 단지마다 재시도 3회(약 36초)를 끝까지 헛기다려
 // infra 800곳 96분 · schools 는 잡 한도 240분에 잘려 기록도 못 남겼다 → 연속으로 연결이 안 되면 회차를 멈춘다.

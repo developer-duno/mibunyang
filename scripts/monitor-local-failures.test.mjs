@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   checkLocalFailures,
+  checkEmptyRuns,
   LOCAL_FAILURE_RATIO_LIMIT,
   LOCAL_FAILURE_WINDOW_HOURS,
   ALWAYS_DEDUP_KINDS,
@@ -11,7 +12,8 @@ import {
   dedupKey,
 } from "./monitor-collectors.mjs";
 import { formatIssue } from "./notify-telegram.mjs";
-import { createConnectionBreaker, joinRunMessage, KAKAO_CONN_MIN_MS } from "./collectors/_shared.mjs";
+import { createConnectionBreaker, joinRunMessage, KAKAO_CONN_MIN_MS, TRANSPORT_GONE_BLOCKED } from "./collectors/_shared.mjs";
+import { splitRuns, extractWarnRuns, extractInfraMissingRuns } from "./monitor-briefing.mjs";
 
 // 감시 ⑬ 로컬 수집기 실패 명단(세션570). collector_runs.status=failure 는 ①(GitHub 만)·②(success 만)·
 // ⑤(신선도만) 어디에도 안 보여 10/09 미분양 러너의 차단기 failure 도 무음이었다.
@@ -121,6 +123,29 @@ describe("checkLocalFailures — 판정", () => {
     for (const status of ["success", "partial"]) {
       expect(checkLocalFailures([{ ...row, status, error_message: b.tripped(390) }], { now: NOW })).toEqual([]);
     }
+  });
+
+  it("교통 다시 받기가 저장을 막은 회차(21/500 = 4%)도 비율과 상관없이 알린다 · 표식 없는 같은 수는 침묵 (2u 세션553)", () => {
+    const row = { collector: "transport-tago", status: "failure", ok_count: 479, fail_count: 21, finished_at: at(1) };
+    const msg = `${TRANSPORT_GONE_BLOCKED} 있던 역·정류장이 없음으로 바뀐 단지 21곳 — 저장 안 함(카카오·버스 자료 모양이 바뀐 듯)`;
+    const issues = checkLocalFailures([{ ...row, error_message: msg }], { now: NOW });
+    expect(issues).toHaveLength(1);
+    expect(issues[0].detail).toContain("없음으로 바뀐 단지 21곳 — 저장 안 함"); // 앞 80자 안에 든다
+    expect(formatIssue(issues[0])).toContain("저장을 막았습니다 — 옛 값은 그대로입니다");
+    expect(formatIssue(issues[0])).not.toContain("실패 비율");
+    expect(checkLocalFailures([{ ...row, error_message: "fetch failed — 실패 단지 단지1" }], { now: NOW })).toEqual([]);
+  });
+
+  it("버스 파일 때문에 다시 받기를 쉰 성공 회차의 사유 글은 ⑬·②·브리핑을 안 울린다 (2u 세션553)", () => {
+    const row = {
+      collector: "transport-tago", status: "success", ok_count: 0, fail_count: 0, skip_count: 3605, finished_at: at(1),
+      error_message: "버스 정류장 파일을 못 받아 다시 받기 500곳을 쉼", // transport-tago.test 의 글과 같은 꼴
+    };
+    expect(checkLocalFailures([row], { now: NOW })).toEqual([]);
+    expect(checkEmptyRuns([row], {}, { now: NOW })).toEqual([]);
+    expect(extractWarnRuns([row])).toEqual([]);
+    expect(extractInfraMissingRuns([row])).toEqual([]);
+    expect(splitRuns([row], new Set())).toEqual({ active: [], idle: ["transport-tago"], totalOk: 0 });
   });
 
   it("error_message 는 앞 80자만", () => {

@@ -29,9 +29,9 @@
  * - `naver_nearby_median`·`naver_nearby_count` → **자동 회복**.
  *   `sync-naver-complex.mjs:695-715` 가 매 실행마다 **모든** 단지를 좌표에서 다시 계산한다
  *   (수집완료 skip 없음). 다음 네이버 파이프라인(월/목 08:00 KST)에 반영된다.
- * - `transport`(지하철·버스)·`schools`·`infra` → **자동 회복 안 된다.**
- *   `transport-tago.mjs:551-558` 등이 "이미 수집된 단지"를 건너뛴다(`--force` 없으면).
- *   그 15곳의 파생 행을 지워 **미수집 상태로 되돌려야** 다음 정기 수집이 올바른 좌표로 채운다.
+ * - `transport`(지하철·버스)·`schools`·`infra` → **바로는 회복 안 된다.**
+ *   세 수집기 모두 저장한 지 30일 안 된 단지를 건너뛰고, 넘으면 오래된 순으로 다시 받는다(교통은 2u 세션553 부터) —
+ *   그냥 두면 한 달쯤 옛 좌표 값이 남는다. 그 15곳의 파생 행을 지워 **미수집 상태로 되돌리면** 다음 정기 수집이 바로 채운다.
  *   → `--purge-derived` 는 **별도 플래그**로 분리했다(삭제는 되돌릴 수 없으므로 사람 확인 후).
  * - ⚠️ `infra` 는 **행을 지우지 않는다**(세션617 · 공유 DB 소유권 설계서 C4). infra 는 2u 와 함께 쓰는
  *   공유 표라 한 행에 2u 칸(범죄·응급·어린이집)이 같이 있다 — 행째 지우면 남의 칸까지 사라진다.
@@ -76,7 +76,7 @@ const TRUTH_ID = "ah-2024910166";
 /** 이 거리를 넘으면 "남의 좌표가 박힌 것"으로 본다. 실측 오염분은 651m, 정상분은 13m 라 여유가 크다. */
 const WRONG_DIST_M = 300;
 
-// 좌표에서 파생돼 자동 회복되지 않는 표 — 미분양 단독 표(SOLE_OWNER_TABLES)는 행을 지우고,
+// 좌표에서 파생돼 바로 회복되지 않는 표(30일 뒤 다시 받음) — 미분양 단독 표(SOLE_OWNER_TABLES)는 행을 지우고,
 // 공유 표 infra 는 미분양 카카오 칸(INFRA_KAKAO_COLUMNS)만 비운다(머리 주석 · 설계서 C4).
 
 /**
@@ -143,7 +143,7 @@ async function main() {
       .select("*", { count: "exact", head: true })
       .in("apartment_id", ids);
     if (error) { logError(PHASE, `${table} 조회 실패: ${error.message}`); continue; }
-    log(PHASE, `  파생 ${table.padEnd(10)} ${count ?? 0}행 — ${purge ? "삭제 예정" : "그대로 둠(자동 회복 안 됨)"}`);
+    log(PHASE, `  파생 ${table.padEnd(10)} ${count ?? 0}행 — ${purge ? "삭제 예정" : "그대로 둠(30일 지나야 다시 받음)"}`);
   }
   {
     const { count, error } = await sb
@@ -151,7 +151,7 @@ async function main() {
       .select("*", { count: "exact", head: true })
       .in("apartment_id", ids);
     if (error) logError(PHASE, `infra 조회 실패: ${error.message}`);
-    else log(PHASE, `  파생 ${"infra".padEnd(10)} ${count ?? 0}행 — ${purge ? `카카오 ${INFRA_KAKAO_COLUMNS.length}칸만 null 예정(행 유지 — 2u 칸 보존)` : "그대로 둠(자동 회복 안 됨)"}`);
+    else log(PHASE, `  파생 ${"infra".padEnd(10)} ${count ?? 0}행 — ${purge ? `카카오 ${INFRA_KAKAO_COLUMNS.length}칸만 null 예정(행 유지 — 2u 칸 보존)` : "그대로 둠(30일 지나야 다시 받음)"}`);
   }
 
   if (!apply) {
