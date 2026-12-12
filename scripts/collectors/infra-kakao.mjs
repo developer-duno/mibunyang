@@ -23,7 +23,7 @@ if (!KAKAO_KEY) { logError(PHASE, "KAKAO_KEY 환경변수 필요"); process.exit
 // re-export for backward compat (infra-kakao.test.mjs에서 import)
 export { createSemaphore };
 const sem = createSemaphore(5); // 동시 5건 (Kakao 초당 50건 중 안전 마진)
-/** 카카오 연결 실패가 이만큼 연속이면 회차를 멈춘다 — 동시에 5곳을 부르니 5 는 한순간일 뿐이라 두 바퀴(2u 세션552). */
+/** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 회차를 멈춘다 — 동시에 5곳을 부르니 5 는 한순간일 뿐이다(2u 세션552). */
 const KAKAO_CONN_FAIL_LIMIT = 10;
 
 /**
@@ -324,7 +324,8 @@ export async function main() {
   const processApt = async (apt, i) => sem(async () => {
     if (breaker.tripped()) return; // 걸렸으면 남은 단지는 카카오를 부르지 않는다(세마포어 안 = 시작 직전)
     try {
-      const row = await buildInfraRow(apt, new Date().toISOString());
+      // 카카오 받기 실패만 센다 — 아래 DB 저장 실패는 차단기와 상관없다
+      const row = await buildInfraRow(apt, new Date().toISOString()).catch((err) => { breaker.failure(err); throw err; });
       breaker.success();
 
       if (dryRun) {
@@ -340,7 +341,6 @@ export async function main() {
       const msg = err instanceof Error ? err.message : String(err);
       logError(PHASE, `${apt.name}: ${msg}`);
       errored++;
-      breaker.failure(err);
     }
 
     if ((i + 1) % 30 === 0) log(PHASE, `진행: ${i + 1}/${targets.length} (갱신 ${updated})`);

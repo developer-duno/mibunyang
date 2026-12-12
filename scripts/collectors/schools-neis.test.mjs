@@ -1326,20 +1326,26 @@ describe("main 실패 집계 배선 (세션548)", () => {
 
 // ── 2u 세션552: 카카오 연결 차단기 — main 을 가짜 DB·가짜 카카오·가짜 NEIS 로 끝까지 돌린다 ──────────
 describe("카카오 연결 차단기 — main (2u 세션552)", () => {
-  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+  const originalArgv = process.argv;
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); process.argv = originalArgv; });
 
   /**
-   * 단지 n 곳(lat = 순번)을 돌린다. 단지마다 중학교 1곳이 잡혀 NEIS 를 한 번 부른다.
+   * 단지 n 곳(lat = 순번)을 가짜 시계로 돌린다. 단지마다 중학교 1곳이 잡혀 NEIS 를 한 번 부른다.
    * @param {number} n
-   * @param {(i: number) => "ok" | "kakao" | "neis"} state 그 단지에서 연결이 끊긴 곳("kakao" = 마지막 질의 고등학교에서)
+   * @param {(i: number, t: number) => "ok" | "kakao" | "neis"} state 그 단지·그 시각(시작 뒤 ms)에 연결이 끊긴 곳("kakao" = 마지막 질의 고등학교에서)
+   * @param {{ failMs?: number, dryRun?: boolean }} [opts] failMs = 한 곳이 실패로 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초)
    */
-  async function run(n, state) {
+  async function run(n, state, { failMs = 36_500, dryRun = false } = {}) {
+    if (dryRun) process.argv = [...originalArgv, "--dry-run"];
     vi.stubEnv("NEIS_KEY", "test-neis");
     vi.stubEnv("GITHUB_ACTIONS", "true"); // 로컬 실쓰기 거부(SCHOOLINFO_KEY 없음)를 지나기 위해
     vi.resetModules();
     const mod = await import("./schools-neis.mjs");
     const shared = await import("./_shared.mjs");
     const exitSpy = vi.spyOn(process, "exit").mockImplementation(/** @type {any} */ (() => undefined));
+    vi.useFakeTimers();
+    const t0 = Date.now();
+    const at = () => Date.now() - t0;
     const apts = Array.from({ length: n }, (_, i) => ({ id: `a${String(i + 1).padStart(4, "0")}`, name: `단지${i + 1}`, lat: i + 1, lng: 127 }));
     /** @type {string[]} */
     const saved = [];
@@ -1355,29 +1361,59 @@ describe("카카오 연결 차단기 — main (2u 세션552)", () => {
       const q = new URL(url).searchParams;
       if (url.includes("neis.go.kr")) {
         const i = Number(/[0-9]+/.exec(q.get("SCHUL_NM") ?? "")?.[0]);
-        if (state(i) === "neis") throw new TypeError("fetch failed");
+        if (state(i, at()) === "neis") throw new TypeError("fetch failed");
         return { json: async () => ({ RESULT: { CODE: "INFO-200" } }) };
       }
       const i = Number(q.get("y"));
       called.add(i);
-      if (state(i) === "kakao" && q.get("query") === "고등학교") throw new TypeError("fetch failed");
+      if (state(i, at()) === "kakao" && q.get("query") === "고등학교") {
+        await new Promise((r) => setTimeout(r, failMs));
+        if (state(i, at()) === "kakao") throw new TypeError("fetch failed");
+      }
       const documents = q.get("query") === "중학교" ? [{ id: `m${i}`, place_name: `시험${i}중학교`, distance: "300" }] : [];
       return { json: async () => ({ documents, meta: { is_end: true } }) };
     }));
-    await mod.main();
+    const done = mod.main();
+    await vi.runAllTimersAsync();
+    await done;
     const rec = vi.mocked(shared.recordCollectorRun);
     expect(rec).toHaveBeenCalledTimes(1);
-    expect(shared.recordApiQuota).toHaveBeenCalledTimes(1); // 멈춘 회차도 쿼터 기록 길을 그대로 지난다
-    return { called: called.size, saved, result: rec.mock.calls[0][1], exitSpy };
+    expect(shared.recordApiQuota).toHaveBeenCalledTimes(dryRun ? 0 : 1); // 멈춘 회차도 쿼터 기록 길을 그대로 지난다
+    return { called: called.size, saved, result: rec.mock.calls[0][1], exitSpy, sec: at() / 1000 };
   }
 
-  it("카카오 연결 실패 5연속 → 6번째 단지 안 부름 · 저장 0 · failure + 사유 · exit 1", async () => {
-    const { called, saved, result, exitSpy } = await run(8, () => "kakao");
+  it("사고 꼴(한 곳 36.5초) 카카오 연결 실패 5연속 → 182.5초에 멈춤 · 6번째 단지 안 부름 · 저장 0 · failure + 사유 · exit 1", async () => {
+    const { called, saved, result, exitSpy, sec } = await run(8, () => "kakao");
     expect(called).toBe(5);
+    expect(sec).toBe(182.5);
     expect(saved).toEqual([]);
     expect(result).toMatchObject({ status: "failure", ok: 0, fail: 5, skip: 0 });
     expect(result.errorMessage).toBe("KAKAO_CONN_BREAKER 카카오 연결 실패 연속 5곳 — 남은 3곳 안 함 (fetch failed)");
     expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  for (const [outage, fail] of [[12, 2], [40, 7]]) {
+    it(`즉시 거절(한 곳 5초)로 ${outage}초 끊겼다 돌아오면 멈추지 않고 끝까지 간다`, async () => {
+      const { called, result } = await run(30, (_, t) => (t < outage * 1000 ? "kakao" : "ok"), { failMs: 5000 });
+      // 40초 = 7연속 — 문턱 5 는 넘긴다, 60초 조건만 막는다
+      expect(called).toBe(30);
+      expect(result).toMatchObject({ ok: 30 - fail, fail });
+      expect(result.errorMessage).toBeNull();
+    });
+  }
+
+  it("즉시 거절이 60초 넘게 이어지면 멈춘다 — 사유 글의 연속 수는 걸린 순간의 실제 수", async () => {
+    const { called, result, sec } = await run(30, () => "kakao", { failMs: 5000 });
+    expect(sec).toBe(65); // 첫 실패 5초 + 60초
+    expect(called).toBe(13);
+    expect(result.errorMessage).toBe("KAKAO_CONN_BREAKER 카카오 연결 실패 연속 13곳 — 남은 17곳 안 함 (fetch failed)");
+  });
+
+  it("dry-run 에서도 카카오가 되면 0 부터 다시 센다", async () => {
+    const { called, saved, result } = await run(9, (i) => (i === 5 ? "ok" : "kakao"), { dryRun: true });
+    expect(called).toBe(9);
+    expect(saved).toEqual([]);
+    expect(result.errorMessage).toBeNull();
   });
 
   it("NEIS 연결 실패가 이어져도 멈추지 않는다 — 8곳 다 부르고 사유 글 없음", async () => {

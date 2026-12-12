@@ -2,7 +2,7 @@
 /**
  * _shared.mjs 테스트 — 순수 유틸 함수 검증 (모킹 불필요)
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   resolveBuilder, resolveBuilderForWrite, stripBuilderTail, stringSimilarity, today, sleep,
   REGION_MAP, VALID_REGIONS, createReporter, recordCollectorRun, recordApiQuota,
@@ -16,7 +16,7 @@ import {
   RETIRED_GU, HWASEONG_BARE_GU, createRegionResolutionTracker,
   GU_LAWD_CODES, HWASEONG_LAWD_CODES,
   INFRA_ROW_MISSING_MARKER, formatInfraRowMissing, parseInfraRowMissing,
-  KAKAO_CONN_BREAKER, isConnectionFailure, createConnectionBreaker,
+  KAKAO_CONN_BREAKER, KAKAO_CONN_MIN_MS, isConnectionFailure, createConnectionBreaker,
 } from "./_shared.mjs";
 import {
   resolveBuilder as brandsResolveBuilder,
@@ -902,6 +902,10 @@ describe("isConnectionFailure — 응답이 아예 안 온 실패만 참", () =>
     expect(isConnectionFailure(e401)).toBe(false);
   });
 
+  it("본문이 오다 끊긴 것(terminated) → 거짓(응답은 왔다)", () => {
+    expect(isConnectionFailure(new TypeError("terminated"))).toBe(false);
+  });
+
   it("응답 모양 깨짐 · 다른 TypeError · 감싼 오류 · Error 아닌 값 → 거짓", () => {
     expect(isConnectionFailure(new SyntaxError("Unexpected end of JSON input"))).toBe(false);
     expect(isConnectionFailure(new TypeError("Cannot read properties of undefined"))).toBe(false);
@@ -911,16 +915,35 @@ describe("isConnectionFailure — 응답이 아예 안 온 실패만 참", () =>
   });
 });
 
-describe("createConnectionBreaker — 연속 연결 실패", () => {
-  const down = () => new TypeError("fetch failed");
+describe("createConnectionBreaker — 연속 연결 실패 + 60초", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  /** 앞 실패에서 sec 초 뒤(기본 36초 = 재시도 3회) 연결 실패 1건을 만든다. @param {number} [sec] */
+  const down = (sec = 36) => { vi.advanceTimersByTime(sec * 1000); return new TypeError("fetch failed"); };
 
   it("N−1 번은 안 걸리고 N 번째에 걸린다 — 사유 글에 표식·N·M·마지막 오류", () => {
     const b = createConnectionBreaker(3);
-    b.failure(down()); b.failure(down());
+    b.failure(down()); b.failure(down(90));
     expect(b.tripped(7)).toBeNull();
     b.failure(down());
     expect(KAKAO_CONN_BREAKER).toBe("KAKAO_CONN_BREAKER");
     expect(b.tripped(7)).toBe("KAKAO_CONN_BREAKER 카카오 연결 실패 연속 3곳 — 남은 7곳 안 함 (fetch failed)");
+  });
+
+  it("개수가 차도 첫 실패부터 60초가 안 됐으면 안 걸린다 — 59.999초 안 걸림 · 60초 걸림", () => {
+    expect(KAKAO_CONN_MIN_MS).toBe(60_000);
+    const b = createConnectionBreaker(3);
+    b.failure(down()); b.failure(down(5)); b.failure(down(5)); b.failure(down(49.999));
+    expect(b.tripped()).toBeNull();
+    b.failure(down(0.001));
+    expect(b.tripped(1)).toContain("연속 5곳 — 남은 1곳"); // 문턱 3 이 아니라 걸린 순간의 실제 연속 수
+  });
+
+  it("성공이 있으면 시간도 0 부터 — 앞 연속의 첫 실패 시각을 이어 쓰지 않는다", () => {
+    const b = createConnectionBreaker(3);
+    b.failure(down()); b.success();
+    b.failure(down(100)); b.failure(down(5)); b.failure(down(5));
+    expect(b.tripped()).toBeNull();
   });
 
   it("중간에 성공이 있으면 0 부터 다시 센다", () => {
@@ -944,8 +967,15 @@ describe("createConnectionBreaker — 연속 연결 실패", () => {
     const b = createConnectionBreaker(2);
     b.failure(down()); b.failure(down());
     const reason = b.tripped(4);
-    b.success(); b.failure(new DOMException("늦은 시간 초과", "TimeoutError"));
-    expect(b.tripped(4)).toBe(reason);
+    expect(reason).toBeNull(); // 36초 — 아직
+    b.failure(down());
+    const first = b.tripped(4);
+    expect(first).toContain("연속 3곳 — 남은 4곳 안 함 (fetch failed)");
+    // 같이 부르던 다른 단지가 늦게 실패해도(성공 없이) 처음 걸린 순간의 수·오류 글이 남는다
+    b.failure(new DOMException("늦은 시간 초과", "TimeoutError"));
+    expect(b.tripped(4)).toBe(first);
+    b.success();
+    expect(b.tripped(4)).toBe(first);
   });
 });
 

@@ -724,7 +724,7 @@ export function shouldRefuseLocalWriteWithoutSchoolInfo({ dryRun, rescaleOnly, h
 }
 
 // ── 메인 수집 로직 ──────────────────────────────────────────────
-/** 카카오 연결 실패가 이만큼 연속이면 회차를 멈춘다(2u 세션552 · 한 곳씩 부르므로 5곳 ≈ 3분). */
+/** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 회차를 멈춘다(2u 세션552 · 한 곳씩 부르므로 5곳 ≈ 3분). */
 const KAKAO_CONN_FAIL_LIMIT = 5;
 
 // export = 시험이 가짜 Supabase·카카오로 차단기·집계를 재기 위해서(2u 세션552). CLI 진입은 아래 isCLI.
