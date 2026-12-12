@@ -17,6 +17,8 @@ export interface UpcomingCardListProps {
 
 export interface UpcomingCardProps {
   apt: UpcomingApt;
+  /** 월-only 단지의 월 칩 글자(monthChipLabel 결과) — 일자가 있거나 미정이면 null */
+  monthChip: string | null;
   onSubscribe?: (_aptId: string) => void;
   onOpenDetail?: (_aptId: string) => void;
   isMobile: boolean;

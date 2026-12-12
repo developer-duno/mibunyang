@@ -7,7 +7,7 @@ import { C, F } from "@/theme";
 import { fmtPrice, fmtRecruitDate } from "@/lib/format";
 import { Tooltip, extractTerm } from "./Tooltip";
 import { buildGoogleCalendarUrl } from "@/lib/googleCalendar";
-import { groupUpcoming, isMonthOnly } from "@/lib/upcomingGroups";
+import { groupUpcoming, isMonthOnly, monthChipLabel } from "@/lib/upcomingGroups";
 import type { UpcomingCardListProps, UpcomingCardProps } from "@/types/components/UpcomingCardList.types";
 
 interface StageStyle {
@@ -57,9 +57,13 @@ export const UpcomingCardList = memo(function UpcomingCardList({
   onOpenDetail,
   isMobile,
 }: UpcomingCardListProps) {
-  // 시간축 그룹 (세션 469): "🔥 청약 임박" → "📆 N월 예정" → "📋 일정 미정".
+  // 시간축 그룹 (세션 469): "🔥 청약 임박" → "📆 N월 예정" → "🏠 모집 시작한 분양 중" → "📋 일정 미정".
   // 큰 월 그리드 대신 임박 순 아젠다 (벤치마킹 확정안). 카드 자체는 UpcomingCard 재활용.
-  const groups = useMemo(() => groupUpcoming(items ?? []), [items]);
+  // 칩의 "올해"도 묶음을 나눈 그 today 에서 읽는다(묶음과 칩이 어긋나지 않게 · 2u 세션 551).
+  const { groups, thisYear } = useMemo(() => {
+    const today = new Date();
+    return { groups: groupUpcoming(items ?? [], today), thisYear: today.getFullYear() };
+  }, [items]);
 
   if (!items || items.length === 0) {
     return (
@@ -81,6 +85,7 @@ export const UpcomingCardList = memo(function UpcomingCardList({
               <UpcomingCard
                 key={apt.id}
                 apt={apt}
+                monthChip={monthChipLabel(apt.presaleRecruitDate, group.key === "started", thisYear)}
                 onSubscribe={onSubscribe}
                 onOpenDetail={onOpenDetail}
                 isMobile={isMobile}
@@ -93,21 +98,20 @@ export const UpcomingCardList = memo(function UpcomingCardList({
   );
 });
 
-const UpcomingCard = memo(function UpcomingCard({ apt, onSubscribe, onOpenDetail, isMobile }: UpcomingCardProps) {
+const UpcomingCard = memo(function UpcomingCard({
+  apt,
+  monthChip,
+  onSubscribe,
+  onOpenDetail,
+  isMobile,
+}: UpcomingCardProps) {
   const stage = STAGE_STYLES[String(apt.presaleStage ?? "")] || STAGE_STYLES["분양중"];
-  // 월-only(YYYY-MM) 는 D-day 를 계산하면 1일로 강제되어 거짓 정밀도 — "N월 예정" 칩으로 대체(세션 469).
+  // 월-only(YYYY-MM) 는 D-day 를 계산하면 1일로 강제되어 거짓 정밀도 — monthChip("N월 예정" · 지난 모집은 "N월 모집 시작")으로 대체(세션 469).
   const monthOnly = isMonthOnly(apt.presaleRecruitDate);
   const dday = useMemo(
     () => (monthOnly ? null : computeDday(apt.presaleRecruitDate)),
     [monthOnly, apt.presaleRecruitDate]
   );
-  const monthChip = useMemo(() => {
-    if (!monthOnly) return null;
-    const m = String(apt.presaleRecruitDate)
-      .replace(/\./g, "-")
-      .match(/^\d{4}-(\d{2})/);
-    return m ? `${Number(m[1])}월 예정` : null;
-  }, [monthOnly, apt.presaleRecruitDate]);
   const score = apt.catsCache?.total;
   const calendarUrl = useMemo(() => buildGoogleCalendarUrl(apt), [apt]);
 
@@ -202,7 +206,7 @@ const UpcomingCard = memo(function UpcomingCard({ apt, onSubscribe, onOpenDetail
           </span>
         </div>
         {/* 주소·모집일·분양가·유형칩을 한 줄에 가로로 흘림 (세션 470 — 손실 없이 가로폭 활용해 세로 축소).
-            좁으면 flexWrap 으로 자연 줄바꿈. 월-only 는 상단 "N월 예정" 칩이 안내하므로 거짓 일자 생략. */}
+            좁으면 flexWrap 으로 자연 줄바꿈. 월-only 는 상단 월 칩이 안내하므로 거짓 일자 생략. */}
         <div
           style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: F.xs, lineHeight: 1.5 }}
         >
