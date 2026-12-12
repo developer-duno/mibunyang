@@ -16,7 +16,7 @@ import {
   RETIRED_GU, HWASEONG_BARE_GU, createRegionResolutionTracker,
   GU_LAWD_CODES, HWASEONG_LAWD_CODES,
   INFRA_ROW_MISSING_MARKER, formatInfraRowMissing, parseInfraRowMissing,
-  KAKAO_CONN_BREAKER, KAKAO_CONN_MIN_MS, isConnectionFailure, createConnectionBreaker,
+  KAKAO_CONN_BREAKER, KAKAO_CONN_MIN_MS, isConnectionFailure, createConnectionBreaker, assertKakaoShape,
 } from "./_shared.mjs";
 import {
   resolveBuilder as brandsResolveBuilder,
@@ -912,6 +912,22 @@ describe("isConnectionFailure — 응답이 아예 안 온 실패만 참", () =>
     expect(isConnectionFailure(new Error("NEIS 학교기본정보 받기 실패: fetch failed"))).toBe(false);
     expect(isConnectionFailure("fetch failed")).toBe(false);
     expect(isConnectionFailure(null)).toBe(false);
+  });
+});
+
+describe("assertKakaoShape — 세 수집기가 같이 쓰는 카카오 응답 모양 검사 (2u 세션553)", () => {
+  for (const body of [null, "x", {}, { documents: [] }, { meta: {} }, { meta: [], documents: [] }, { meta: {}, documents: {} }]) {
+    it(`${JSON.stringify(body)} → 질의를 적어 던진다 · 연결 실패로 안 친다`, () => {
+      /** @type {unknown} */
+      let err;
+      try { assertKakaoShape(body, "중학교"); } catch (e) { err = e; }
+      expect(String(err)).toContain("카카오 응답 모양 깨짐 (중학교)");
+      expect(isConnectionFailure(err)).toBe(false);
+    });
+  }
+  it("정상 0건은 그대로 돌려준다", () => {
+    const body = { meta: { is_end: true }, documents: [] };
+    expect(assertKakaoShape(body, "중학교")).toBe(body);
   });
 });
 

@@ -12,7 +12,7 @@
  *   node scripts/collectors/infra-kakao.mjs --force --max-apts=N (신선도 무시하고 오래된 순 N단지 재수집)
  *     --force 는 --max-apts 와 함께만 — 단독이면 시작에서 던진다(전량 약 31,000콜 방지 · 세션681)
  */
-import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, createReporter, recordCollectorRun, createSemaphore, selectAll, joinRunMessage, createConnectionBreaker } from "./_shared.mjs";
+import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, createReporter, recordCollectorRun, createSemaphore, selectAll, joinRunMessage, createConnectionBreaker, assertKakaoShape } from "./_shared.mjs";
 
 loadEnv();
 
@@ -211,22 +211,6 @@ export async function searchKakao(lat, lng, keyword, radius) {
   const data = assertKakaoShape(await res.json(), keyword);
   const docs = data.documents;
   return { count: data.meta?.total_count ?? docs.length, nearest: docs[0] ?? null };
-}
-
-/**
- * 카카오 응답 모양 검사(세션681). `meta` 가 객체가 아니거나 `documents` 가 배열이 아니면 던진다 —
- * 모양이 깨진 응답(한도·장애 의심)을 「0건」으로 덮어쓰지 않게(그 단지는 errored → 옛 값 유지).
- * 정상 0건(`documents: []`, `meta.total_count: 0`)은 그대로 통과.
- * @param {unknown} data
- * @param {string} what 오류 문구에 넣을 질의(키워드·카테고리 코드)
- * @returns {KakaoPlacesResponse}
- */
-export function assertKakaoShape(data, what) {
-  const d = /** @type {Record<string, unknown> | null} */ (data && typeof data === "object" ? data : null);
-  if (!d || !d.meta || typeof d.meta !== "object" || Array.isArray(d.meta) || !Array.isArray(d.documents)) {
-    throw new Error(`카카오 응답 모양 깨짐 (${what}): meta·documents 없음 — 한도·장애 의심`);
-  }
-  return /** @type {KakaoPlacesResponse} */ (/** @type {unknown} */ (d));
 }
 
 /**

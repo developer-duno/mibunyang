@@ -1044,14 +1044,13 @@ describe("searchKakao — SC4 + is_end 까지 최대 3쪽 (세션569)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("meta 가 없는 응답이면 다음 쪽을 부르지 않는다(호출 1회)", async () => {
+  it("meta 가 없는 응답이면 던지고 다음 쪽을 부르지 않는다(호출 1회 · 2u 세션553)", async () => {
     fetchMock.mockReset();
     fetchMock
       .mockResolvedValueOnce(/** @type {any} */ ({ json: async () => ({ documents: [{ id: "1", place_name: "학교1", distance: "100" }] }) }))
       .mockResolvedValueOnce(page(15, true, 2));
-    const docs = await searchKakao(37.5, 127.0, "초등학교", 1000);
+    await expect(searchKakao(37.5, 127.0, "초등학교", 1000)).rejects.toThrow(/카카오 응답 모양 깨짐 \(초등학교\)/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(docs).toHaveLength(1);
   });
 
   it("3쪽에도 is_end=false 면 3쪽에서 멈춘다(호출 3회, 45건)", async () => {
@@ -1332,10 +1331,11 @@ describe("카카오 연결 차단기 — main (2u 세션552)", () => {
   /**
    * 단지 n 곳(lat = 순번)을 가짜 시계로 돌린다. 단지마다 중학교 1곳이 잡혀 NEIS 를 한 번 부른다.
    * @param {number} n
-   * @param {(i: number, t: number) => "ok" | "kakao" | "neis"} state 그 단지·그 시각(시작 뒤 ms)에 연결이 끊긴 곳("kakao" = 마지막 질의 고등학교에서)
-   * @param {{ failMs?: number, dryRun?: boolean }} [opts] failMs = 한 곳이 실패로 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초)
+   * @param {(i: number, t: number) => "ok" | "zero" | "kakao" | "neis" | "broken" | "broken2"} state 그 단지·그 시각(시작 뒤 ms)에 연결이 끊긴 곳("kakao" = 마지막 질의 고등학교에서)
+   *   · "zero" = 세 질의 다 정상 0건 · "broken"/"broken2" = 고등학교 첫 쪽/둘째 쪽이 200 인데 모양이 깨짐(failMs 뒤에 옴)
+   * @param {{ failMs?: number, dryRun?: boolean, brokenBody?: unknown }} [opts] failMs = 한 곳이 실패로 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초)
    */
-  async function run(n, state, { failMs = 36_500, dryRun = false } = {}) {
+  async function run(n, state, { failMs = 36_500, dryRun = false, brokenBody = {} } = {}) {
     if (dryRun) process.argv = [...originalArgv, "--dry-run"];
     vi.stubEnv("NEIS_KEY", "test-neis");
     vi.stubEnv("GITHUB_ACTIONS", "true"); // 로컬 실쓰기 거부(SCHOOLINFO_KEY 없음)를 지나기 위해
@@ -1357,7 +1357,9 @@ describe("카카오 연결 차단기 — main (2u 세션552)", () => {
     }));
     /** @type {Set<number>} */
     const called = new Set();
-    vi.mocked(shared.fetchWithRetry).mockImplementation(/** @type {any} */ (async (/** @type {string} */ url) => {
+    /** @type {Set<string | undefined>} 카카오 요청마다 붙은 열쇠 머리글 */
+    const auths = new Set();
+    vi.mocked(shared.fetchWithRetry).mockImplementation(/** @type {any} */ (async (/** @type {string} */ url, /** @type {{ headers?: Record<string, string> } | undefined} */ options) => {
       const q = new URL(url).searchParams;
       if (url.includes("neis.go.kr")) {
         const i = Number(/[0-9]+/.exec(q.get("SCHUL_NM") ?? "")?.[0]);
@@ -1366,11 +1368,20 @@ describe("카카오 연결 차단기 — main (2u 세션552)", () => {
       }
       const i = Number(q.get("y"));
       called.add(i);
-      if (state(i, at()) === "kakao" && q.get("query") === "고등학교") {
+      auths.add(options?.headers?.Authorization);
+      const st = state(i, at());
+      if (st === "kakao" && q.get("query") === "고등학교") {
         await new Promise((r) => setTimeout(r, failMs));
         if (state(i, at()) === "kakao") throw new TypeError("fetch failed");
       }
-      const documents = q.get("query") === "중학교" ? [{ id: `m${i}`, place_name: `시험${i}중학교`, distance: "300" }] : [];
+      if ((st === "broken" || st === "broken2") && q.get("query") === "고등학교") {
+        if (st === "broken2" && q.get("page") === "1") {
+          return { json: async () => ({ documents: [{ id: `h${i}`, place_name: `시험${i}고등학교`, distance: "400" }], meta: { is_end: false } }) };
+        }
+        await new Promise((r) => setTimeout(r, failMs));
+        return { json: async () => brokenBody };
+      }
+      const documents = st !== "zero" && q.get("query") === "중학교" ? [{ id: `m${i}`, place_name: `시험${i}중학교`, distance: "300" }] : [];
       return { json: async () => ({ documents, meta: { is_end: true } }) };
     }));
     const done = mod.main();
@@ -1379,7 +1390,7 @@ describe("카카오 연결 차단기 — main (2u 세션552)", () => {
     const rec = vi.mocked(shared.recordCollectorRun);
     expect(rec).toHaveBeenCalledTimes(1);
     expect(shared.recordApiQuota).toHaveBeenCalledTimes(dryRun ? 0 : 1); // 멈춘 회차도 쿼터 기록 길을 그대로 지난다
-    return { called: called.size, saved, result: rec.mock.calls[0][1], exitSpy, sec: at() / 1000 };
+    return { called: called.size, auths: [...auths], saved, result: rec.mock.calls[0][1], exitSpy, sec: at() / 1000 };
   }
 
   it("사고 꼴(한 곳 36.5초) 카카오 연결 실패 5연속 → 182.5초에 멈춤 · 6번째 단지 안 부름 · 저장 0 · failure + 사유 · exit 1", async () => {
@@ -1433,6 +1444,37 @@ describe("카카오 연결 차단기 — main (2u 세션552)", () => {
   it("카카오 세 번이 끝나면 0 부터 — 그 단지가 NEIS 에서 실패해도", async () => {
     const { called, result } = await run(9, (i) => (i === 5 ? "neis" : "kakao"));
     expect(called).toBe(9);
+    expect(result.errorMessage).toBeNull();
+  });
+
+  // 2u 세션553: 200 인데 모양이 깨진 응답을 「학교 0곳」으로 저장하던 구멍 — 교통·시설과 같은 검사를 쪽마다 지난다.
+  for (const [what, st, brokenBody] of /** @type {Array<[string, "broken" | "broken2", unknown]>} */ ([
+    ["오류 봉투(meta·documents 없음)", "broken", { errorType: "RequestThrottled", message: "API limit has been exceeded." }],
+    ["meta 없음", "broken", { documents: [] }],
+    ["documents 없음", "broken", { meta: { is_end: true } }],
+    ["둘째 쪽만 깨짐", "broken2", {}],
+  ])) {
+    it(`깨진 응답 — ${what} → 그 단지만 저장 안 하고(옛 값 그대로) 실패 1 · exit 1`, async () => {
+      const { saved, result, exitSpy } = await run(3, (i) => (i === 2 ? st : "ok"), { brokenBody });
+      expect(saved).toEqual(["a0001", "a0003"]);
+      expect(result).toMatchObject({ status: "failure", ok: 2, fail: 1, skip: 0 });
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+  }
+
+  it("세 질의 다 정상 0건이면 전처럼 저장한다 · 카카오 요청마다 열쇠 머리글이 붙는다", async () => {
+    const { saved, auths, result } = await run(2, () => "zero");
+    expect(saved).toEqual(["a0001", "a0002"]);
+    expect(result).toMatchObject({ status: "success", ok: 2, fail: 0 });
+    expect(auths).toEqual(["KakaoAK test-key"]);
+  });
+
+  it("깨진 응답은 연속 8곳 · 60초 넘게 이어져도 차단기에 안 센다", async () => {
+    const { called, saved, result, sec } = await run(8, () => "broken");
+    expect(sec).toBeGreaterThan(60);
+    expect(called).toBe(8);
+    expect(saved).toEqual([]);
+    expect(result).toMatchObject({ fail: 8 });
     expect(result.errorMessage).toBeNull();
   });
 });

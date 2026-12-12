@@ -12,7 +12,7 @@
  *   node scripts/collectors/schools-neis.mjs --rescale-only [--dry-run]
  *       저장된 nearby_schools 만 읽어 school_score/school_grade 재계산 (외부 API 호출 0)
  */
-import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, getLawdCd, stringSimilarity, recordApiQuota, recordCollectorRun, createReporter, selectAll, createConnectionBreaker } from "./_shared.mjs";
+import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, getLawdCd, stringSimilarity, recordApiQuota, recordCollectorRun, createReporter, selectAll, createConnectionBreaker, assertKakaoShape } from "./_shared.mjs";
 import { isSchoolPlace, isElementarySchoolDoc } from "./_school-place.mjs";
 
 loadEnv();
@@ -61,8 +61,9 @@ export async function searchKakao(lat, lng, keyword, radius) {
     if (page > 1) await sleep(100); // 쪽 사이 간격 = 질의 사이 간격과 같다
     const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(keyword)}&category_group_code=SC4&x=${lng}&y=${lat}&radius=${radius}&sort=distance&size=15&page=${page}`;
     const res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` } });
-    const data = await res.json();
-    for (const d of data.documents || []) {
+    // 쪽마다 본다 — 200 인데 모양이 깨진 응답을 「학교 0곳」으로 저장하지 않게(2u 세션553)
+    const data = assertKakaoShape(await res.json(), keyword);
+    for (const d of data.documents) {
       // 쪽 경계에서 같은 장소가 겹쳐 나오면 한 번만 센다(id 없는 문서는 그대로 둔다)
       if (d.id != null) {
         if (seen.has(d.id)) continue;
