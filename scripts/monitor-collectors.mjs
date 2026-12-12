@@ -3613,26 +3613,33 @@ export function checkKakaoDeferred(runs, now = new Date()) {
 
 /**
  * ㉘(b) 재료 — 카카오 시계(infra.kakao_updated_at)가 빈 단지 + infra 행 자체가 없는 단지(`noRow` · 2u 세션553: 교통·시설이 둘 다
- * 계속 실패한 새 단지는 행이 없어 안 보였다). 두 표를 고유 키 커서로 전부 읽어 맞댄다(각 4쪽 안팎). 거르기(좌표·만든 날)는 판정 함수가 한다.
+ * 계속 실패한 새 단지는 행이 없어 안 보였다) + transport 행이 없는 단지(`noTransport` · 2u 세션553: 교통이 회차마다 500곳을 다시 받게 되어
+ * 새 단지 몇 곳의 실패가 ⑬ 실패 비율에 묻힌다). 세 표를 고유 키 커서로 전부 읽어 맞댄다(각 4쪽 안팎). 거르기(좌표·만든 날)는 판정 함수가 한다.
  * @param {any} [sb]
- * @returns {Promise<{ nullTotal: number, apts: Array<{ id: string, lat: number|null, lng: number|null, created_at: string|null, noRow?: boolean }> }>}
+ * @returns {Promise<{ nullTotal: number, apts: Array<{ id: string, lat: number|null, lng: number|null, created_at: string|null, noRow?: boolean, noTransport?: boolean, clockOk?: boolean }> }>}
  */
 export async function fetchKakaoNullApts(sb = getSupabase()) {
   const infra = /** @type {Array<{ apartment_id: string, kakao_updated_at: string|null }>} */ (
     await selectAll((s) => s.from("infra").select("apartment_id, kakao_updated_at"), sb, "apartment_id")
   );
+  const transport = /** @type {Array<{ apartment_id: string }>} */ (
+    await selectAll((s) => s.from("transport").select("apartment_id"), sb, "apartment_id")
+  );
   const all = /** @type {Array<{ id: string, lat: number|null, lng: number|null, created_at: string|null }>} */ (
     await selectAll((s) => s.from("apartments").select("id, lat, lng, created_at"), sb, "id")
   );
   const clock = new Map(infra.map((r) => [r.apartment_id, r.kakao_updated_at]));
+  const hasTransport = new Set(transport.map((r) => r.apartment_id));
   return {
     nullTotal: infra.filter((r) => r.kakao_updated_at == null).length,
-    apts: all.filter((a) => clock.get(a.id) == null).map((a) => ({ ...a, noRow: !clock.has(a.id) })),
+    apts: all
+      .map((a) => ({ ...a, noRow: !clock.has(a.id), noTransport: !hasTransport.has(a.id), clockOk: clock.get(a.id) != null }))
+      .filter((a) => !a.clockOk || a.noTransport),
   };
 }
 
 /**
- * ㉘(b) 판정 — KAKAO_NULL_CHECK_FROM 부터, 카카오 시계가 비었거나 infra 행이 없는 단지 중 좌표 있고 만든 지 KAKAO_NULL_GRACE_DAYS 일 넘은 곳이 있으면 1건
+ * ㉘(b) 판정 — KAKAO_NULL_CHECK_FROM 부터, 카카오 시계가 비었거나 infra·transport 행이 없는 단지 중 좌표 있고 만든 지 KAKAO_NULL_GRACE_DAYS 일 넘은 곳이 있으면 1건
  * (같은 명단은 첫날 + 월요일마다 · 명단이 바뀌면 그날 — remindWeek, 세션716 보완 F1). 좌표 없는 단지(카카오가 못 도는 곳)·아직 0순위 대기인 새 단지는 뺀다.
  * @param {Awaited<ReturnType<typeof fetchKakaoNullApts>>} input
  * @param {Date} [now]
@@ -3650,15 +3657,22 @@ export function checkKakaoNullAfterCycle(input, now = new Date()) {
     .sort((a, b) => (a.id < b.id ? -1 : 1));
   if (hit.length === 0) return [];
   const noRow = hit.filter((a) => a.noRow).length;
-  const shown = hit.slice(0, 10).map((a) => (a.noRow ? `${a.id}(행 없음)` : a.id));
+  const clockNull = hit.filter((a) => !a.noRow && !a.clockOk).length;
+  const noTransport = hit.filter((a) => a.noTransport).length;
+  const shown = hit.slice(0, 10).map((a) => {
+    const facility = a.noRow ? "행 없음" : a.noTransport && !a.clockOk ? "시계 빈칸" : "";
+    const why = [facility, a.noTransport ? "교통 값 없음" : ""].filter(Boolean).join(" · ");
+    return why ? `${a.id}(${why})` : a.id;
+  });
   return [{
     kind: "kakao-cycle-null",
     collector: INFRA_COLLECTOR,
-    detail: `카카오로 주변 시설을 아직 못 잰 좌표 있는 단지 ${hit.length}곳(시계 빈칸 ${hit.length - noRow}곳 · 행 없음 ${noRow}곳) — 첫 사이클 뒤 기대 0`,
+    detail: `카카오로 주변 시설·교통을 아직 못 잰 좌표 있는 단지 ${hit.length}곳(시계 빈칸 ${clockNull}곳 · 행 없음 ${noRow}곳 · 교통 값 없음 ${noTransport}곳) — 첫 사이클 뒤 기대 0`,
     lines: [
       `좌표 있고 만든 지 ${KAKAO_NULL_GRACE_DAYS}일 넘은 단지(좌표 없는 곳까지 치면 빈 시계 infra 행 ${input.nullTotal}개): ${shown.join(", ")}${hit.length > shown.length ? ` 외 ${hit.length - shown.length}곳` : ""}`,
       "시계 빈칸 = 시설 표(infra)에 줄은 있는데 카카오 시각(kakao_updated_at)이 빔 · 행 없음 = 그 줄 자체가 아직 없음(시설·교통 수집이 한 번도 저장하지 못함).",
-      "한 번 채운 시계는 다시 비지 않습니다 — 남은 곳은 카카오 회차가 못 집었거나(오류) 좌표를 최근에 받은 단지입니다.",
+      "교통 값 없음 = 지하철·버스·나들목·KTX 를 한 번도 저장하지 못함 — 채워질 때까지 그 단지는 「지하철 없음」으로 점수가 매겨집니다. 시설과 둘 다 걸린 단지도 1곳으로 셉니다.",
+      "한 번 채운 값은 다시 비지 않습니다 — 남은 곳은 카카오 회차가 못 집었거나(오류) 좌표를 최근에 받은 단지입니다.",
       "같은 명단이 이어지는 동안 이 알림은 주 1회(월요일)만 다시 보냅니다 — 명단이 바뀌면 그날 바로 보냅니다.",
     ],
     // 세션716 보완 F1: 카카오가 늘 실패하는 단지 하나가 휴면 내내 매일 울리지 않게 — 열쇠 = 걸린 단지 명단(정렬) 지문 + 이번 주.
@@ -3685,7 +3699,7 @@ export async function runKakaoCycleCheck(deps = {}) {
     if (now.getTime() < new Date(KAKAO_NULL_CHECK_FROM).getTime()) return [];
     const input = await (deps.fetchNullApts ?? fetchKakaoNullApts)();
     const is = checkKakaoNullAfterCycle(input, now);
-    console.log(`[monitor] ㉘(b) 카카오 시계 빈칸: infra 빈 행 ${input.nullTotal} · 행 없음 ${input.apts.filter((a) => a.noRow).length} (좌표·만든 날 거르기 전) → 이상 ${is.length}건`);
+    console.log(`[monitor] ㉘(b) 카카오 시계 빈칸: infra 빈 행 ${input.nullTotal} · 행 없음 ${input.apts.filter((a) => a.noRow).length} · 교통 없음 ${input.apts.filter((a) => a.noTransport).length} (좌표·만든 날 거르기 전) → 이상 ${is.length}건`);
     return is;
   });
   return [...a, ...b];

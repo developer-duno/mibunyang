@@ -190,14 +190,19 @@ describe("㉘ 카카오 첫 사이클 결과(세션716 M3 · BACKLOG A-27)", () 
   it("시계 빈칸 — 걸리는 단지 0 이면 침묵", () => {
     expect(checkKakaoNullAfterCycle({ nullTotal: 0, apts: [] }, atKst("2026-11-20T09:00"))).toEqual([]);
   });
-  // 2u 세션553: 교통·시설이 둘 다 계속 실패한 새 단지는 infra 행 자체가 없어 안 보였다 — 가짜 표 둘로 조회→판정→알림을 끝까지 돌린다.
-  /** @param {Array<Record<string, any>>} apartments @param {Array<Record<string, any>>} infra @param {string} [broken] 조회가 실패할 표 */
-  const fakeSb = (apartments, infra, broken) => {
+  // 2u 세션553: 교통·시설이 둘 다 계속 실패한 새 단지는 infra 행 자체가 없어 안 보였다 — 가짜 표 셋으로 조회→판정→알림을 끝까지 돌린다.
+  /**
+   * @param {Array<Record<string, any>>} apartments @param {Array<Record<string, any>>} infra @param {string} [broken] 조회가 실패할 표
+   * @param {string[]} [noTransport] 교통 행이 없는 단지(나머지는 다 있다)
+   */
+  const fakeSb = (apartments, infra, broken, noTransport = []) => {
+    /** @type {Record<string, Array<Record<string, any>>>} */
+    const tables = { apartments, infra, transport: apartments.filter((a) => !noTransport.includes(a.id)).map((a) => ({ apartment_id: a.id })) };
     /** @type {string[]} */
     const calls = [];
     const from = (/** @type {string} */ t) => {
-      const key = t === "infra" ? "apartment_id" : "id";
-      let rows = [...(t === "infra" ? infra : apartments)].sort((x, y) => (x[key] < y[key] ? -1 : 1));
+      const key = t === "apartments" ? "id" : "apartment_id";
+      let rows = [...tables[t]].sort((x, y) => (x[key] < y[key] ? -1 : 1));
       let max = Infinity;
       /** @type {any} */
       const q = {
@@ -225,7 +230,7 @@ describe("㉘ 카카오 첫 사이클 결과(세션716 M3 · BACKLOG A-27)", () 
     const infra = [infraRow("ok")];
     const is = await alerts(fakeSb([aptRow("ok"), aptRow("gone")], infra).sb);
     expect(is.map((i) => i.kind)).toEqual(["kakao-cycle-null"]);
-    expect(is[0].detail).toContain("1곳(시계 빈칸 0곳 · 행 없음 1곳)");
+    expect(is[0].detail).toContain("1곳(시계 빈칸 0곳 · 행 없음 1곳 · 교통 값 없음 0곳)");
     expect(is[0].lines?.[0]).toContain(": gone(행 없음)");
     expect(await alerts(fakeSb([aptRow("ok"), aptRow("gone", { lat: null, lng: null })], infra).sb)).toEqual([]);
     expect(await alerts(fakeSb([aptRow("ok"), aptRow("gone", { created_at: daysAgo(4) })], infra).sb)).toEqual([]);
@@ -234,20 +239,38 @@ describe("㉘ 카카오 첫 사이클 결과(세션716 M3 · BACKLOG A-27)", () 
   it("시계 빈칸과 행 없음이 섞이면 한 알림에 나눠 적는다 · 지문은 단지 명단만 본다", async () => {
     const is = await alerts(fakeSb([aptRow("c-ok"), aptRow("b-gone"), aptRow("a-null")], [infraRow("a-null", null), infraRow("c-ok")]).sb);
     expect(is).toHaveLength(1);
-    expect(is[0].detail).toContain("2곳(시계 빈칸 1곳 · 행 없음 1곳)");
+    expect(is[0].detail).toContain("2곳(시계 빈칸 1곳 · 행 없음 1곳 · 교통 값 없음 0곳)");
     expect(is[0].lines?.[0]).toMatch(/빈 시계 infra 행 1개\): a-null, b-gone\(행 없음\)$/);
     const nullOnly = checkKakaoNullAfterCycle({ nullTotal: 2, apts: [aptRow("b-gone"), aptRow("a-null")] }, NOW);
     expect(is[0].at).toBe(nullOnly[0].at);
     expect(is[0].remindWeek).toBe("2026-12-14");
   });
-  it("fetchKakaoNullApts — 1,000행을 넘어도 두 표를 끝까지 읽는다 · 어느 표든 조회가 실패하면 조용히 넘어가지 않는다", async () => {
+  it("교통 행만 없어도 잡는다(시설은 멀쩡) — 좌표 있고 6일이면 1건 · 좌표 없음·4일이면 0건", async () => {
+    const infra = [infraRow("ok"), infraRow("gone")];
+    const is = await alerts(fakeSb([aptRow("ok"), aptRow("gone")], infra, undefined, ["gone"]).sb);
+    expect(is.map((i) => i.kind)).toEqual(["kakao-cycle-null"]);
+    expect(is[0].detail).toContain("1곳(시계 빈칸 0곳 · 행 없음 0곳 · 교통 값 없음 1곳)");
+    expect(is[0].lines?.[0]).toMatch(/: gone\(교통 값 없음\)$/);
+    for (const over of [{ lat: null, lng: null }, { created_at: daysAgo(4) }]) {
+      expect(await alerts(fakeSb([aptRow("ok"), aptRow("gone", over)], infra, undefined, ["gone"]).sb)).toEqual([]);
+    }
+  });
+  it("시설과 교통에 둘 다 걸린 단지는 1곳으로 세고 이유를 둘 다 적는다 · 지문은 이유가 아니라 명단", async () => {
+    const apts = [aptRow("a-null"), aptRow("b-gone")];
+    const is = await alerts(fakeSb(apts, [infraRow("a-null", null)], undefined, ["a-null", "b-gone"]).sb);
+    expect(is).toHaveLength(1);
+    expect(is[0].detail).toContain("단지 2곳(시계 빈칸 1곳 · 행 없음 1곳 · 교통 값 없음 2곳)");
+    expect(is[0].lines?.[0]).toMatch(/: a-null\(시계 빈칸 · 교통 값 없음\), b-gone\(행 없음 · 교통 값 없음\)$/);
+    expect(is[0].at).toBe((await alerts(fakeSb(apts, [infraRow("a-null", null)]).sb))[0].at);
+  });
+  it("fetchKakaoNullApts — 1,000행을 넘어도 세 표를 끝까지 읽는다 · 어느 표든 조회가 실패하면 조용히 넘어가지 않는다", async () => {
     const ids = Array.from({ length: 1500 }, (_, i) => `id${String(i).padStart(4, "0")}`);
-    const { sb, calls } = fakeSb([...ids, "z-gone"].map((id) => aptRow(id)), ids.map((id) => infraRow(id, id === "id1400" ? null : old)));
+    const { sb, calls } = fakeSb([...ids, "z-gone"].map((id) => aptRow(id)), ids.map((id) => infraRow(id, id === "id1400" ? null : old)), undefined, ["id1450"]);
     const r = await fetchKakaoNullApts(sb);
     expect(r.nullTotal).toBe(1);
-    expect(r.apts.map((a) => [a.id, a.noRow])).toEqual([["id1400", false], ["z-gone", true]]);
-    expect(calls).toEqual(["infra", "infra", "apartments", "apartments"]);
-    for (const broken of ["infra", "apartments"]) {
+    expect(r.apts.map((a) => [a.id, a.noRow, a.noTransport])).toEqual([["id1400", false, false], ["id1450", false, true], ["z-gone", true, false]]);
+    expect(calls).toEqual(["infra", "infra", "transport", "transport", "apartments", "apartments"]);
+    for (const broken of ["infra", "transport", "apartments"]) {
       expect((await alerts(fakeSb([aptRow("gone")], [], broken).sb)).map((i) => i.kind)).toEqual(["check-failed"]);
     }
   });

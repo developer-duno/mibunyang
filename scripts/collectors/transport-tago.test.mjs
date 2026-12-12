@@ -48,12 +48,12 @@ process.env.KAKAO_KEY = "test-key";
 
 const {
   main, extractSubwayName, extractSubwayLines, isValidStation, isValidIC, buildTransportRow,
-  fetchCollectedApartmentIds, fetchExistingApartmentIds, orderTargets, findHighFailureRates,
+  fetchCollectedApartmentIds, fetchTransportRows, orderTargets, findStale, countChanges, REFRESH_DAYS, REFRESH_LIMIT, findHighFailureRates,
   parseBusStopsCsv, buildBusStopGrid, matchNearbyBusStops,
   resolveBusStopsAtchFileId, downloadBusStopsCsv, loadBusStopGrid,
   RADIUS, KAKAO_MAX_RADIUS_M, FILTER_FIX_AT, searchKakaoUntilMatch,
 } = await import("./transport-tago.mjs");
-const { fetchWithRetry, getSupabase, recordCollectorRun, logError } = /** @type {Record<"fetchWithRetry" | "getSupabase" | "recordCollectorRun" | "logError", import("vitest").Mock>} */ (
+const { fetchWithRetry, getSupabase, recordCollectorRun, log, logError } = /** @type {Record<"fetchWithRetry" | "getSupabase" | "recordCollectorRun" | "log" | "logError", import("vitest").Mock>} */ (
   /** @type {unknown} */ (await import("./_shared.mjs"))
 );
 
@@ -514,8 +514,7 @@ describe("fetchCollectedApartmentIds — 완료 판정 기준 = bus_routes IS NO
 
   // ── 세션 497: 오염 필터로 수집된 행을 다시 수집하게 하는 백필 커트라인 ──
   //
-  // 이 가드가 없으면 필터를 고쳐도 **이미 값이 박힌 단지는 영원히 안 고쳐진다** — 증분 경로가
-  // 여기서 통째로 건너뛰기 때문이다. 즉 필터 수정 자체가 무효가 된다.
+  // 이 가드가 없으면 필터를 고쳐도 이미 값이 박힌 단지가 완료로 남아, 30일 다시 받기(회차당 500곳) 차례가 올 때까지 틀린 값이 남는다.
   const backfillRows = [
     { apartment_id: "ap-old", bus_routes: 3, updated_at: "2026-08-01T00:00:00.000Z" }, // 커트라인 이전 = 오염
     { apartment_id: "ap-new", bus_routes: 3, updated_at: "2026-08-07T05:00:00.000Z" }, // 커트라인 이후 = 정상
@@ -613,24 +612,86 @@ describe("orderTargets — 신규(행 없음) 우선, 재시도(bus_routes null)
   });
 });
 
-// ── fetchExistingApartmentIds — transport 행 존재 여부(성공 무관) ──
-describe("fetchExistingApartmentIds", () => {
+// ── fetchTransportRows — transport 행 존재 여부(성공 무관) + 저장 시각·옛 값 ──
+describe("fetchTransportRows", () => {
   it("bus_routes 값과 무관하게 행이 있으면 포함", async () => {
-    const chain = cursorRespond([{ apartment_id: "ap-1" }, { apartment_id: "ap-2" }]);
+    const chain = cursorRespond([{ apartment_id: "ap-1", ktx_dist: 3 }, { apartment_id: "ap-2" }]);
     const sb = { from: () => ({ select: () => chain }) };
-    const existing = await fetchExistingApartmentIds(sb);
+    const existing = await fetchTransportRows(sb);
     expect(existing.size).toBe(2);
-    expect(existing.has("ap-1")).toBe(true);
+    expect(existing.get("ap-1")?.ktx_dist).toBe(3);
     expect(existing.has("ap-2")).toBe(true);
     // ★ 세션544 — 고유키(apartment_id) 커서. 무정렬 OFFSET 이면 `.range` 부재로 TypeError.
     expect(chain.calls.orders).toEqual([["apartment_id", { ascending: true }]]);
   });
 
-  it("행이 없으면 빈 Set", async () => {
+  it("1000행이 넘어도 전량(커서로 다음 장)", async () => {
+    const chain = cursorRespond(Array.from({ length: 1500 }, (_, i) => ({ apartment_id: `ap-${i}` })));
+    expect((await fetchTransportRows({ from: () => ({ select: () => chain }) })).size).toBe(1500);
+    expect(chain.calls.gts).toHaveLength(1);
+  });
+
+  it("행이 없으면 빈 Map", async () => {
     const chain = cursorRespond([]);
     const sb = { from: () => ({ select: () => chain }) };
-    const existing = await fetchExistingApartmentIds(sb);
+    const existing = await fetchTransportRows(sb);
     expect(existing.size).toBe(0);
+  });
+});
+
+// ── findStale·countChanges — 저장한 지 오래된 단지 다시 받기 (2u 세션553) ──
+describe("findStale — 저장한 지 30일 넘은 완료 행을 오래된 순으로", () => {
+  const NOW = Date.parse("2026-12-13T00:00:00.000Z");
+  /** @param {number} ms 지금보다 이만큼 전에 저장 */
+  const old = (ms) => ({ apartment_id: "", updated_at: new Date(NOW - ms).toISOString(), subway_dist: 1, ic_dist: 1, ktx_dist: 1 });
+  const DAY = 86400000;
+  /** @param {Record<string, number>} ages id → 저장 뒤 지난 ms @param {string[]} [done] */
+  const ids = (ages, done = Object.keys(ages)) =>
+    findStale(Object.keys(ages).map((id) => ({ id })), new Set(done), new Map(Object.entries(ages).map(([id, ms]) => [id, old(ms)])), NOW).map((a) => a.id);
+
+  it("상수 = 30일 · 500곳", () => {
+    expect([REFRESH_DAYS, REFRESH_LIMIT]).toEqual([30, 500]);
+  });
+
+  it("경계 — 30일에서 1ms 라도 넘으면 대상, 딱 30일·그 안은 아님", () => {
+    expect(ids({ over: 30 * DAY + 1, exact: 30 * DAY, under: 30 * DAY - 1 })).toEqual(["over"]);
+  });
+
+  it("오래된 순 · 시각이 같으면 id 순", () => {
+    expect(ids({ b: 40 * DAY, d: 31 * DAY, c: 90 * DAY, a: 40 * DAY })).toEqual(["c", "a", "b", "d"]);
+  });
+
+  it("미완료(재시도 몫)·좌표 없는 단지·그 사이 지워진 행은 안 고른다", () => {
+    expect(ids({ done: 90 * DAY, retry: 90 * DAY }, ["done", "no-coords"])).toEqual(["done"]);
+    expect(findStale([{ id: "gone" }], new Set(["gone"]), new Map(), NOW)).toEqual([]);
+  });
+
+  it("PostgREST 시각 꼴(마이크로초·+00:00)도 읽는다", () => {
+    const row = { ...old(0), updated_at: "2026-08-07T05:00:00.123456+00:00" };
+    expect(findStale([{ id: "a" }], new Set(["a"]), new Map([["a", row]]), NOW)).toHaveLength(1);
+  });
+});
+
+describe("countChanges — 바뀐 수 세기", () => {
+  const same = { subway_dist: 500, ic_dist: 1.2, ktx_dist: 3.4 };
+  /** @param {Partial<typeof same>} before @param {Partial<typeof same>} after */
+  const diff = (before, after) => {
+    const c = { subway: 0, ic: 0, ktx: 0, gone: 0 };
+    countChanges(c, { apartment_id: "a", updated_at: "", ...same, ...before }, { ...same, ...after });
+    return c;
+  };
+  it("같으면 0 · 종류마다 따로 센다", () => {
+    expect(diff({}, {})).toEqual({ subway: 0, ic: 0, ktx: 0, gone: 0 });
+    expect(diff({}, { subway_dist: 400 })).toEqual({ subway: 1, ic: 0, ktx: 0, gone: 0 });
+    expect(diff({}, { ic_dist: 1.1 })).toEqual({ subway: 0, ic: 1, ktx: 0, gone: 0 });
+    expect(diff({}, { ktx_dist: 3.3 })).toEqual({ subway: 0, ic: 0, ktx: 1, gone: 0 });
+  });
+  it("있던 것이 없음(9999·99)으로 = gone · 없던 것이 생김·계속 없음은 gone 아님", () => {
+    expect(diff({}, { subway_dist: 9999 })).toEqual({ subway: 1, ic: 0, ktx: 0, gone: 1 });
+    expect(diff({}, { ic_dist: 99 })).toEqual({ subway: 0, ic: 1, ktx: 0, gone: 1 });
+    expect(diff({}, { ktx_dist: 99 })).toEqual({ subway: 0, ic: 0, ktx: 1, gone: 1 });
+    expect(diff({ subway_dist: 9999, ic_dist: 99, ktx_dist: 99 }, {})).toEqual({ subway: 1, ic: 1, ktx: 1, gone: 0 });
+    expect(diff({ subway_dist: 9999, ktx_dist: 99 }, { subway_dist: 9999, ktx_dist: 99 })).toEqual({ subway: 0, ic: 0, ktx: 0, gone: 0 });
   });
 });
 
@@ -974,13 +1035,15 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     const upserts = [];
     const sb = {
       from: (/** @type {string} */ table) => ({
-        select: () => {
+        select: (/** @type {string} */ cols) => {
           if (table === "apartments") return { order: () => ({ limit: async () => ({ data: apts, error: null }) }) };
           const all = [...transport.values()];
+          const keep = cols.split(",").map((c) => c.trim()); // 진짜처럼 고른 칸만 돌려준다
+          const respond = (/** @type {Record<string, any>[]} */ rs) => cursorRespond(rs.map((r) => Object.fromEntries(keep.map((c) => [c, r[c]]))));
           return {
-            ...cursorRespond(all),
+            ...respond(all),
             not: (/** @type {string} */ f) => ({
-              gte: (/** @type {string} */ c, /** @type {string} */ cut) => cursorRespond(all.filter((r) => r[f] != null && r[c] >= cut)),
+              gte: (/** @type {string} */ c, /** @type {string} */ cut) => respond(all.filter((r) => r[f] != null && r[c] >= cut)),
             }),
           };
         },
@@ -1000,12 +1063,15 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
    * 가짜 시계로 main 을 한 번 돌린다.
    * @param {ReturnType<typeof makeDb>} db
    * @param {(i: number, kind: Kind, t: number) => Reply} reply 단지 순번(lat)·종류·시각(시작 뒤 ms)별 카카오 응답
-   * @param {{ busFile?: boolean, failMs?: number, brokenBody?: unknown, brokenMs?: number }} [opts]
+   * @param {{ busFile?: boolean, failMs?: number, brokenBody?: unknown, brokenMs?: number, now?: string, args?: string[] }} [opts]
    *   failMs = 연결 실패 한 번이 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초) — 그 사이 돌아왔으면 성공으로 끝난다
-   *   brokenMs = 깨진 응답 하나가 오기까지
+   *   brokenMs = 깨진 응답 하나가 오기까지 · now = 회차 시작 시각(없으면 지금) · args = 명령 인자
    */
-  async function run(db, reply, { busFile = true, failMs = 36_500, brokenBody = {}, brokenMs = 0 } = {}) {
+  async function run(db, reply, { busFile = true, failMs = 36_500, brokenBody = {}, brokenMs = 0, now, args = [] } = {}) {
     vi.useFakeTimers();
+    if (now) vi.setSystemTime(now);
+    process.argv = ["node", "transport", ...args];
+    log.mockClear();
     const t0 = Date.now();
     getSupabase.mockReturnValue(db.sb);
     /** @type {string[]} */
@@ -1220,5 +1286,97 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     const next = await run(db, () => "ok");
     expect(next.apts).toBe(1);
     expect(db.transport.get("ap-1")?.bus_routes).toBe(0);
+  });
+
+  // ── 저장한 지 30일 넘은 단지 다시 받기 (2u 세션553) ──
+  // 한 번 받은 단지를 다시 안 봐서, 그 뒤 생긴 역이 빠져 있었다(기장역 옆 단지 KTX 16.4km).
+  const NOW = "2026-12-13T00:00:00.000Z";
+  /** 저장해 둔 완료 행. @param {number} i 단지 순번 @param {number} days 며칠 전에 저장 @param {Record<string, unknown>} [over] */
+  const saved = (i, days, over = {}) => ({
+    apartment_id: `ap-${i}`, subway_dist: 800, subway_name: "옛역", ic_dist: 3, ktx_dist: 16.4, bus_routes: 4, bus_stop_names: "가,나,다,라",
+    updated_at: new Date(Date.parse(NOW) - days * 86400000).toISOString(), ...over,
+  });
+  /** 지하철을 부른 순서 = 단지를 처리한 순서. @param {string[]} calls */
+  const order = (calls) => calls.filter((c) => c.endsWith("subway")).map((c) => Number(c.split(":")[0]));
+  const logged = () => log.mock.calls.map((c) => String(c[1]));
+
+  it("신규 → 재시도 → 오래된 순으로 다시 받고, 30일 안 행은 skip · 다음 회차는 안 고른다", async () => {
+    const db = makeDb(6, [saved(1, 31), saved(2, 5), saved(3, 100), saved(4, 120, { bus_routes: null }), saved(5, 30)]);
+    const { calls, result } = await run(db, () => "ok", { now: NOW });
+    expect(order(calls)).toEqual([6, 4, 3, 1]);
+    expect(db.transport.get("ap-3")).toMatchObject({ subway_dist: 500, ic_dist: 1.2, ktx_dist: 3.4, bus_routes: 0, updated_at: NOW });
+    expect(db.transport.get("ap-2")).toEqual(saved(2, 5));
+    expect(result).toMatchObject({ status: "success", ok: 4, fail: 0, skip: 2 });
+    expect(logged()).toContain("다시 받기 2 · 다음 회차로 넘김 0");
+
+    const next = await run(db, () => "ok", { now: NOW });
+    expect(next.calls).toEqual([]);
+    expect(next.result).toMatchObject({ status: "success", ok: 0, skip: 6 });
+    expect(logged()).toContain("다시 받기 0 · 다음 회차로 넘김 0");
+    expect(logged().filter((l) => l.startsWith("다시 받아"))).toEqual([]);
+  });
+
+  it("501곳이면 오래된 500곳만 하고 1곳은 다음 회차 맨 앞 — 신규·재시도는 상한에 안 든다", async () => {
+    // ap-1 이 가장 최근(31일), ap-501 이 가장 오래됨(31.5일) · ap-502 재시도 · ap-503 신규
+    const db = makeDb(503, [...Array.from({ length: 501 }, (_, k) => saved(k + 1, 31 + k / 1000)), saved(502, 1, { bus_routes: null })]);
+    const { calls, result } = await run(db, () => "ok", { now: NOW });
+    expect(order(calls).slice(0, 4)).toEqual([503, 502, 501, 500]);
+    expect(order(calls)).toHaveLength(502);
+    expect(db.transport.get("ap-1")).toEqual(saved(1, 31));
+    expect(result).toMatchObject({ ok: 502, skip: 1 });
+    expect(logged()).toContain("다시 받기 500 · 다음 회차로 넘김 1");
+    expect(order((await run(db, () => "ok", { now: NOW })).calls)).toEqual([1]);
+  });
+
+  it("좌표 없는 단지는 오래돼도 안 고른다", async () => {
+    const db = makeDb(2, [saved(1, 90), saved(2, 90)]);
+    db.apts[0].lat = 0;
+    expect(order((await run(db, () => "ok", { now: NOW })).calls)).toEqual([2]);
+  });
+
+  it("버스 파일을 못 받은 회차는 다시 받기를 쉰다 — 값 있는 행에 쓰기 0 · 신규·재시도는 그대로", async () => {
+    const db = makeDb(3, [saved(1, 90), saved(2, 90, { bus_routes: null })]);
+    const { calls, result } = await run(db, () => "ok", { now: NOW, busFile: false });
+    expect(order(calls)).toEqual([3, 2]);
+    expect(db.transport.get("ap-1")).toEqual(saved(1, 90));
+    expect(result).toMatchObject({ status: "success", ok: 2, skip: 1 });
+    expect(logged()).toContain("다시 받기 0 · 다음 회차로 넘김 1");
+  });
+
+  it("다시 받다가 카카오를 못 받으면 옛 값·옛 시계 그대로 · 바뀐 수에도 안 들고 · 다음 회차가 다시 고른다", async () => {
+    const db = makeDb(2, [saved(1, 90), saved(2, 80)]);
+    const { result } = await run(db, (i, kind) => (i === 1 && kind === "ktx" ? "http" : "ok"), { now: NOW });
+    expect(db.transport.get("ap-1")).toEqual(saved(1, 90));
+    expect(result).toMatchObject({ status: "failure", ok: 1, fail: 1, skip: 0 });
+    expect(logged()).toContain("다시 받아 값이 바뀐 곳: 지하철 1 · IC 1 · KTX 1 · 있던 것이 없음으로 0");
+    expect(order((await run(db, () => "ok", { now: NOW })).calls)).toEqual([1]);
+  });
+
+  it("끝에 바뀐 수 한 줄 — 다시 받은 단지만 센다(신규·재시도·저장 실패는 빼고)", async () => {
+    const asNew = { subway_dist: 500, ic_dist: 1.2, ktx_dist: 3.4 };
+    const db = makeDb(6, [
+      saved(1, 90, { ...asNew }),                         // 그대로
+      saved(2, 90, { ...asNew, ktx_dist: 16.4 }),         // KTX 만 바뀜
+      saved(3, 90, { ...asNew, subway_dist: 800 }),       // 새 값이 0건 → 셋 다 없음
+      saved(4, 90, { bus_routes: null }),                 // 재시도 — 안 센다
+      saved(5, 90),                                       // 저장 실패 — 안 센다
+    ], (id) => (id === "ap-5" ? { error: { message: "저장 거절" } } : null));
+    await run(db, (i) => (i === 3 ? "zero" : "ok"), { now: NOW });
+    expect(logged()).toContain("다시 받아 값이 바뀐 곳: 지하철 1 · IC 1 · KTX 2 · 있던 것이 없음으로 3");
+  });
+
+  it("--dry-run 은 저장 0 이고 바뀔 수를 미리 센다", async () => {
+    const db = makeDb(1, [saved(1, 90)]);
+    await run(db, () => "ok", { now: NOW, args: ["--dry-run"] });
+    expect(db.upserts).toEqual([]);
+    expect(logged()).toContain("다시 받아 값이 바뀐 곳: 지하철 1 · IC 1 · KTX 1 · 있던 것이 없음으로 0");
+  });
+
+  it("--force 는 지금 그대로 — 단지 순서대로 전부, 다시 받기 줄 없음", async () => {
+    const db = makeDb(3, [saved(1, 1), saved(2, 90)]);
+    const { calls, result } = await run(db, () => "ok", { now: NOW, args: ["--force"] });
+    expect(order(calls)).toEqual([1, 2, 3]);
+    expect(result).toMatchObject({ ok: 3, skip: 0 });
+    expect(logged().filter((l) => l.startsWith("다시 받"))).toEqual([]);
   });
 });
