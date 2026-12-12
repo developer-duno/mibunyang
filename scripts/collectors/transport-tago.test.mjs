@@ -968,7 +968,7 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
 
   /** 가짜 DB — transport 표를 실제처럼 들고 있어 이어서 또 돌릴 수 있다. @param {number} n @param {Record<string, any>[]} [rows] */
   function makeDb(n, rows = [], /** @type {(id: string) => { error: { message: string } } | null} */ transportFail = () => null) {
-    const apts = Array.from({ length: n }, (_, i) => ({ id: `ap-${i + 1}`, name: `단지${i + 1}`, lat: i + 1, lng: 127 }));
+    const apts = Array.from({ length: n }, (_, i) => ({ id: `ap-${i + 1}`, name: /** @type {string | null} */ (`단지${i + 1}`), lat: i + 1, lng: 127 }));
     const transport = new Map(rows.map((r) => [r.apartment_id, r]));
     /** @type {string[]} */
     const upserts = [];
@@ -993,23 +993,26 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
         },
       }),
     };
-    return { sb, transport, upserts };
+    return { sb, apts, transport, upserts };
   }
 
   /**
    * 가짜 시계로 main 을 한 번 돌린다.
    * @param {ReturnType<typeof makeDb>} db
    * @param {(i: number, kind: Kind, t: number) => Reply} reply 단지 순번(lat)·종류·시각(시작 뒤 ms)별 카카오 응답
-   * @param {{ busFile?: boolean, failMs?: number, brokenBody?: unknown }} [opts]
+   * @param {{ busFile?: boolean, failMs?: number, brokenBody?: unknown, brokenMs?: number }} [opts]
    *   failMs = 연결 실패 한 번이 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초) — 그 사이 돌아왔으면 성공으로 끝난다
+   *   brokenMs = 깨진 응답 하나가 오기까지
    */
-  async function run(db, reply, { busFile = true, failMs = 36_500, brokenBody = {} } = {}) {
+  async function run(db, reply, { busFile = true, failMs = 36_500, brokenBody = {}, brokenMs = 0 } = {}) {
     vi.useFakeTimers();
     const t0 = Date.now();
     getSupabase.mockReturnValue(db.sb);
     /** @type {string[]} */
     const calls = [];
-    fetchWithRetry.mockImplementation(async (/** @type {string} */ u) => {
+    /** @type {Set<string | undefined>} 카카오 요청마다 붙은 열쇠 머리글 */
+    const auths = new Set();
+    fetchWithRetry.mockImplementation(async (/** @type {string} */ u, /** @type {{ headers?: Record<string, string> } | undefined} */ options) => {
       const url = new URL(u);
       if (url.hostname === "www.data.go.kr") {
         if (!busFile) throw new TypeError("fetch failed");
@@ -1020,13 +1023,17 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
       const kind = q === null ? "subway" : q === "KTX역" ? "ktx" : "ic";
       const i = Number(url.searchParams.get("y"));
       calls.push(`${i}:${kind}`);
+      auths.add(options?.headers?.Authorization);
       let r = reply(i, kind, Date.now() - t0);
       if (r === "conn") {
         await new Promise((done) => setTimeout(done, failMs));
         r = reply(i, kind, Date.now() - t0);
         if (r === "conn") throw new TypeError("fetch failed");
       }
-      if (r === "broken") return mockJsonResponse(brokenBody);
+      if (r === "broken") {
+        await new Promise((done) => setTimeout(done, brokenMs));
+        return mockJsonResponse(brokenBody);
+      }
       if (r === "http") throw new Error("fetchWithRetry: 3회 재시도 소진");
       return mockJsonResponse({ documents: r === "zero" ? [] : [DOCS[kind]], meta: { is_end: true } });
     });
@@ -1038,7 +1045,7 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     await done;
     expect(recordCollectorRun).toHaveBeenCalledTimes(1);
     expect(recordCollectorRun.mock.calls[0][0]).toBe("transport-tago");
-    return { calls, apts: new Set(calls.map((c) => c.split(":")[0])).size, result: recordCollectorRun.mock.calls[0][1], sec: (Date.now() - t0) / 1000 };
+    return { calls, auths: [...auths], apts: new Set(calls.map((c) => c.split(":")[0])).size, result: recordCollectorRun.mock.calls[0][1], sec: (Date.now() - t0) / 1000 };
   }
 
   for (const bad of /** @type {Kind[]} */ (["subway", "ic", "ktx"])) {
@@ -1073,6 +1080,7 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     const { result } = await run(db, () => "zero");
     expect(db.transport.get("ap-1")).toMatchObject({ subway_dist: 9999, subway_name: null, ic_dist: 99, ktx_dist: 99, bus_routes: 0 });
     expect(result).toMatchObject({ status: "success", ok: 1, fail: 0 });
+    expect(result.errorMessage).toBeNull();
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
@@ -1115,7 +1123,7 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
       expect(apts).toBe(20);
       expect([...db.transport.keys()]).toEqual(Array.from({ length: 20 - fail }, (_, k) => `ap-${fail + k + 1}`));
       expect(result).toMatchObject({ ok: 20 - fail, fail });
-      expect(result.errorMessage).toBeNull(); // 40초 = 7연속 — 문턱 5 는 넘긴다, 60초 조건만 막는다
+      expect(result.errorMessage).not.toContain("KAKAO_CONN_BREAKER"); // 40초 = 7연속 — 문턱 5 는 넘긴다, 60초 조건만 막는다
     });
   }
 
@@ -1129,7 +1137,7 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
       const { apts, result } = await run(db, (i) => (i >= 2 && i <= 5 ? "conn" : "ok"));
       expect(apts).toBe(8);
       expect(result).toMatchObject({ ok: 3, fail: 5 });
-      expect(result.errorMessage).toBeNull();
+      expect(result.errorMessage).toBe("실패 단지 단지1 · 단지2 · 단지3 외 2곳 — 마지막 오류: fetch failed");
     });
   }
 
@@ -1140,7 +1148,7 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     expect(calls.filter((c) => c.endsWith("ktx"))).toEqual(["5:ktx"]);
     expect(db.upserts).toEqual(["infra:ap-5", "transport:ap-5"]);
     expect(result).toMatchObject({ ok: 1, fail: 8 });
-    expect(result.errorMessage).toBeNull();
+    expect(result.errorMessage).not.toContain("KAKAO_CONN_BREAKER");
   });
 
   it("429·5xx 재시도 소진은 저장만 안 하고 차단기엔 안 세진다 — 8곳 다 부른다", async () => {
@@ -1149,7 +1157,40 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     expect(apts).toBe(8);
     expect(db.upserts).toEqual([]);
     expect(result).toMatchObject({ fail: 8 });
-    expect(result.errorMessage).toBeNull();
+    expect(result.errorMessage).not.toContain("KAKAO_CONN_BREAKER");
+  });
+
+  it("깨진 응답이 8곳 · 60초 넘게 이어져도 차단기엔 안 세진다 — 8곳 다 부른다 (2u 세션553)", async () => {
+    const db = makeDb(8);
+    const { apts, result, sec } = await run(db, () => "broken", { brokenMs: 5000 });
+    expect(sec).toBe(120); // 한 곳 3번 × 5초
+    expect(apts).toBe(8);
+    expect(db.upserts).toEqual([]);
+    expect(result).toMatchObject({ fail: 8 });
+    expect(result.errorMessage).toBe("실패 단지 단지1 · 단지2 · 단지3 외 5곳 — 마지막 오류: 카카오 응답 모양 깨짐 (KTX역): meta·documents 없음 — 한도·장애 의심");
+  });
+
+  it("카카오 요청마다(지하철·IC·KTX) 열쇠 머리글이 붙는다 (2u 세션553)", async () => {
+    const { calls, auths } = await run(makeDb(1), () => "ok");
+    expect(calls).toHaveLength(3);
+    expect(auths).toEqual(["KakaoAK test-key"]);
+  });
+
+  // 2u 세션553: 알림에 「성공 4 · 실패 1」만 보이던 것 — 어느 단지가 왜 실패했는지 회차 기록에 남긴다.
+  it("1곳만 실패하면 사유 글 = 그 단지 이름 + 오류 글 · 이름이 없으면 id", async () => {
+    const one = await run(makeDb(5), (i) => (i === 4 ? "http" : "ok"));
+    expect(one.result).toMatchObject({ ok: 4, fail: 1 });
+    expect(one.result.errorMessage).toBe("실패 단지 단지4 — 마지막 오류: fetchWithRetry: 3회 재시도 소진");
+    const db = makeDb(1);
+    db.apts[0].name = null;
+    expect((await run(db, () => "http")).result.errorMessage).toMatch(/^실패 단지 ap-1 — /);
+  });
+
+  it("카카오 실패와 DB 저장 실패가 섞이면 이름은 둘 다 · 오류 글은 마지막 것(100자까지) · 3곳까지는 「외」 없음", async () => {
+    const db = makeDb(4, [], (id) => (id === "ap-3" ? { error: { message: `저장 거절 ${"가".repeat(200)}` } } : null));
+    const { result } = await run(db, (i) => (i <= 2 ? "http" : "ok"));
+    expect(result).toMatchObject({ ok: 1, fail: 3 });
+    expect(result.errorMessage).toBe(`실패 단지 단지1 · 단지2 · 단지3 — 마지막 오류: 저장 거절 ${"가".repeat(94)}`);
   });
 
   it("버스 파일만 못 받은 회차는 지금처럼 bus_routes 빈칸으로 저장하고, 다음 회차가 다시 고른다", async () => {

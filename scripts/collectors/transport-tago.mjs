@@ -20,7 +20,7 @@
  *   node scripts/collectors/transport-tago.mjs --budget-min=180    (벽시계 예산 분 — 기본 180, 0=무제한)
  */
 import { parse } from "csv-parse/sync";
-import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, recordCollectorRun, createReporter, selectAll, budgetExceeded, haversineKm, createConnectionBreaker, isConnectionFailure } from "./_shared.mjs";
+import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, recordCollectorRun, createReporter, selectAll, budgetExceeded, haversineKm, createConnectionBreaker, isConnectionFailure, assertKakaoShape } from "./_shared.mjs";
 
 /**
  * @typedef {{ place_name?: string, category_name?: string, distance?: string|number, x?: string|number, y?: string|number }} KakaoDoc
@@ -99,15 +99,14 @@ const BUS_STOPS_PUBLIC_DATA_DETAIL_PK = "uddi:f74b9799-9db1-4754-a5d0-b66e2ae705
 
 /**
  * 카카오 받기 — 200 이어도 모양이 깨진 응답(meta·documents 배열 없음)은 「0건」이 아니라 받기 실패로 던진다
- * (infra-kakao assertKakaoShape 와 같은 판정 · 2u 세션552). 정상 0건(`documents: []`)은 그대로 통과.
+ * (_shared assertKakaoShape · 2u 세션552). 정상 0건(`documents: []`)은 그대로 통과.
  * @param {string} url
+ * @param {string} what 오류 문구에 넣을 질의(키워드·카테고리 코드)
  * @returns {Promise<KakaoSearchResponse>}
  */
-async function fetchKakao(url) {
+async function fetchKakao(url, what) {
   const res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` } });
-  const data = /** @type {KakaoSearchResponse} */ (await res.json());
-  if (!data?.meta || !Array.isArray(data.documents)) throw new Error("카카오 응답 모양 깨짐: meta·documents 없음 — 한도·장애 의심");
-  return data;
+  return assertKakaoShape(await res.json(), what);
 }
 
 /**
@@ -120,7 +119,7 @@ async function fetchKakao(url) {
  */
 async function searchKakao(lat, lng, keyword, radius, page = 1) {
   const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(keyword)}&x=${lng}&y=${lat}&radius=${radius}&sort=distance&size=15&page=${page}`;
-  return fetchKakao(url);
+  return fetchKakao(url, keyword);
 }
 
 /**
@@ -157,7 +156,7 @@ export async function searchKakaoUntilMatch(lat, lng, keyword, radius, filter) {
  */
 async function searchKakaoCategory(lat, lng, categoryCode, radius) {
   const url = `https://dapi.kakao.com/v2/local/search/category.json?category_group_code=${categoryCode}&x=${lng}&y=${lat}&radius=${radius}&sort=distance&size=15`;
-  return (await fetchKakao(url)).documents || [];
+  return (await fetchKakao(url, categoryCode)).documents || [];
 }
 
 /**
@@ -599,6 +598,16 @@ export async function main() {
   let subwayFailCount = 0, busFailCount = 0, icFailCount = 0, ktxFailCount = 0;
   let attemptedCount = 0;
   const breaker = createConnectionBreaker(KAKAO_CONN_FAIL_LIMIT);
+  /** @type {string[]} */
+  const failedNames = [];
+  let lastError = "";
+  /** 단지 하나 실패(카카오·DB 저장 둘 다) — 로그 + 세기 + 회차 사유 재료. @param {{ id: string, name: string | null }} apt @param {string} msg */
+  const failApt = (apt, msg) => {
+    logError(PHASE, `${apt.name}: ${msg}`);
+    rpt.fail();
+    failedNames.push(apt.name ?? apt.id);
+    lastError = msg;
+  };
 
   for (let i = 0; i < targets.length; i++) {
     if (rpt.interrupted()) break;  // 세션 327: graceful shutdown (SIGTERM 받으면 다음 단지 처리 전 중단)
@@ -671,11 +680,10 @@ export async function main() {
 
       const { error: uErr } = await sb.from("infra").upsert([{ apartment_id: apt.id }], { onConflict: "apartment_id", ignoreDuplicates: true });
       const { error: tErr } = await sb.from("transport").upsert([row], { onConflict: "apartment_id" });
-      if (tErr) { logError(PHASE, `${apt.name}: ${tErr.message}`); rpt.fail(); }
+      if (tErr) failApt(apt, tErr.message);
       else rpt.success();
     } catch (err) {
-      logError(PHASE, `${apt.name}: ${err instanceof Error ? err.message : String(err)}`);
-      rpt.fail();
+      failApt(apt, err instanceof Error ? err.message : String(err));
     }
 
     if ((i + 1) % 30 === 0) log(PHASE, `진행: ${i + 1}/${targets.length}`);
@@ -698,7 +706,12 @@ export async function main() {
 
   const stopped = breaker.tripped(targets.length - attemptedCount);
   if (stopped) logError(PHASE, stopped);
-  const result = { ...rpt.summary(), errorMessage: stopped };
+  // 멈추지 않고 몇 곳만 실패한 회차 — 알림(감시 ⑬)에 「어느 단지가 왜」가 보이게 남긴다(2u 세션553).
+  const more = failedNames.length - 3;
+  const failNote = failedNames.length > 0
+    ? `실패 단지 ${failedNames.slice(0, 3).join(" · ")}${more > 0 ? ` 외 ${more}곳` : ""} — 마지막 오류: ${lastError.slice(0, 100)}`
+    : null;
+  const result = { ...rpt.summary(), errorMessage: stopped ?? failNote };
 
   await recordCollectorRun("transport-tago", result);
   if (result.fail > 0) process.exit(1);

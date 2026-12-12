@@ -172,7 +172,6 @@ describe("㉘ 카카오 첫 사이클 결과(세션716 M3 · BACKLOG A-27)", () 
   it("시계 빈칸 — 11/18 전엔 침묵 · 좌표 있고 오래된 단지만 센다(좌표 없음·새 단지 뺌 · 만든 날 모르면 셈)", () => {
     const input = {
       nullTotal: 5,
-      truncated: false,
       apts: [
         { id: "a-old", lat: 37.5, lng: 127.0, created_at: old },
         { id: "b-nocoord", lat: null, lng: 127.0, created_at: old },
@@ -188,45 +187,72 @@ describe("㉘ 카카오 첫 사이클 결과(세션716 M3 · BACKLOG A-27)", () 
     expect(is[0].lines?.[0]).toContain("a-old, d-nodate");
     expect(isAlwaysDedup(is[0])).toBe(true); // 보완 F1 뒤 — 같은 명단은 주 1회(remindWeek)
   });
-  it("시계 빈칸 — 걸리는 단지 0 이면 침묵 · 1,000행 넘게 비면 「앞 1,000행만」 표기", () => {
-    expect(checkKakaoNullAfterCycle({ nullTotal: 0, truncated: false, apts: [] }, atKst("2026-11-20T09:00"))).toEqual([]);
-    const is = checkKakaoNullAfterCycle({ nullTotal: 1500, truncated: true, apts: [{ id: "x", lat: 1, lng: 1, created_at: old }] }, atKst("2026-11-20T09:00"));
-    expect(is[0].detail).toContain("앞 1,000행만");
+  it("시계 빈칸 — 걸리는 단지 0 이면 침묵", () => {
+    expect(checkKakaoNullAfterCycle({ nullTotal: 0, apts: [] }, atKst("2026-11-20T09:00"))).toEqual([]);
   });
-  it("fetchKakaoNullApts — 빈 행 0 이면 더 묻지 않고, 아니면 apartments 를 200개씩 나눠 좌표·만든 날을 읽는다", async () => {
+  // 2u 세션553: 교통·시설이 둘 다 계속 실패한 새 단지는 infra 행 자체가 없어 안 보였다 — 가짜 표 둘로 조회→판정→알림을 끝까지 돌린다.
+  /** @param {Array<Record<string, any>>} apartments @param {Array<Record<string, any>>} infra @param {string} [broken] 조회가 실패할 표 */
+  const fakeSb = (apartments, infra, broken) => {
     /** @type {string[]} */
     const calls = [];
-    const mk = (/** @type {number} */ nullCount, /** @type {string[]} */ ids) => ({
-      from: (/** @type {string} */ t) => {
-        /** @type {any} */
-        const st = { t, head: false, inIds: null };
-        const q = {
-          select: (/** @type {string} */ _c, /** @type {any} */ o) => { st.head = Boolean(o?.head); return q; },
-          is: () => q,
-          order: () => q,
-          limit: () => q,
-          in: (/** @type {string} */ _c, /** @type {string[]} */ v) => { st.inIds = v; return q; },
-          then: (/** @type {any} */ res, /** @type {any} */ rej) => {
-            calls.push(`${t}${st.head ? ":head" : ""}${st.inIds ? `:in${st.inIds.length}` : ""}`);
-            if (t === "infra" && st.head) return Promise.resolve({ count: nullCount }).then(res, rej);
-            if (t === "infra") return Promise.resolve({ data: ids.map((id) => ({ apartment_id: id })) }).then(res, rej);
-            return Promise.resolve({ data: st.inIds.map((/** @type {string} */ id) => ({ id, lat: 1, lng: 1, created_at: old })) }).then(res, rej);
-          },
-        };
-        return q;
-      },
-    });
-    expect(await fetchKakaoNullApts(mk(0, []))).toEqual({ nullTotal: 0, truncated: false, apts: [] });
-    expect(calls).toEqual(["infra:head"]);
-    calls.length = 0;
-    const ids = Array.from({ length: 250 }, (_, i) => `id${String(i).padStart(3, "0")}`);
-    const r = await fetchKakaoNullApts(mk(250, ids));
-    expect(r.apts).toHaveLength(250);
-    expect(r.truncated).toBe(false);
-    expect(calls).toEqual(["infra:head", "infra", "apartments:in200", "apartments:in50"]);
+    const from = (/** @type {string} */ t) => {
+      const key = t === "infra" ? "apartment_id" : "id";
+      let rows = [...(t === "infra" ? infra : apartments)].sort((x, y) => (x[key] < y[key] ? -1 : 1));
+      let max = Infinity;
+      /** @type {any} */
+      const q = {
+        select: () => q,
+        order: () => q,
+        limit: (/** @type {number} */ n) => { max = n; return q; },
+        gt: (/** @type {string} */ c, /** @type {string} */ v) => { rows = rows.filter((r) => r[c] > v); return q; },
+        then: (/** @type {any} */ res, /** @type {any} */ rej) => {
+          calls.push(t);
+          return Promise.resolve(t === broken ? { data: null, error: { message: "down" } } : { data: rows.slice(0, max), error: null }).then(res, rej);
+        },
+      };
+      return q;
+    };
+    return { sb: { from }, calls };
+  };
+  const NOW = atKst("2026-12-14T09:00");
+  const daysAgo = (/** @type {number} */ d) => new Date(NOW.getTime() - d * 86400000).toISOString();
+  const aptRow = (/** @type {string} */ id, /** @type {Record<string, any>} */ over = {}) => ({ id, lat: 37.5, lng: 127.0, created_at: daysAgo(6), ...over });
+  const infraRow = (/** @type {string} */ id, /** @type {string | null} */ at = old) => ({ apartment_id: id, kakao_updated_at: at });
+  const alerts = (/** @type {any} */ sb) =>
+    runKakaoCycleCheck({ now: NOW, fetchRuns: async () => ({}), fetchNullApts: () => fetchKakaoNullApts(sb) });
+
+  it("infra 행 없는 단지 — 좌표 있고 6일이면 1건(빈 시계 행이 0 이어도) · 좌표 없음·4일이면 0건", async () => {
+    const infra = [infraRow("ok")];
+    const is = await alerts(fakeSb([aptRow("ok"), aptRow("gone")], infra).sb);
+    expect(is.map((i) => i.kind)).toEqual(["kakao-cycle-null"]);
+    expect(is[0].detail).toContain("1곳(시계 빈칸 0곳 · 행 없음 1곳)");
+    expect(is[0].lines?.[0]).toContain(": gone(행 없음)");
+    expect(await alerts(fakeSb([aptRow("ok"), aptRow("gone", { lat: null, lng: null })], infra).sb)).toEqual([]);
+    expect(await alerts(fakeSb([aptRow("ok"), aptRow("gone", { created_at: daysAgo(4) })], infra).sb)).toEqual([]);
+    expect(await alerts(fakeSb([aptRow("ok")], infra).sb)).toEqual([]);
+  });
+  it("시계 빈칸과 행 없음이 섞이면 한 알림에 나눠 적는다 · 지문은 단지 명단만 본다", async () => {
+    const is = await alerts(fakeSb([aptRow("c-ok"), aptRow("b-gone"), aptRow("a-null")], [infraRow("a-null", null), infraRow("c-ok")]).sb);
+    expect(is).toHaveLength(1);
+    expect(is[0].detail).toContain("2곳(시계 빈칸 1곳 · 행 없음 1곳)");
+    expect(is[0].lines?.[0]).toMatch(/빈 시계 infra 행 1개\): a-null, b-gone\(행 없음\)$/);
+    const nullOnly = checkKakaoNullAfterCycle({ nullTotal: 2, apts: [aptRow("b-gone"), aptRow("a-null")] }, NOW);
+    expect(is[0].at).toBe(nullOnly[0].at);
+    expect(is[0].remindWeek).toBe("2026-12-14");
+  });
+  it("fetchKakaoNullApts — 1,000행을 넘어도 두 표를 끝까지 읽는다 · 어느 표든 조회가 실패하면 조용히 넘어가지 않는다", async () => {
+    const ids = Array.from({ length: 1500 }, (_, i) => `id${String(i).padStart(4, "0")}`);
+    const { sb, calls } = fakeSb([...ids, "z-gone"].map((id) => aptRow(id)), ids.map((id) => infraRow(id, id === "id1400" ? null : old)));
+    const r = await fetchKakaoNullApts(sb);
+    expect(r.nullTotal).toBe(1);
+    expect(r.apts.map((a) => [a.id, a.noRow])).toEqual([["id1400", false], ["z-gone", true]]);
+    expect(calls).toEqual(["infra", "infra", "apartments", "apartments"]);
+    for (const broken of ["infra", "apartments"]) {
+      expect((await alerts(fakeSb([aptRow("gone")], [], broken).sb)).map((i) => i.kind)).toEqual(["check-failed"]);
+    }
   });
   it("runKakaoCycleCheck — (a) 조회 실패가 (b) 를 막지 않는다 · 11/17 전엔 아무것도 묻지 않는다", async () => {
-    const fetchNullApts = vi.fn(async () => ({ nullTotal: 1, truncated: false, apts: [{ id: "x", lat: 1, lng: 1, created_at: old }] }));
+    const fetchNullApts = vi.fn(async () => ({ nullTotal: 1, apts: [{ id: "x", lat: 1, lng: 1, created_at: old }] }));
     const is = await runKakaoCycleCheck({
       now: atKst("2026-11-18T09:00"),
       fetchRuns: async () => { throw new Error("runs down"); },
@@ -234,7 +260,7 @@ describe("㉘ 카카오 첫 사이클 결과(세션716 M3 · BACKLOG A-27)", () 
     });
     expect(is.map((i) => i.kind)).toEqual(["check-failed", "kakao-cycle-null"]);
     const fetchRuns = vi.fn(async () => ({}));
-    const early = vi.fn(async () => ({ nullTotal: 0, truncated: false, apts: [] }));
+    const early = vi.fn(async () => ({ nullTotal: 0, apts: [] }));
     expect(await runKakaoCycleCheck({ now: atKst("2026-11-16T09:00"), fetchRuns, fetchNullApts: early })).toEqual([]);
     expect(fetchRuns).not.toHaveBeenCalled();
     expect(early).not.toHaveBeenCalled();
@@ -320,7 +346,7 @@ describe("main 배선 — ㉗·㉘·㉙ 를 daily 에서 부른다", () => {
 describe("보완 F1 ㉘(b) 같은 명단은 주 1회 · 명단이 바뀌면 즉시", () => {
   const old = "2026-10-01T00:00:00Z";
   const apt = (/** @type {string} */ id) => ({ id, lat: 37.5, lng: 127.0, created_at: old });
-  const input = (/** @type {string[]} */ ids) => ({ nullTotal: ids.length, truncated: false, apts: ids.map(apt) });
+  const input = (/** @type {string[]} */ ids) => ({ nullTotal: ids.length, apts: ids.map(apt) });
   const keyOn = (/** @type {string[]} */ ids, /** @type {string} */ kst) => dedupKey(checkKakaoNullAfterCycle(input(ids), atKst(kst))[0]);
 
   it("이슈는 daily dedup 대상이고 열쇠에 명단 지문이 들어간다(시각 아님)", () => {
