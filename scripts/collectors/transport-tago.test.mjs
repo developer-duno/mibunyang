@@ -53,7 +53,7 @@ const {
   resolveBusStopsAtchFileId, downloadBusStopsCsv, loadBusStopGrid,
   RADIUS, KAKAO_MAX_RADIUS_M, FILTER_FIX_AT, searchKakaoUntilMatch,
 } = await import("./transport-tago.mjs");
-const { fetchWithRetry, getSupabase, recordCollectorRun } = /** @type {Record<"fetchWithRetry" | "getSupabase" | "recordCollectorRun", import("vitest").Mock>} */ (
+const { fetchWithRetry, getSupabase, recordCollectorRun, logError } = /** @type {Record<"fetchWithRetry" | "getSupabase" | "recordCollectorRun" | "logError", import("vitest").Mock>} */ (
   /** @type {unknown} */ (await import("./_shared.mjs"))
 );
 
@@ -1137,7 +1137,7 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
       const { apts, result } = await run(db, (i) => (i >= 2 && i <= 5 ? "conn" : "ok"));
       expect(apts).toBe(8);
       expect(result).toMatchObject({ ok: 3, fail: 5 });
-      expect(result.errorMessage).toBe("실패 단지 단지1 · 단지2 · 단지3 외 2곳 — 마지막 오류: fetch failed");
+      expect(result.errorMessage).toBe("fetch failed — 실패 단지 단지1 · 단지2 · 단지3 외 2곳");
     });
   }
 
@@ -1167,7 +1167,7 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     expect(apts).toBe(8);
     expect(db.upserts).toEqual([]);
     expect(result).toMatchObject({ fail: 8 });
-    expect(result.errorMessage).toBe("실패 단지 단지1 · 단지2 · 단지3 외 5곳 — 마지막 오류: 카카오 응답 모양 깨짐 (KTX역): meta·documents 없음 — 한도·장애 의심");
+    expect(result.errorMessage).toBe("카카오 응답 모양 깨짐 (KTX역): meta·documents 없음 — — 실패 단지 단지1 · 단지2 · 단지3 외 5곳");
   });
 
   it("카카오 요청마다(지하철·IC·KTX) 열쇠 머리글이 붙는다 (2u 세션553)", async () => {
@@ -1177,20 +1177,39 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
   });
 
   // 2u 세션553: 알림에 「성공 4 · 실패 1」만 보이던 것 — 어느 단지가 왜 실패했는지 회차 기록에 남긴다.
-  it("1곳만 실패하면 사유 글 = 그 단지 이름 + 오류 글 · 이름이 없으면 id", async () => {
+  it("1곳만 실패하면 사유 글 = 오류 글 + 그 단지 이름 · 이름이 없거나 빈 글자면 id", async () => {
     const one = await run(makeDb(5), (i) => (i === 4 ? "http" : "ok"));
     expect(one.result).toMatchObject({ ok: 4, fail: 1 });
-    expect(one.result.errorMessage).toBe("실패 단지 단지4 — 마지막 오류: fetchWithRetry: 3회 재시도 소진");
-    const db = makeDb(1);
-    db.apts[0].name = null;
-    expect((await run(db, () => "http")).result.errorMessage).toMatch(/^실패 단지 ap-1 — /);
+    expect(one.result.errorMessage).toBe("fetchWithRetry: 3회 재시도 소진 — 실패 단지 단지4");
+    for (const name of [null, ""]) {
+      const db = makeDb(1);
+      db.apts[0].name = name;
+      expect((await run(db, () => "http")).result.errorMessage).toMatch(/ — 실패 단지 ap-1$/);
+    }
   });
 
-  it("카카오 실패와 DB 저장 실패가 섞이면 이름은 둘 다 · 오류 글은 마지막 것(100자까지) · 3곳까지는 「외」 없음", async () => {
-    const db = makeDb(4, [], (id) => (id === "ap-3" ? { error: { message: `저장 거절 ${"가".repeat(200)}` } } : null));
+  it("카카오 실패와 DB 저장 실패가 섞이면 이름은 둘 다 · 오류 글은 마지막 것(줄바꿈은 빈칸 하나 · 앞 40자) · 3곳까지는 「외」 없음", async () => {
+    const db = makeDb(4, [], (id) => (id === "ap-3" ? { error: { message: `저장\r\n  거절 ${"가".repeat(200)}` } } : null));
     const { result } = await run(db, (i) => (i <= 2 ? "http" : "ok"));
     expect(result).toMatchObject({ ok: 1, fail: 3 });
-    expect(result.errorMessage).toBe(`실패 단지 단지1 · 단지2 · 단지3 — 마지막 오류: 저장 거절 ${"가".repeat(94)}`);
+    expect(result.errorMessage).toBe(`저장 거절 ${"가".repeat(34)} — 실패 단지 단지1 · 단지2 · 단지3`);
+  });
+
+  it("4곳 실패면 「외 1곳」 · 실패한 단지마다 이름과 오류가 로그에 한 줄씩 남는다", async () => {
+    logError.mockClear();
+    const { result } = await run(makeDb(5), (i) => (i <= 4 ? "http" : "ok"));
+    expect(result.errorMessage).toBe("fetchWithRetry: 3회 재시도 소진 — 실패 단지 단지1 · 단지2 · 단지3 외 1곳");
+    const lines = logError.mock.calls.map((c) => c[1]).filter((l) => l.startsWith("단지"));
+    expect(lines).toEqual([1, 2, 3, 4].map((i) => `단지${i}: fetchWithRetry: 3회 재시도 소진`));
+  });
+
+  it("이름 12자 3곳 + 긴 오류여도 앞 80자(감시 ⑬ 이 보여 주는 만큼)에 오류 머리와 첫 단지 이름이 다 있다", async () => {
+    const db = makeDb(3);
+    db.apts.forEach((a, i) => { a.name = `가나다라마바사아자차카${i + 1}`; });
+    const { result } = await run(db, () => "broken");
+    const seen = result.errorMessage.slice(0, 80);
+    expect(seen).toContain("카카오 응답 모양 깨짐 (KTX역)");
+    expect(seen).toContain("가나다라마바사아자차카1");
   });
 
   it("버스 파일만 못 받은 회차는 지금처럼 bus_routes 빈칸으로 저장하고, 다음 회차가 다시 고른다", async () => {

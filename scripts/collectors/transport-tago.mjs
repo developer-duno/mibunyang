@@ -605,7 +605,7 @@ export async function main() {
   const failApt = (apt, msg) => {
     logError(PHASE, `${apt.name}: ${msg}`);
     rpt.fail();
-    failedNames.push(apt.name ?? apt.id);
+    failedNames.push(apt.name || apt.id);
     lastError = msg;
   };
 
@@ -706,10 +706,10 @@ export async function main() {
 
   const stopped = breaker.tripped(targets.length - attemptedCount);
   if (stopped) logError(PHASE, stopped);
-  // 멈추지 않고 몇 곳만 실패한 회차 — 알림(감시 ⑬)에 「어느 단지가 왜」가 보이게 남긴다(2u 세션553).
+  // 멈추지 않고 몇 곳만 실패한 회차 — 알림(감시 ⑬)에 「어느 단지가 왜」가 보이게 남긴다(2u 세션553). ⑬ 은 앞 80자만 보여 줘 오류가 앞이다.
   const more = failedNames.length - 3;
   const failNote = failedNames.length > 0
-    ? `실패 단지 ${failedNames.slice(0, 3).join(" · ")}${more > 0 ? ` 외 ${more}곳` : ""} — 마지막 오류: ${lastError.slice(0, 100)}`
+    ? `${lastError.replace(/\s*\n\s*/g, " ").slice(0, 40)} — 실패 단지 ${failedNames.slice(0, 3).join(" · ")}${more > 0 ? ` 외 ${more}곳` : ""}`
     : null;
   const result = { ...rpt.summary(), errorMessage: stopped ?? failNote };
 
