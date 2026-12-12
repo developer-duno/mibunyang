@@ -950,7 +950,7 @@ describe("apartments 페이징 — 고유키 커서 회귀 가드 (세션534)", 
 // ── 2u 세션552: 카카오를 못 받은 단지는 저장하지 않는다 — main 을 가짜 DB·가짜 카카오로 끝까지 돌린다 ──────────
 // 사건 2026-12-11: 카카오에 연결이 안 된 회차가 5곳을 지하철 9999m · IC·KTX 99km 로 저장하고 「성공 5」로 끝났다.
 describe("main — 카카오 받기 실패 (2u 세션552)", () => {
-  /** @typedef {"ok" | "zero" | "conn" | "http"} Reply 응답: 찾음 · 정상 0건 · 연결 실패 · 429·5xx 재시도 소진 */
+  /** @typedef {"ok" | "zero" | "conn" | "http" | "broken"} Reply 응답: 찾음 · 정상 0건 · 연결 실패 · 429·5xx 재시도 소진 · 200 인데 모양 깨짐 */
   /** @typedef {"subway" | "ic" | "ktx"} Kind */
   const DOCS = {
     subway: { place_name: "강남역 2호선", category_name: "교통,수송 > 지하철,전철 > 수도권2호선", distance: "500" },
@@ -964,10 +964,10 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     recordCollectorRun.mockReset();
     exitSpy = vi.spyOn(process, "exit").mockImplementation(/** @type {any} */ (() => undefined));
   });
-  afterEach(() => { exitSpy.mockRestore(); fetchWithRetry.mockReset(); process.argv = originalArgv; });
+  afterEach(() => { vi.useRealTimers(); exitSpy.mockRestore(); fetchWithRetry.mockReset(); process.argv = originalArgv; });
 
   /** 가짜 DB — transport 표를 실제처럼 들고 있어 이어서 또 돌릴 수 있다. @param {number} n @param {Record<string, any>[]} [rows] */
-  function makeDb(n, rows = []) {
+  function makeDb(n, rows = [], /** @type {(id: string) => { error: { message: string } } | null} */ transportFail = () => null) {
     const apts = Array.from({ length: n }, (_, i) => ({ id: `ap-${i + 1}`, name: `단지${i + 1}`, lat: i + 1, lng: 127 }));
     const transport = new Map(rows.map((r) => [r.apartment_id, r]));
     /** @type {string[]} */
@@ -985,6 +985,8 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
           };
         },
         upsert: async (/** @type {Record<string, any>[]} */ [row]) => {
+          const bad = table === "transport" ? transportFail(row.apartment_id) : null;
+          if (bad) return bad;
           upserts.push(`${table}:${row.apartment_id}`);
           if (table === "transport") transport.set(row.apartment_id, row);
           return { error: null };
@@ -995,11 +997,15 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
   }
 
   /**
+   * 가짜 시계로 main 을 한 번 돌린다.
    * @param {ReturnType<typeof makeDb>} db
-   * @param {(i: number, kind: Kind) => Reply} reply 단지 순번(lat)·종류별 카카오 응답
-   * @param {{ busFile?: boolean }} [opts]
+   * @param {(i: number, kind: Kind, t: number) => Reply} reply 단지 순번(lat)·종류·시각(시작 뒤 ms)별 카카오 응답
+   * @param {{ busFile?: boolean, failMs?: number, brokenBody?: unknown }} [opts]
+   *   failMs = 연결 실패 한 번이 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초) — 그 사이 돌아왔으면 성공으로 끝난다
    */
-  async function run(db, reply, { busFile = true } = {}) {
+  async function run(db, reply, { busFile = true, failMs = 36_500, brokenBody = {} } = {}) {
+    vi.useFakeTimers();
+    const t0 = Date.now();
     getSupabase.mockReturnValue(db.sb);
     /** @type {string[]} */
     const calls = [];
@@ -1014,18 +1020,25 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
       const kind = q === null ? "subway" : q === "KTX역" ? "ktx" : "ic";
       const i = Number(url.searchParams.get("y"));
       calls.push(`${i}:${kind}`);
-      const r = reply(i, kind);
-      if (r === "conn") throw new TypeError("fetch failed");
+      let r = reply(i, kind, Date.now() - t0);
+      if (r === "conn") {
+        await new Promise((done) => setTimeout(done, failMs));
+        r = reply(i, kind, Date.now() - t0);
+        if (r === "conn") throw new TypeError("fetch failed");
+      }
+      if (r === "broken") return mockJsonResponse(brokenBody);
       if (r === "http") throw new Error("fetchWithRetry: 3회 재시도 소진");
       return mockJsonResponse({ documents: r === "zero" ? [] : [DOCS[kind]], meta: { is_end: true } });
     });
     db.upserts.length = 0;
     recordCollectorRun.mockClear();
     exitSpy.mockClear();
-    await main();
+    const done = main();
+    await vi.runAllTimersAsync();
+    await done;
     expect(recordCollectorRun).toHaveBeenCalledTimes(1);
     expect(recordCollectorRun.mock.calls[0][0]).toBe("transport-tago");
-    return { calls, apts: new Set(calls.map((c) => c.split(":")[0])).size, result: recordCollectorRun.mock.calls[0][1] };
+    return { calls, apts: new Set(calls.map((c) => c.split(":")[0])).size, result: recordCollectorRun.mock.calls[0][1], sec: (Date.now() - t0) / 1000 };
   }
 
   for (const bad of /** @type {Kind[]} */ (["subway", "ic", "ktx"])) {
@@ -1037,6 +1050,22 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
       expect(calls).toEqual(["1:subway", "1:ic", "1:ktx"]);
       expect(exitSpy).toHaveBeenCalledWith(1);
     });
+  }
+
+  for (const [what, brokenBody] of /** @type {[string, unknown][]} */ ([
+    ["오류 봉투(documents 없음)", { errorType: "RequestThrottled", message: "API limit has been exceeded." }],
+    ["documents 가 배열이 아님", { documents: {}, meta: { is_end: true } }],
+    ["meta 없음", { documents: [] }],
+    ["null", null],
+  ])) {
+    for (const bad of /** @type {Kind[]} */ (["subway", "ic", "ktx"])) {
+      it(`200 인데 모양이 깨진 응답 — ${what} · ${bad} → 0건으로 저장하지 않고 fail 1`, async () => {
+        const db = makeDb(1);
+        const { result } = await run(db, (_, kind) => (kind === bad ? "broken" : "ok"), { brokenBody });
+        expect(db.upserts).toEqual([]);
+        expect(result).toMatchObject({ status: "failure", ok: 0, fail: 1 });
+      });
+    }
   }
 
   it("셋 다 정상 응답 · 0건(제주·섬)이면 9999·99·99 로 저장하고 success", async () => {
@@ -1068,15 +1097,41 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     expect(third.result).toMatchObject({ status: "success", ok: 0, skip: 3 });
   });
 
-  it("카카오 연결 실패 단지 5곳 연속이면 멈춘다 — 단지마다 첫 호출 1번만 · failure + 사유 · exit 1", async () => {
+  it("사고 꼴(한 곳 36.5초) 카카오 연결 실패 단지 5곳 연속이면 182.5초에 멈춘다 — 단지마다 첫 호출 1번만 · failure + 사유 · exit 1", async () => {
     const db = makeDb(8);
-    const { calls, result } = await run(db, () => "conn");
+    const { calls, result, sec } = await run(db, () => "conn");
+    expect(sec).toBe(182.5);
     expect(calls).toEqual(["1:subway", "2:subway", "3:subway", "4:subway", "5:subway"]);
     expect(db.upserts).toEqual([]);
     expect(result).toMatchObject({ status: "failure", ok: 0, fail: 5, skip: 0 });
     expect(result.errorMessage).toBe("KAKAO_CONN_BREAKER 카카오 연결 실패 연속 5곳 — 남은 3곳 안 함 (fetch failed)");
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
+
+  for (const [outage, fail] of [[12, 2], [40, 7]]) {
+    it(`즉시 거절(한 곳 5초)로 ${outage}초 끊겼다 돌아오면 안 멈추고, 못 받은 ${fail}곳만 저장 안 한다`, async () => {
+      const db = makeDb(20);
+      const { apts, result } = await run(db, (_, __, t) => (t < outage * 1000 ? "conn" : "ok"), { failMs: 5000 });
+      expect(apts).toBe(20);
+      expect([...db.transport.keys()]).toEqual(Array.from({ length: 20 - fail }, (_, k) => `ap-${fail + k + 1}`));
+      expect(result).toMatchObject({ ok: 20 - fail, fail });
+      expect(result.errorMessage).toBeNull(); // 40초 = 7연속 — 문턱 5 는 넘긴다, 60초 조건만 막는다
+    });
+  }
+
+  for (const how of ["오류로 돌려줌", "던짐"]) {
+    it(`DB 저장 실패(${how})는 차단기에 안 센다 — DB 1 + 카카오 4 는 5 가 아니다`, async () => {
+      const db = makeDb(8, [], (id) => {
+        if (id !== "ap-1") return null;
+        if (how === "던짐") throw new TypeError("fetch failed");
+        return { error: { message: "fetch failed" } };
+      });
+      const { apts, result } = await run(db, (i) => (i >= 2 && i <= 5 ? "conn" : "ok"));
+      expect(apts).toBe(8);
+      expect(result).toMatchObject({ ok: 3, fail: 5 });
+      expect(result.errorMessage).toBeNull();
+    });
+  }
 
   it("중간에 다 받은 단지가 있으면 0 부터 다시 센다 · IC 에서 연결이 끊기면 KTX 는 안 부른다", async () => {
     const db = makeDb(9);

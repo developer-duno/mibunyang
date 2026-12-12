@@ -98,6 +98,19 @@ const BUS_STOPS_PUBLIC_DATA_PK = "15067528";
 const BUS_STOPS_PUBLIC_DATA_DETAIL_PK = "uddi:f74b9799-9db1-4754-a5d0-b66e2ae705f3";
 
 /**
+ * 카카오 받기 — 200 이어도 모양이 깨진 응답(meta·documents 배열 없음)은 「0건」이 아니라 받기 실패로 던진다
+ * (infra-kakao assertKakaoShape 와 같은 판정 · 2u 세션552). 정상 0건(`documents: []`)은 그대로 통과.
+ * @param {string} url
+ * @returns {Promise<KakaoSearchResponse>}
+ */
+async function fetchKakao(url) {
+  const res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` } });
+  const data = /** @type {KakaoSearchResponse} */ (await res.json());
+  if (!data?.meta || !Array.isArray(data.documents)) throw new Error("카카오 응답 모양 깨짐: meta·documents 없음 — 한도·장애 의심");
+  return data;
+}
+
+/**
  * @param {number} lat
  * @param {number} lng
  * @param {string} keyword
@@ -107,9 +120,7 @@ const BUS_STOPS_PUBLIC_DATA_DETAIL_PK = "uddi:f74b9799-9db1-4754-a5d0-b66e2ae705
  */
 async function searchKakao(lat, lng, keyword, radius, page = 1) {
   const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(keyword)}&x=${lng}&y=${lat}&radius=${radius}&sort=distance&size=15&page=${page}`;
-  const res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` } });
-  const data = /** @type {KakaoSearchResponse} */ (await res.json());
-  return data;
+  return fetchKakao(url);
 }
 
 /**
@@ -146,9 +157,7 @@ export async function searchKakaoUntilMatch(lat, lng, keyword, radius, filter) {
  */
 async function searchKakaoCategory(lat, lng, categoryCode, radius) {
   const url = `https://dapi.kakao.com/v2/local/search/category.json?category_group_code=${categoryCode}&x=${lng}&y=${lat}&radius=${radius}&sort=distance&size=15`;
-  const res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` } });
-  const data = /** @type {KakaoSearchResponse} */ (await res.json());
-  return data.documents || [];
+  return (await fetchKakao(url)).documents || [];
 }
 
 /**
@@ -534,7 +543,7 @@ export async function fetchExistingApartmentIds(sb) {
   return new Set(rows.map((r) => r.apartment_id).filter(Boolean));
 }
 
-/** 카카오 연결 실패 단지가 이만큼 연속이면 회차를 멈춘다(2u 세션552 · schools-neis 와 같은 값). */
+/** 카카오 연결 실패 단지가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 회차를 멈춘다(2u 세션552 · schools-neis 와 같은 값). */
 const KAKAO_CONN_FAIL_LIMIT = 5;
 
 // export = 시험이 가짜 Supabase·카카오로 저장·집계를 재기 위해서(2u 세션552). CLI 진입은 아래 isCLI.
@@ -645,7 +654,8 @@ export async function main() {
       }
 
       // 하나라도 못 받았으면 저장하지 않는다 — 옛 값·옛 시계가 그대로라 다음 회차가 다시 고른다(fetchCollectedApartmentIds).
-      if (kakaoErr) throw kakaoErr;
+      // 차단기는 카카오 실패만 센다 — 아래 DB 저장 실패는 상관없다.
+      if (kakaoErr) { breaker.failure(kakaoErr); throw kakaoErr; }
       breaker.success();
 
       const row = buildTransportRow({ apartmentId: apt.id, subways, busStops, validICs, validKTX });
@@ -666,7 +676,6 @@ export async function main() {
     } catch (err) {
       logError(PHASE, `${apt.name}: ${err instanceof Error ? err.message : String(err)}`);
       rpt.fail();
-      breaker.failure(err);
     }
 
     if ((i + 1) % 30 === 0) log(PHASE, `진행: ${i + 1}/${targets.length}`);

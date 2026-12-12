@@ -963,6 +963,13 @@ describe("createConnectionBreaker — 연속 연결 실패 + 60초", () => {
     expect(b.tripped()).not.toBeNull();
   });
 
+  it("연결 실패가 아닌 오류(HTTP 400)는 첫 실패 시각으로 치지 않는다 — 60초 뒤 문턱만큼 이어져도 아직 안 걸린다", () => {
+    const b = createConnectionBreaker(3);
+    b.failure(new Error("HTTP 400"));
+    b.failure(down(61)); b.failure(down(5)); b.failure(down(5));
+    expect(b.tripped()).toBeNull();
+  });
+
   it("한번 걸리면 뒤늦은 성공으로 안 풀리고 사유 글도 그대로", () => {
     const b = createConnectionBreaker(2);
     b.failure(down()); b.failure(down());
