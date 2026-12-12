@@ -529,10 +529,10 @@ describe("카카오 연결 차단기 — main (2u 세션552)", () => {
   /**
    * 단지 n 곳(lat = 순번)을 가짜 시계로 돌린다. down(순번, 시작 뒤 ms) 이 부를 때도 끝날 때도 참이면 그 카카오 호출은 연결 실패.
    * @param {number} n @param {(i: number, t: number) => boolean} down
-   * @param {{ args?: string[], failMs?: number, okMs?: (t: number) => number, upsertFail?: (id: string) => Promise<{ error: { message: string } | null }> }} [opts]
+   * @param {{ args?: string[], failMs?: number, failWith?: () => Error, okMs?: (t: number) => number, upsertFail?: (id: string) => Promise<{ error: { message: string } | null }> }} [opts]
    *   failMs = 한 곳이 실패로 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초) · okMs = 받기 성공까지(기본 0)
    */
-  async function run(n, down, { args = [], failMs = 36_500, okMs = () => 0, upsertFail } = {}) {
+  async function run(n, down, { args = [], failMs = 36_500, failWith = () => new TypeError("fetch failed"), okMs = () => 0, upsertFail } = {}) {
     vi.useFakeTimers();
     const t0 = Date.now();
     const wait = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
@@ -558,7 +558,7 @@ describe("카카오 연결 차단기 — main (2u 세션552)", () => {
       called.add(i);
       if (down(i, Date.now() - t0)) {
         await wait(failMs);
-        if (down(i, Date.now() - t0)) throw new TypeError("fetch failed");
+        if (down(i, Date.now() - t0)) throw failWith();
       } else if (url.includes("category.json")) await wait(okMs(Date.now() - t0));
       return { json: async () => ({ meta: { total_count: 1 }, documents: [{ x: "127", y: "37", distance: "100" }] }) };
     });
@@ -581,9 +581,11 @@ describe("카카오 연결 차단기 — main (2u 세션552)", () => {
   });
 
   it("시간 초과 꼴(한 곳 95초 = 30초 × 3 + 대기 5초)이면 60초 조건은 이미 차서 정확히 10곳째에 걸린다", async () => {
-    const { called, result } = await run(100, () => true, { failMs: 95_000 });
+    const { called, result } = await run(100, () => true, {
+      failMs: 95_000, failWith: () => new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+    });
     expect(called).toBe(14); // 10곳째가 끝나기 직전에 빈 네 자리가 11~14번을 이미 시작했다
-    expect(result.errorMessage).toContain("연속 10곳 — 남은 86곳 안 함");
+    expect(result.errorMessage).toContain("연속 10곳 — 남은 86곳 안 함 (The operation was aborted due to timeout)");
   });
 
   it("100곳 성공 뒤 연결이 끊기면 오류 비율이 낮아도 failure · exit 1", async () => {

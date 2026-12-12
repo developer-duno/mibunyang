@@ -39,17 +39,21 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
     logError: vi.fn(),
     fetchWithRetry: vi.fn(),
     sleep: vi.fn(),
+    recordCollectorRun: vi.fn(), // 2u 세션552: main 을 돌리는 시험용(실제 DB 기록 0)
   };
 });
 
+// KAKAO_KEY 는 모듈 상수라 불러오기 전에 넣는다 — main 이 열쇠 없음으로 끝나지 않게(2u 세션552)
+process.env.KAKAO_KEY = "test-key";
+
 const {
-  extractSubwayName, extractSubwayLines, isValidStation, isValidIC, buildTransportRow,
+  main, extractSubwayName, extractSubwayLines, isValidStation, isValidIC, buildTransportRow,
   fetchCollectedApartmentIds, fetchExistingApartmentIds, orderTargets, findHighFailureRates,
   parseBusStopsCsv, buildBusStopGrid, matchNearbyBusStops,
   resolveBusStopsAtchFileId, downloadBusStopsCsv, loadBusStopGrid,
   RADIUS, KAKAO_MAX_RADIUS_M, FILTER_FIX_AT, searchKakaoUntilMatch,
 } = await import("./transport-tago.mjs");
-const { fetchWithRetry } = /** @type {{ fetchWithRetry: import("vitest").Mock }} */ (
+const { fetchWithRetry, getSupabase, recordCollectorRun } = /** @type {Record<"fetchWithRetry" | "getSupabase" | "recordCollectorRun", import("vitest").Mock>} */ (
   /** @type {unknown} */ (await import("./_shared.mjs"))
 );
 
@@ -940,5 +944,221 @@ describe("apartments 페이징 — 고유키 커서 회귀 가드 (세션534)", 
   });
   it("apartments 를 무정렬 .range() 손제작 루프로 훑지 않는다", () => {
     expect(COLLECTOR_SRC).not.toMatch(/from\("apartments"\)\.select\([^)]*\)\.range\(/);
+  });
+});
+
+// ── 2u 세션552: 카카오를 못 받은 단지는 저장하지 않는다 — main 을 가짜 DB·가짜 카카오로 끝까지 돌린다 ──────────
+// 사건 2026-12-11: 카카오에 연결이 안 된 회차가 5곳을 지하철 9999m · IC·KTX 99km 로 저장하고 「성공 5」로 끝났다.
+describe("main — 카카오 받기 실패 (2u 세션552)", () => {
+  /** @typedef {"ok" | "zero" | "conn" | "http" | "broken"} Reply 응답: 찾음 · 정상 0건 · 연결 실패 · 429·5xx 재시도 소진 · 200 인데 모양 깨짐 */
+  /** @typedef {"subway" | "ic" | "ktx"} Kind */
+  const DOCS = {
+    subway: { place_name: "강남역 2호선", category_name: "교통,수송 > 지하철,전철 > 수도권2호선", distance: "500" },
+    ic: { place_name: "월릉IC", category_name: "교통,수송 > 도로시설 > IC > 고속도로IC", distance: "1200" },
+    ktx: { place_name: "수서역 SRT", category_name: "교통,수송 > 기차,철도 > 기차역 > KTX,SRT정차역", distance: "3400" },
+  };
+  const originalArgv = process.argv;
+  /** @type {import("vitest").MockInstance} */ let exitSpy;
+  beforeEach(() => {
+    process.argv = ["node", "transport"];
+    recordCollectorRun.mockReset();
+    exitSpy = vi.spyOn(process, "exit").mockImplementation(/** @type {any} */ (() => undefined));
+  });
+  afterEach(() => { vi.useRealTimers(); exitSpy.mockRestore(); fetchWithRetry.mockReset(); process.argv = originalArgv; });
+
+  /** 가짜 DB — transport 표를 실제처럼 들고 있어 이어서 또 돌릴 수 있다. @param {number} n @param {Record<string, any>[]} [rows] */
+  function makeDb(n, rows = [], /** @type {(id: string) => { error: { message: string } } | null} */ transportFail = () => null) {
+    const apts = Array.from({ length: n }, (_, i) => ({ id: `ap-${i + 1}`, name: `단지${i + 1}`, lat: i + 1, lng: 127 }));
+    const transport = new Map(rows.map((r) => [r.apartment_id, r]));
+    /** @type {string[]} */
+    const upserts = [];
+    const sb = {
+      from: (/** @type {string} */ table) => ({
+        select: () => {
+          if (table === "apartments") return { order: () => ({ limit: async () => ({ data: apts, error: null }) }) };
+          const all = [...transport.values()];
+          return {
+            ...cursorRespond(all),
+            not: (/** @type {string} */ f) => ({
+              gte: (/** @type {string} */ c, /** @type {string} */ cut) => cursorRespond(all.filter((r) => r[f] != null && r[c] >= cut)),
+            }),
+          };
+        },
+        upsert: async (/** @type {Record<string, any>[]} */ [row]) => {
+          const bad = table === "transport" ? transportFail(row.apartment_id) : null;
+          if (bad) return bad;
+          upserts.push(`${table}:${row.apartment_id}`);
+          if (table === "transport") transport.set(row.apartment_id, row);
+          return { error: null };
+        },
+      }),
+    };
+    return { sb, transport, upserts };
+  }
+
+  /**
+   * 가짜 시계로 main 을 한 번 돌린다.
+   * @param {ReturnType<typeof makeDb>} db
+   * @param {(i: number, kind: Kind, t: number) => Reply} reply 단지 순번(lat)·종류·시각(시작 뒤 ms)별 카카오 응답
+   * @param {{ busFile?: boolean, failMs?: number, brokenBody?: unknown }} [opts]
+   *   failMs = 연결 실패 한 번이 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초) — 그 사이 돌아왔으면 성공으로 끝난다
+   */
+  async function run(db, reply, { busFile = true, failMs = 36_500, brokenBody = {} } = {}) {
+    vi.useFakeTimers();
+    const t0 = Date.now();
+    getSupabase.mockReturnValue(db.sb);
+    /** @type {string[]} */
+    const calls = [];
+    fetchWithRetry.mockImplementation(async (/** @type {string} */ u) => {
+      const url = new URL(u);
+      if (url.hostname === "www.data.go.kr") {
+        if (!busFile) throw new TypeError("fetch failed");
+        if (url.pathname.endsWith("selectFileDataDownload.do")) return mockJsonResponse({ status: true, atchFileId: "F", fileDetailSn: "1" });
+        return { arrayBuffer: async () => new Uint8Array(Buffer.from(EUC_KR_CSV_B64, "base64")).buffer };
+      }
+      const q = url.searchParams.get("query");
+      const kind = q === null ? "subway" : q === "KTX역" ? "ktx" : "ic";
+      const i = Number(url.searchParams.get("y"));
+      calls.push(`${i}:${kind}`);
+      let r = reply(i, kind, Date.now() - t0);
+      if (r === "conn") {
+        await new Promise((done) => setTimeout(done, failMs));
+        r = reply(i, kind, Date.now() - t0);
+        if (r === "conn") throw new TypeError("fetch failed");
+      }
+      if (r === "broken") return mockJsonResponse(brokenBody);
+      if (r === "http") throw new Error("fetchWithRetry: 3회 재시도 소진");
+      return mockJsonResponse({ documents: r === "zero" ? [] : [DOCS[kind]], meta: { is_end: true } });
+    });
+    db.upserts.length = 0;
+    recordCollectorRun.mockClear();
+    exitSpy.mockClear();
+    const done = main();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(recordCollectorRun).toHaveBeenCalledTimes(1);
+    expect(recordCollectorRun.mock.calls[0][0]).toBe("transport-tago");
+    return { calls, apts: new Set(calls.map((c) => c.split(":")[0])).size, result: recordCollectorRun.mock.calls[0][1], sec: (Date.now() - t0) / 1000 };
+  }
+
+  for (const bad of /** @type {Kind[]} */ (["subway", "ic", "ktx"])) {
+    it(`${bad} 하나만 못 받아도(재시도 소진) 저장 0 · fail 1 · exit 1 — 나머지 두 종류는 그대로 부른다`, async () => {
+      const db = makeDb(1);
+      const { calls, result } = await run(db, (_, kind) => (kind === bad ? "http" : "ok"));
+      expect(db.upserts).toEqual([]);
+      expect(result).toMatchObject({ status: "failure", ok: 0, fail: 1, skip: 0 });
+      expect(calls).toEqual(["1:subway", "1:ic", "1:ktx"]);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+  }
+
+  for (const [what, brokenBody] of /** @type {[string, unknown][]} */ ([
+    ["오류 봉투(documents 없음)", { errorType: "RequestThrottled", message: "API limit has been exceeded." }],
+    ["documents 가 배열이 아님", { documents: {}, meta: { is_end: true } }],
+    ["meta 없음", { documents: [] }],
+    ["null", null],
+  ])) {
+    for (const bad of /** @type {Kind[]} */ (["subway", "ic", "ktx"])) {
+      it(`200 인데 모양이 깨진 응답 — ${what} · ${bad} → 0건으로 저장하지 않고 fail 1`, async () => {
+        const db = makeDb(1);
+        const { result } = await run(db, (_, kind) => (kind === bad ? "broken" : "ok"), { brokenBody });
+        expect(db.upserts).toEqual([]);
+        expect(result).toMatchObject({ status: "failure", ok: 0, fail: 1 });
+      });
+    }
+  }
+
+  it("셋 다 정상 응답 · 0건(제주·섬)이면 9999·99·99 로 저장하고 success", async () => {
+    const db = makeDb(1);
+    const { result } = await run(db, () => "zero");
+    expect(db.transport.get("ap-1")).toMatchObject({ subway_dist: 9999, subway_name: null, ic_dist: 99, ktx_dist: 99, bus_routes: 0 });
+    expect(result).toMatchObject({ status: "success", ok: 1, fail: 0 });
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it("못 받은 회차는 옛 값·옛 시계를 안 건드리고, 다음 회차가 셋 다 다시 골라 채운다 — 새 단지·버스 빈칸·옛 기준", async () => {
+    const retry = { apartment_id: "ap-2", subway_dist: 700, ic_dist: 2, ktx_dist: 5, bus_routes: null, updated_at: "2026-12-01T00:00:00.000Z" };
+    const old = { apartment_id: "ap-3", subway_dist: 800, ic_dist: 3, ktx_dist: 6, bus_routes: 4, updated_at: "2026-08-01T00:00:00.000Z" };
+    const db = makeDb(3, [{ ...retry }, { ...old }]);
+
+    const first = await run(db, () => "conn");
+    expect(first.result).toMatchObject({ status: "failure", ok: 0, fail: 3 });
+    expect([...db.transport.values()]).toEqual([retry, old]);
+
+    const second = await run(db, () => "ok");
+    expect(second.calls.filter((c) => c.endsWith("subway"))).toEqual(["1:subway", "2:subway", "3:subway"]); // 새 단지 먼저
+    expect(second.result).toMatchObject({ status: "success", ok: 3, fail: 0, skip: 0 });
+    for (const id of ["ap-1", "ap-2", "ap-3"]) {
+      expect(db.transport.get(id)).toMatchObject({ subway_dist: 500, ic_dist: 1.2, ktx_dist: 3.4, bus_routes: 0 });
+    }
+
+    const third = await run(db, () => "ok");
+    expect(third.calls).toEqual([]);
+    expect(third.result).toMatchObject({ status: "success", ok: 0, skip: 3 });
+  });
+
+  it("사고 꼴(한 곳 36.5초) 카카오 연결 실패 단지 5곳 연속이면 182.5초에 멈춘다 — 단지마다 첫 호출 1번만 · failure + 사유 · exit 1", async () => {
+    const db = makeDb(8);
+    const { calls, result, sec } = await run(db, () => "conn");
+    expect(sec).toBe(182.5);
+    expect(calls).toEqual(["1:subway", "2:subway", "3:subway", "4:subway", "5:subway"]);
+    expect(db.upserts).toEqual([]);
+    expect(result).toMatchObject({ status: "failure", ok: 0, fail: 5, skip: 0 });
+    expect(result.errorMessage).toBe("KAKAO_CONN_BREAKER 카카오 연결 실패 연속 5곳 — 남은 3곳 안 함 (fetch failed)");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  for (const [outage, fail] of [[12, 2], [40, 7]]) {
+    it(`즉시 거절(한 곳 5초)로 ${outage}초 끊겼다 돌아오면 안 멈추고, 못 받은 ${fail}곳만 저장 안 한다`, async () => {
+      const db = makeDb(20);
+      const { apts, result } = await run(db, (_, __, t) => (t < outage * 1000 ? "conn" : "ok"), { failMs: 5000 });
+      expect(apts).toBe(20);
+      expect([...db.transport.keys()]).toEqual(Array.from({ length: 20 - fail }, (_, k) => `ap-${fail + k + 1}`));
+      expect(result).toMatchObject({ ok: 20 - fail, fail });
+      expect(result.errorMessage).toBeNull(); // 40초 = 7연속 — 문턱 5 는 넘긴다, 60초 조건만 막는다
+    });
+  }
+
+  for (const how of ["오류로 돌려줌", "던짐"]) {
+    it(`DB 저장 실패(${how})는 차단기에 안 센다 — DB 1 + 카카오 4 는 5 가 아니다`, async () => {
+      const db = makeDb(8, [], (id) => {
+        if (id !== "ap-1") return null;
+        if (how === "던짐") throw new TypeError("fetch failed");
+        return { error: { message: "fetch failed" } };
+      });
+      const { apts, result } = await run(db, (i) => (i >= 2 && i <= 5 ? "conn" : "ok"));
+      expect(apts).toBe(8);
+      expect(result).toMatchObject({ ok: 3, fail: 5 });
+      expect(result.errorMessage).toBeNull();
+    });
+  }
+
+  it("중간에 다 받은 단지가 있으면 0 부터 다시 센다 · IC 에서 연결이 끊기면 KTX 는 안 부른다", async () => {
+    const db = makeDb(9);
+    const { calls, apts, result } = await run(db, (i, kind) => (i !== 5 && kind === "ic" ? "conn" : "ok"));
+    expect(apts).toBe(9);
+    expect(calls.filter((c) => c.endsWith("ktx"))).toEqual(["5:ktx"]);
+    expect(db.upserts).toEqual(["infra:ap-5", "transport:ap-5"]);
+    expect(result).toMatchObject({ ok: 1, fail: 8 });
+    expect(result.errorMessage).toBeNull();
+  });
+
+  it("429·5xx 재시도 소진은 저장만 안 하고 차단기엔 안 세진다 — 8곳 다 부른다", async () => {
+    const db = makeDb(8);
+    const { apts, result } = await run(db, () => "http");
+    expect(apts).toBe(8);
+    expect(db.upserts).toEqual([]);
+    expect(result).toMatchObject({ fail: 8 });
+    expect(result.errorMessage).toBeNull();
+  });
+
+  it("버스 파일만 못 받은 회차는 지금처럼 bus_routes 빈칸으로 저장하고, 다음 회차가 다시 고른다", async () => {
+    const db = makeDb(1);
+    const { result } = await run(db, () => "ok", { busFile: false });
+    expect(db.transport.get("ap-1")).toMatchObject({ subway_dist: 500, ic_dist: 1.2, ktx_dist: 3.4, bus_routes: null });
+    expect(result).toMatchObject({ status: "success", ok: 1, fail: 0 });
+    const next = await run(db, () => "ok");
+    expect(next.apts).toBe(1);
+    expect(db.transport.get("ap-1")?.bus_routes).toBe(0);
   });
 });
