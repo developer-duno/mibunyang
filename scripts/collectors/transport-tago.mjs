@@ -20,7 +20,7 @@
  *   node scripts/collectors/transport-tago.mjs --budget-min=180    (벽시계 예산 분 — 기본 180, 0=무제한)
  */
 import { parse } from "csv-parse/sync";
-import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, recordCollectorRun, createReporter, selectAll, budgetExceeded, haversineKm } from "./_shared.mjs";
+import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, recordCollectorRun, createReporter, selectAll, budgetExceeded, haversineKm, createConnectionBreaker, isConnectionFailure } from "./_shared.mjs";
 
 /**
  * @typedef {{ place_name?: string, category_name?: string, distance?: string|number, x?: string|number, y?: string|number }} KakaoDoc
@@ -534,7 +534,11 @@ export async function fetchExistingApartmentIds(sb) {
   return new Set(rows.map((r) => r.apartment_id).filter(Boolean));
 }
 
-async function main() {
+/** 카카오 연결 실패 단지가 이만큼 연속이면 회차를 멈춘다(2u 세션552 · schools-neis 와 같은 값). */
+const KAKAO_CONN_FAIL_LIMIT = 5;
+
+// export = 시험이 가짜 Supabase·카카오로 저장·집계를 재기 위해서(2u 세션552). CLI 진입은 아래 isCLI.
+export async function main() {
   if (!KAKAO_KEY) { logError(PHASE, "KAKAO_KEY 환경변수 필요"); process.exit(1); }
 
   const dryRun = process.argv.includes("--dry-run");
@@ -585,10 +589,12 @@ async function main() {
   let budgetHit = false;
   let subwayFailCount = 0, busFailCount = 0, icFailCount = 0, ktxFailCount = 0;
   let attemptedCount = 0;
+  const breaker = createConnectionBreaker(KAKAO_CONN_FAIL_LIMIT);
 
   for (let i = 0; i < targets.length; i++) {
     if (rpt.interrupted()) break;  // 세션 327: graceful shutdown (SIGTERM 받으면 다음 단지 처리 전 중단)
     if (budgetExceeded(startedAt, budgetMin)) { budgetHit = true; break; }  // 세션 496
+    if (breaker.tripped()) break;
     const apt = targets[i];
     attemptedCount++;
     try {
@@ -601,11 +607,15 @@ async function main() {
       let validICs = [];
       /** @type {KakaoDoc[]} */
       let validKTX = [];
+      // 카카오를 못 받았으면 여기 남는다 — 빈 배열은 「진짜 0건」(9999·99)이라 못 받은 것과 섞으면 안 된다(2u 세션552:
+      // 2026-12-11 카카오 연결이 안 된 회차가 5곳을 「지하철 없음」으로 저장하고 성공으로 끝났다).
+      /** @type {unknown} */
+      let kakaoErr = null;
 
       // 지하철역 (Kakao SW8 카테고리)
       try {
         subways = await searchKakaoCategory(apt.lat, apt.lng, "SW8", RADIUS.SUBWAY);
-      } catch (e) { subwayFailCount++; /* 빈 배열 유지 */ }
+      } catch (e) { subwayFailCount++; kakaoErr = e; }
       await sleep(100);
 
       // 버스 정류장 (파일 매칭 — 네트워크 호출 없음, 인메모리 그리드 조회만).
@@ -618,17 +628,25 @@ async function main() {
         busFailCount++;
       }
 
-      // 고속도로 IC (Kakao 키워드)
-      try {
-        validICs = await searchKakaoUntilMatch(apt.lat, apt.lng, "IC 나들목", RADIUS.IC, isValidIC);
-      } catch (e) { icFailCount++; /* 빈 배열 유지 */ }
-      await sleep(100);
+      // 고속도로 IC (Kakao 키워드) — 앞에서 연결이 안 됐으면 나머지 카카오 호출은 건너뛴다(한 번에 약 36초 헛기다림)
+      if (!isConnectionFailure(kakaoErr)) {
+        try {
+          validICs = await searchKakaoUntilMatch(apt.lat, apt.lng, "IC 나들목", RADIUS.IC, isValidIC);
+        } catch (e) { icFailCount++; kakaoErr = e; }
+        await sleep(100);
+      }
 
       // KTX역 (Kakao 키워드)
-      try {
-        validKTX = await searchKakaoUntilMatch(apt.lat, apt.lng, "KTX역", RADIUS.KTX, isValidStation);
-      } catch (e) { ktxFailCount++; /* 빈 배열 유지 */ }
-      await sleep(100);
+      if (!isConnectionFailure(kakaoErr)) {
+        try {
+          validKTX = await searchKakaoUntilMatch(apt.lat, apt.lng, "KTX역", RADIUS.KTX, isValidStation);
+        } catch (e) { ktxFailCount++; kakaoErr = e; }
+        await sleep(100);
+      }
+
+      // 하나라도 못 받았으면 저장하지 않는다 — 옛 값·옛 시계가 그대로라 다음 회차가 다시 고른다(fetchCollectedApartmentIds).
+      if (kakaoErr) throw kakaoErr;
+      breaker.success();
 
       const row = buildTransportRow({ apartmentId: apt.id, subways, busStops, validICs, validKTX });
 
@@ -648,6 +666,7 @@ async function main() {
     } catch (err) {
       logError(PHASE, `${apt.name}: ${err instanceof Error ? err.message : String(err)}`);
       rpt.fail();
+      breaker.failure(err);
     }
 
     if ((i + 1) % 30 === 0) log(PHASE, `진행: ${i + 1}/${targets.length}`);
@@ -657,9 +676,8 @@ async function main() {
     log(PHASE, `[budget] ${budgetMin}분 예산 초과 — 여기까지 수집분을 저장하고 종료. 남은 대상(신규 우선)은 다음 회차가 이어받음`);
   }
 
-  // 호출 실패 요약 (세션 496) — 4개 호출이 전부 try/catch 로 실패를 삼켜 8-06 TAGO 100%
-  // 장애 때도 collector_runs 는 정상 기록됐다. rpt.fail() 은 바꾸지 않고(부분 실패도 행은
-  // 저장되므로 exit code 의미를 지킨다) 요약 로그 1줄 + 임계 초과 시 경고만 추가한다.
+  // 호출 실패 요약 (세션 496) — 종류별로 몇 번 못 받았나. 카카오 실패는 위에서 그 단지를 실패로 세고 저장하지 않는다
+  // (2u 세션552). 버스 파일 실패는 bus_routes null 로 저장돼 다음 회차가 다시 하므로 여기 로그·경고로만 남긴다.
   log(PHASE, `호출 실패 요약: 지하철 ${subwayFailCount} · 버스 ${busFailCount} · IC ${icFailCount} · KTX ${ktxFailCount} (총 ${attemptedCount}건 시도)`);
   const highFailures = findHighFailureRates(
     { subway: subwayFailCount, bus: busFailCount, ic: icFailCount, ktx: ktxFailCount },
@@ -669,7 +687,9 @@ async function main() {
     logError(PHASE, `⚠️ ${label} 실패율 ${(rate * 100).toFixed(1)}% (${count}/${attemptedCount}) — 외부 API 장애 의심 (임계 50% 초과)`);
   }
 
-  const result = rpt.summary();
+  const stopped = breaker.tripped(targets.length - attemptedCount);
+  if (stopped) logError(PHASE, stopped);
+  const result = { ...rpt.summary(), errorMessage: stopped };
 
   await recordCollectorRun("transport-tago", result);
   if (result.fail > 0) process.exit(1);
