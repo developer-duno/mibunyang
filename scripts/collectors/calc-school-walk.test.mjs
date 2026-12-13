@@ -9,7 +9,7 @@
  * (needLookup)" 를 정확히 가르는지가 이 정정의 핵심이라 뮤테이션 대상이다.
  */
 import { readFileSync } from "node:fs";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 
 // _shared.mjs 모킹
 vi.mock("./_shared.mjs", async (importOriginal) => {
@@ -23,6 +23,7 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
     selectAll: vi.fn(),
     fetchWithRetry: vi.fn(),
     sleep: vi.fn(() => Promise.resolve()),
+    recordCollectorRun: vi.fn(), // 2u 세션553: main 을 돌리는 시험용(실제 DB 기록 0)
     createReporter: vi.fn(() => ({
       success: vi.fn(), fail: vi.fn(), skip: vi.fn(), interrupted: vi.fn(() => false),
       summary: vi.fn(() => ({ elapsed: "0.0", ok: 0, fail: 0, skip: 0, total: 0 })),
@@ -397,7 +398,7 @@ describe("카카오 재탐색 오류 — 절반 이상이면 실패로 센다 (�
     const body = COLLECTOR_SRC.slice(COLLECTOR_SRC.indexOf("async function main()"));
     expect(body).toMatch(/lookupErr\+\+;/);
     expect(body).toMatch(
-      /const lookupFailN = lookupErrorFailCount\(\{ found: lookupFound, none: lookupNone, err: lookupErr \}\);\s*if \(lookupFailN > 0\) rpt\.fail\(lookupFailN\);/,
+      /const lookupFailN = stopped \? lookupErr : lookupErrorFailCount\(\{ found: lookupFound, none: lookupNone, err: lookupErr \}\);\s*if \(lookupFailN > 0\) rpt\.fail\(lookupFailN\);/,
     );
   });
 
@@ -464,5 +465,153 @@ describe("학교명 판정 — 공유 모듈만 쓰고 로컬 복제본이 없�
     const neisSrc = readFileSync(new URL("./schools-neis.mjs", import.meta.url), "utf-8");
     expect(neisSrc).toMatch(/import \{[^}]*isSchoolPlace[^}]*isElementarySchoolDoc[^}]*\} from "\.\/_school-place\.mjs";/);
     expect(neisSrc).not.toMatch(/const\s+SCHOOL_SUFFIX_RE\s*=/);
+  });
+});
+
+// ── 2u 세션553: 카카오 연결 차단기 — main 을 가짜 DB·가짜 카카오로 끝까지 돌린다 ──────────
+// 사건 run 49054151299(2026-12-13): 231곳을 한 곳 약 37초씩 헛기다리다 잡 한도 60분에 잘려 직접 계산 몫도 저장 못 했다.
+describe("카카오 연결 차단기 — main (2u 세션553)", () => {
+  const originalArgv = process.argv;
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); process.argv = originalArgv; });
+
+  /**
+   * 재탐색 단지 n 곳(lat = 순번 · 지금 값 12분) + 직접 계산 7곳(350m = 5분 · 그중 2곳은 이미 5분) + 좌표불명 2곳(8분 · 이미 빈칸)을 가짜 시계로 돌린다.
+   * @param {number} n
+   * @param {(i: number, t: number) => "ok" | "zero" | "conn" | "busy" | "broken"} state 그 단지·그 시각(시작 뒤 ms)의 카카오
+   *   ok = 1,400m(20분) · zero = 정상 0건 · conn = 연결 실패 · busy = 429·5xx 재시도 소진 · broken = 200 인데 모양 깨짐
+   * @param {{ failMs?: number, dryRun?: boolean, key?: string }} [opts] failMs = 한 곳이 실패로 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초)
+   */
+  async function run(n, state, { failMs = 36_500, dryRun = false, key = "test-key" } = {}) {
+    if (dryRun) process.argv = [...originalArgv, "--dry-run"];
+    vi.stubEnv("KAKAO_KEY", key); // 모듈 상수라 불러오기 전에
+    vi.resetModules();
+    const mod = await import("./calc-school-walk.mjs");
+    const shared = await import("./_shared.mjs");
+    const actual = /** @type {typeof import("./_shared.mjs")} */ (await vi.importActual("./_shared.mjs"));
+    vi.mocked(shared.createReporter).mockImplementation(actual.createReporter);
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(/** @type {any} */ (() => undefined));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const pad = (/** @type {string} */ p, /** @type {number} */ i) => `${p}${String(i + 1).padStart(3, "0")}`;
+    const direct = Array.from({ length: 7 }, (_, i) => ({ id: pad("d", i), lat: 37, lng: 127, naver_school_walk_min: i < 2 ? 5 : 9, coord_shared: false }));
+    const lookup = Array.from({ length: n }, (_, i) => ({ id: pad("k", i), lat: i + 1, lng: 127, naver_school_walk_min: 12, coord_shared: false }));
+    const clear = [8, null].map((v, i) => ({ id: pad("c", i), lat: 37, lng: 127, naver_school_walk_min: v, coord_shared: true }));
+    vi.mocked(shared.selectAll).mockImplementation(/** @type {any} */ (async (/** @type {(s: any) => string} */ q) => {
+      const table = q({ from: (/** @type {string} */ t) => ({ select: () => t }) });
+      return table === "schools"
+        ? direct.map((a) => ({ apartment_id: a.id, nearby_schools: [{ type: "초", distance: 350 }] }))
+        : [...lookup, ...direct, ...clear];
+    }));
+    /** @type {Record<string, number | null>} */
+    const saved = {};
+    vi.mocked(shared.getSupabase).mockReturnValue(/** @type {any} */ ({
+      from: () => ({ update: (/** @type {{ naver_school_walk_min: number | null }} */ v) => ({ eq: async (/** @type {string} */ _c, /** @type {string} */ id) => { saved[id] = v.naver_school_walk_min; return { error: null }; } }) }),
+    }));
+    vi.useFakeTimers();
+    const t0 = Date.now();
+    const at = () => Date.now() - t0;
+    /** @type {number[]} */
+    const called = [];
+    vi.mocked(shared.fetchWithRetry).mockImplementation(/** @type {any} */ (async (/** @type {string} */ url) => {
+      const i = Number(new URL(url).searchParams.get("y"));
+      called.push(i);
+      const st = state(i, at());
+      if (st === "conn" || st === "busy") {
+        await new Promise((r) => setTimeout(r, failMs));
+        throw st === "conn" ? new TypeError("fetch failed") : new Error("fetchWithRetry: 3회 재시도 소진");
+      }
+      const documents = st === "ok" ? [{ place_name: `시험${i}초등학교`, category_name: "교육,학문 > 학교 > 초등학교", distance: "1400" }] : [];
+      return { json: async () => (st === "broken" ? { errorType: "x" } : { documents, meta: { is_end: true } }) };
+    }));
+    const done = mod.main();
+    await vi.runAllTimersAsync();
+    await done;
+    const rec = vi.mocked(shared.recordCollectorRun);
+    expect(rec).toHaveBeenCalledTimes(1);
+    return {
+      called: called.length, saved, result: rec.mock.calls[0][1], exitSpy, sec: at() / 1000,
+      lookupSaved: Object.keys(saved).filter((id) => id.startsWith("k")).length,
+    };
+  }
+  /** 카카오가 필요 없는 저장 — 바뀐 직접 계산 5곳 + 좌표불명 비움 1곳 */
+  const DIRECT_SAVED = { d003: 5, d004: 5, d005: 5, d006: 5, d007: 5, c001: null };
+
+  it("사고 꼴(한 곳 36.5초) 5연속 → 182.5초에 재탐색만 멈춤 · 직접 계산은 저장 · 재탐색 단지는 옛 값 · failure + 사유 · exit 1", async () => {
+    const { called, saved, result, exitSpy, sec } = await run(8, () => "conn");
+    expect(called).toBe(5);
+    expect(sec).toBe(182.5);
+    expect(saved).toEqual(DIRECT_SAVED);
+    expect(result).toMatchObject({ status: "failure", ok: 6, fail: 5, skip: 3 }); // 안 한 3곳은 어느 칸에도 없다(skip 3 = 안 바뀐 2 + 이미 빈칸 1)
+    expect(result.errorMessage).toBe("KAKAO_CONN_BREAKER 카카오 연결 실패 연속 5곳 — 남은 3곳 안 함 (fetch failed)");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  it("앞에서 많이 성공한 뒤 걸려도(오류 5/27 — 절반 규칙이면 0) 실패로 끝난다 · 찾은 곳은 저장", async () => {
+    const { called, lookupSaved, saved, result, exitSpy } = await run(31, (i) => (i <= 20 ? "ok" : i <= 22 ? "zero" : "conn"));
+    expect(called).toBe(27);
+    expect(lookupSaved).toBe(20);
+    expect(saved).toMatchObject({ ...DIRECT_SAVED, k001: 20 });
+    expect(result).toMatchObject({ status: "failure", ok: 26, fail: 5 });
+    expect(result.errorMessage).toContain("KAKAO_CONN_BREAKER 카카오 연결 실패 연속 5곳 — 남은 4곳 안 함");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  it("즉시 거절(한 곳 5초)로 40초 끊겼다 돌아오면 — 8연속이어도 60초 미만이라 끝까지 가고 성공", async () => {
+    const { called, lookupSaved, result, exitSpy } = await run(30, (_, t) => (t < 40_000 ? "conn" : "ok"), { failMs: 5000 });
+    expect(called).toBe(30);
+    expect(lookupSaved).toBe(22);
+    expect(result).toMatchObject({ status: "success", fail: 0 }); // 8/30 — 옛 절반 규칙 그대로
+    expect(result.errorMessage).toBeNull();
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  for (const back of /** @type {const} */ (["ok", "zero"])) {
+    it(`4연속 뒤 카카오가 답하면(${back}) 0 부터 다시 센다 — 안 걸린다`, async () => {
+      const { called, result } = await run(9, (i) => (i === 5 ? back : "conn"));
+      expect(called).toBe(9);
+      expect(result).toMatchObject({ status: "failure", fail: 8 }); // 절반 규칙으로 실패(한 번만 센다)
+      expect(result.errorMessage).toBeNull();
+    });
+  }
+
+  it("429·5xx 재시도 소진은 세지 않는다 — 8곳 다 부르고 사유 글 없음", async () => {
+    const { called, result } = await run(8, () => "busy");
+    expect(called).toBe(8);
+    expect(result).toMatchObject({ status: "failure", fail: 8 });
+    expect(result.errorMessage).toBeNull();
+  });
+
+  it("200 인데 모양이 깨진 응답은 「학교 없음」이 아니라 오류로 센다", async () => {
+    const { result } = await run(3, () => "broken");
+    expect(result).toMatchObject({ status: "failure", ok: 6, fail: 3 });
+    expect(result.errorMessage).toBeNull(); // 응답이 왔으니 연결 실패가 아니다
+  });
+
+  it("정상 0건은 오류가 아니다 — 성공 · 그 단지는 옛 값", async () => {
+    const { lookupSaved, result } = await run(3, () => "zero");
+    expect(result).toMatchObject({ status: "success", ok: 6, fail: 0 });
+    expect(lookupSaved).toBe(0);
+  });
+
+  it("KAKAO_KEY 없음 — 카카오 0번 · 직접 계산 저장 · exit 1(dry-run 은 exit 없음) 그대로", async () => {
+    const live = await run(8, () => "conn", { key: "" });
+    expect(live.called).toBe(0);
+    expect(live.saved).toEqual(DIRECT_SAVED);
+    expect(live.result).toMatchObject({ status: "success", ok: 6, fail: 0 });
+    expect(live.result.errorMessage).toBeNull();
+    expect(live.exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  it("dry-run — 저장 0 · 바뀔 수만 세고 exit 없음 · 열쇠가 없어도 exit 없음", async () => {
+    const { called, saved, result, exitSpy } = await run(4, () => "ok", { dryRun: true });
+    expect(called).toBe(4);
+    expect(saved).toEqual({});
+    expect(result).toMatchObject({ status: "success", ok: 10, fail: 0 });
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it("dry-run + KAKAO_KEY 없음 — exit 없음", async () => {
+    const { called, exitSpy } = await run(4, () => "ok", { dryRun: true, key: "" });
+    expect(called).toBe(0);
+    expect(exitSpy).not.toHaveBeenCalled();
   });
 });

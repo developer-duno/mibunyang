@@ -53,6 +53,8 @@ import {
   fetchWithRetry,
   sleep,
   createSemaphore,
+  createConnectionBreaker,
+  assertKakaoShape,
 } from "./_shared.mjs";
 import { isSchoolPlace, isElementarySchoolDoc } from "./_school-place.mjs";
 loadEnv();
@@ -67,6 +69,8 @@ const WALK_SPEED = 70; // m/분 (어린이 도보 속도)
 const KAKAO_KEY = process.env.KAKAO_KEY;
 const LOOKUP_RADIUS_M = 5000; // schools-neis.mjs 의 1,000m 보다 넓게 — 진짜 최근접을 찾기 위함
 const LOOKUP_SLEEP_MS = 100;
+/** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 재탐색만 멈춘다(2u 세션553 · schools·transport 와 같은 값). */
+const KAKAO_CONN_FAIL_LIMIT = 5;
 
 // ── 재척도 거울값 (schools-neis.mjs RESCALE_ANCHORS_MIRROR 관례 답습) ──────────
 // `.mjs` 는 `src/constants/scoringTiers.ts` 를 import 할 수 없어 dry-run 표시용으로만 값을
@@ -216,9 +220,8 @@ export function lookupErrorFailCount({ found, none, err }) {
 async function lookupWalkMinByKakao(lat, lng) {
   const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent("초등학교")}&x=${lng}&y=${lat}&radius=${LOOKUP_RADIUS_M}&sort=distance&size=15`;
   const res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` } });
-  const data = await res.json();
-  const docs = data?.documents || [];
-  const minDist = nearestElemFromKakaoDocs(docs);
+  const data = assertKakaoShape(await res.json(), "초등학교"); // 깨진 200 을 「학교 없음」으로 세지 않는다
+  const minDist = nearestElemFromKakaoDocs(data.documents);
   return calcWalkingMinutes(minDist);
 }
 
@@ -231,7 +234,8 @@ function bonusLabel(min) {
   return `${SCHOOL_WALK_FAR_ADJ_MIRROR}`;
 }
 
-async function main() {
+// export = 시험이 가짜 DB·카카오로 저장·집계를 재기 위해서(2u 세션553). CLI 진입은 아래 isCLI.
+export async function main() {
   const dryRun = process.argv.includes("--dry-run");
   if (dryRun) log(PHASE, "=== DRY-RUN 모드 ===");
   if (!KAKAO_KEY) logError(PHASE, "KAKAO_KEY 미설정 — direct 계산만 수행, 재탐색(needLookup)은 스킵합니다");
@@ -257,11 +261,16 @@ async function main() {
   /** @type {Array<{ id: string, walkMin: number, minDist: number }>} */
   const lookupResults = [];
   let lookupFound = 0, lookupNone = 0, lookupErr = 0;
+  // 사건 2026-12-13: 카카오 연결이 안 되는 날 231곳을 한 곳 약 37초씩 헛기다리다 잡 한도 60분에 잘려, 저장(아래)까지 못 갔다.
+  // 걸리면 이 고리만 끝낸다 — 직접 계산 저장은 그대로 하고, 남은 곳은 옛 값 그대로다.
+  const breaker = createConnectionBreaker(KAKAO_CONN_FAIL_LIMIT);
   if (KAKAO_KEY) {
     for (const apt of needLookup) {
       if (rpt.interrupted()) break;
+      if (breaker.tripped()) break;
       try {
         const walkMin = await lookupWalkMinByKakao(apt.lat, apt.lng);
+        breaker.success();
         if (walkMin != null) {
           lookupResults.push({ id: apt.id, walkMin, minDist: walkMin * WALK_SPEED });
           lookupFound++;
@@ -271,13 +280,17 @@ async function main() {
       } catch (err) {
         logError(PHASE, `${apt.id} 카카오 조회 실패: ${err instanceof Error ? err.message : String(err)}`);
         lookupErr++; // 세션598: "못 찾음"과 분리해 센다
+        breaker.failure(err);
       }
       await sleep(LOOKUP_SLEEP_MS);
     }
   }
   log(PHASE, `재탐색 결과: 찾음 ${lookupFound}건, 없음 ${lookupNone}건, 오류 ${lookupErr}건`);
+  const stopped = breaker.tripped(needLookup.length - lookupFound - lookupNone - lookupErr);
+  if (stopped) logError(PHASE, stopped);
   // 오류가 시도의 절반 이상이면 실패로 센다(→ status failure · 감시 ①). 그 아래는 로그만(세션598).
-  const lookupFailN = lookupErrorFailCount({ found: lookupFound, none: lookupNone, err: lookupErr });
+  // 차단기로 멈춘 회차는 비율과 상관없이 실패 — 안 한 단지는 fail·skip 에 넣지 않고 사유 글에만 적는다(infra-kakao 와 같음).
+  const lookupFailN = stopped ? lookupErr : lookupErrorFailCount({ found: lookupFound, none: lookupNone, err: lookupErr });
   if (lookupFailN > 0) rpt.fail(lookupFailN);
 
   // ── 변경분만 UPDATE 대상으로 (기존 값과 다른 것만) ──────────
@@ -361,7 +374,7 @@ async function main() {
 
   // 0건이어도 기록한다 — 기록이 없으면 "매칭될 게 없어서 0건" 과 "실행 자체가 없었던
   // 것"이 구분되지 않는다(이 수집기가 5개월간 겪은 사고 그 자체, industry-match 답습).
-  const result = rpt.summary();
+  const result = { ...rpt.summary(), errorMessage: stopped };
   await recordCollectorRun(PHASE, result);
   log(PHASE, "\n=== 완료 ===");
   // KAKAO_KEY 미설정으로 재탐색을 통째로 못 했으면(needLookup 존재) 부분 실행임을 알리기 위해
