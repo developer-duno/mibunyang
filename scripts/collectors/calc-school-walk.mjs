@@ -71,6 +71,12 @@ const LOOKUP_RADIUS_M = 5000; // schools-neis.mjs 의 1,000m 보다 넓게 — �
 const LOOKUP_SLEEP_MS = 100;
 /** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 재탐색만 멈춘다(2u 세션553 · schools·transport 와 같은 값). */
 const KAKAO_CONN_FAIL_LIMIT = 5;
+/**
+ * 재탐색 고리 전체 시간 상한(2u 세션554). 429·5xx 만 계속 오면 연결 실패가 아니라 차단기가 안 걸리는데,
+ * 231곳이면 약 55분이라 잡 한도 60분(backfill-new-apartments.yml phase2-calc)에 저장까지 잘릴 수 있다.
+ * 넘으면 재탐색만 멈추고 직접 계산은 저장 — 차단기로 멈춘 회차와 같이 실패로 센다.
+ */
+const LOOKUP_MAX_MS = 30 * 60_000;
 
 // ── 재척도 거울값 (schools-neis.mjs RESCALE_ANCHORS_MIRROR 관례 답습) ──────────
 // `.mjs` 는 `src/constants/scoringTiers.ts` 를 import 할 수 없어 dry-run 표시용으로만 값을
@@ -264,10 +270,13 @@ export async function main() {
   // 사건 2026-12-13: 카카오 연결이 안 되는 날 231곳을 한 곳 약 37초씩 헛기다리다 잡 한도 60분에 잘려, 저장(아래)까지 못 갔다.
   // 걸리면 이 고리만 끝낸다 — 직접 계산 저장은 그대로 하고, 남은 곳은 옛 값 그대로다.
   const breaker = createConnectionBreaker(KAKAO_CONN_FAIL_LIMIT);
+  const lookupStartAt = Date.now();
+  let timedOut = false;
   if (KAKAO_KEY) {
     for (const apt of needLookup) {
       if (rpt.interrupted()) break;
       if (breaker.tripped()) break;
+      if (Date.now() - lookupStartAt > LOOKUP_MAX_MS) { timedOut = true; break; }
       try {
         const walkMin = await lookupWalkMinByKakao(apt.lat, apt.lng);
         breaker.success();
@@ -286,10 +295,12 @@ export async function main() {
     }
   }
   log(PHASE, `재탐색 결과: 찾음 ${lookupFound}건, 없음 ${lookupNone}건, 오류 ${lookupErr}건`);
-  const stopped = breaker.tripped(needLookup.length - lookupFound - lookupNone - lookupErr);
+  const lookupLeft = needLookup.length - lookupFound - lookupNone - lookupErr;
+  const stopped = breaker.tripped(lookupLeft)
+    ?? (timedOut ? `카카오 재탐색 시간 상한 ${LOOKUP_MAX_MS / 60_000}분 넘음 — 남은 ${lookupLeft}곳 안 함 (오류 ${lookupErr}곳)` : null);
   if (stopped) logError(PHASE, stopped);
   // 오류가 시도의 절반 이상이면 실패로 센다(→ status failure · 감시 ①). 그 아래는 로그만(세션598).
-  // 차단기로 멈춘 회차는 비율과 상관없이 실패 — 안 한 단지는 fail·skip 에 넣지 않고 사유 글에만 적는다(infra-kakao 와 같음).
+  // 차단기·시간 상한으로 멈춘 회차는 비율과 상관없이 실패 — 안 한 단지는 fail·skip 에 넣지 않고 사유 글에만 적는다(infra-kakao 와 같음).
   const lookupFailN = stopped ? lookupErr : lookupErrorFailCount({ found: lookupFound, none: lookupNone, err: lookupErr });
   if (lookupFailN > 0) rpt.fail(lookupFailN);
 

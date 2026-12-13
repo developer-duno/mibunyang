@@ -580,6 +580,38 @@ describe("카카오 연결 차단기 — main (2u 세션553)", () => {
     expect(result.errorMessage).toBeNull();
   });
 
+  // 2u 세션554(PR #930 검사 🟡1): 연결 아닌 오류는 세지도, 0 으로 되돌리지도 않는다(_shared createConnectionBreaker 의 의도).
+  for (const other of /** @type {const} */ (["broken", "busy"])) {
+    it(`연결 실패 2 → 연결 아닌 오류(${other}) → 연결 실패 3 이면 연속 5곳으로 걸린다 — 끼어든 오류가 0 으로 되돌리지 않는다`, async () => {
+      const { called, result } = await run(8, (i) => (i === 3 ? other : i <= 6 ? "conn" : "ok"));
+      expect(called).toBe(6); // 되돌리면 3연속에서 멈추지 않고 7·8번(ok)까지 부른다
+      expect(result).toMatchObject({ status: "failure", fail: 6 });
+      expect(result.errorMessage).toBe("KAKAO_CONN_BREAKER 카카오 연결 실패 연속 5곳 — 남은 2곳 안 함 (fetch failed)");
+    });
+  }
+
+  // 2u 세션554(PR #930 검사 🟡2): 429·5xx 만 계속 오면 차단기가 안 걸린다 → 재탐색 고리 전체 시간 상한 30분.
+  it("앞 60곳 성공 뒤 429·5xx 만 와 30분을 넘으면 — 그 자리에서 멈춤 · 직접 계산·찾은 곳은 저장 · 오류가 절반 미만이어도 실패 + 사유 · exit 1", async () => {
+    const { called, lookupSaved, saved, result, exitSpy, sec } = await run(120, (i) => (i <= 60 ? "ok" : "busy"));
+    expect(called).toBe(110); // 실패 50곳 × 36.5초 = 1,825초 > 1,800초 (49곳까지는 1,788.5초라 한 곳 더 부른다)
+    expect(sec).toBe(1825);
+    expect(lookupSaved).toBe(60);
+    expect(saved).toMatchObject({ ...DIRECT_SAVED, k001: 20 });
+    expect(result).toMatchObject({ status: "failure", ok: 66, fail: 50, skip: 3 }); // 안 한 10곳은 어느 칸에도 없다
+    expect(result.errorMessage).toBe("카카오 재탐색 시간 상한 30분 넘음 — 남은 10곳 안 함 (오류 50곳)");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  it("같은 꼴이라도 29분 48.5초(실패 49곳)면 상한 안 — 끝까지 부르고 평소대로(오류 49/109 — 절반 미만이라 성공)", async () => {
+    const { called, lookupSaved, result, exitSpy, sec } = await run(109, (i) => (i <= 60 ? "ok" : "busy"));
+    expect(called).toBe(109);
+    expect(sec).toBe(1788.5);
+    expect(lookupSaved).toBe(60);
+    expect(result).toMatchObject({ status: "success", fail: 0 });
+    expect(result.errorMessage).toBeNull();
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
   it("200 인데 모양이 깨진 응답은 「학교 없음」이 아니라 오류로 센다", async () => {
     const { result } = await run(3, () => "broken");
     expect(result).toMatchObject({ status: "failure", ok: 6, fail: 3 });
