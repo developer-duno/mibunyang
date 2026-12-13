@@ -738,6 +738,7 @@ export function findTruePlaceholders(rows) {
  *   13초 차이로 살았다 — 운이었다.
  * - 상한: 재수집(`collect-naver-listings-incremental.yml`)은 05:30 시작이고 `transport-tago` 는
  *   **시작 시 대상 목록을 뜬다** → 05:30 직전 purge 는 그날 재수집을 놓친다.
+ *   교통이 다시 받는 500곳도 해당 — 도는 중에 좌표를 고치면 옛 좌표 값이 새 시각으로 저장돼 한 달쯤 남는다(2u 세션553).
  *
  * ⚠️ 창만으로는 부족하다 — 그날 배포가 실제로 끝났는지는 `deploySnapshotTakenToday` 가 본다.
  */
