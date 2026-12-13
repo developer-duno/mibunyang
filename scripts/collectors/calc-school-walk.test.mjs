@@ -398,7 +398,7 @@ describe("카카오 재탐색 오류 — 절반 이상이면 실패로 센다 (�
     const body = COLLECTOR_SRC.slice(COLLECTOR_SRC.indexOf("async function main()"));
     expect(body).toMatch(/lookupErr\+\+;/);
     expect(body).toMatch(
-      /const lookupFailN = stopped \? lookupErr : lookupErrorFailCount\(\{ found: lookupFound, none: lookupNone, err: lookupErr \}\);\s*if \(lookupFailN > 0\) rpt\.fail\(lookupFailN\);/,
+      /const lookupFailN = stopped \? Math\.max\(lookupErr, 1\) : lookupErrorFailCount\(\{ found: lookupFound, none: lookupNone, err: lookupErr \}\);\s*if \(lookupFailN > 0\) rpt\.fail\(lookupFailN\);/,
     );
   });
 
@@ -479,9 +479,9 @@ describe("카카오 연결 차단기 — main (2u 세션553)", () => {
    * @param {number} n
    * @param {(i: number, t: number) => "ok" | "zero" | "conn" | "busy" | "broken"} state 그 단지·그 시각(시작 뒤 ms)의 카카오
    *   ok = 1,400m(20분) · zero = 정상 0건 · conn = 연결 실패 · busy = 429·5xx 재시도 소진 · broken = 200 인데 모양 깨짐
-   * @param {{ failMs?: number, dryRun?: boolean, key?: string }} [opts] failMs = 한 곳이 실패로 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초)
+   * @param {{ failMs?: number, okMs?: number, dryRun?: boolean, key?: string }} [opts] failMs = 한 곳이 실패로 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초) · okMs = 답(ok·zero·broken)이 오기까지(기본 0)
    */
-  async function run(n, state, { failMs = 36_500, dryRun = false, key = "test-key" } = {}) {
+  async function run(n, state, { failMs = 36_500, okMs = 0, dryRun = false, key = "test-key" } = {}) {
     if (dryRun) process.argv = [...originalArgv, "--dry-run"];
     vi.stubEnv("KAKAO_KEY", key); // 모듈 상수라 불러오기 전에
     vi.resetModules();
@@ -519,6 +519,7 @@ describe("카카오 연결 차단기 — main (2u 세션553)", () => {
         await new Promise((r) => setTimeout(r, failMs));
         throw st === "conn" ? new TypeError("fetch failed") : new Error("fetchWithRetry: 3회 재시도 소진");
       }
+      if (okMs > 0) await new Promise((r) => setTimeout(r, okMs));
       const documents = st === "ok" ? [{ place_name: `시험${i}초등학교`, category_name: "교육,학문 > 학교 > 초등학교", distance: "1400" }] : [];
       return { json: async () => (st === "broken" ? { errorType: "x" } : { documents, meta: { is_end: true } }) };
     }));
@@ -607,6 +608,27 @@ describe("카카오 연결 차단기 — main (2u 세션553)", () => {
     expect(called).toBe(109);
     expect(sec).toBe(1788.5);
     expect(lookupSaved).toBe(60);
+    expect(result).toMatchObject({ status: "success", fail: 0 });
+    expect(result.errorMessage).toBeNull();
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  // 2u 세션554(PR #931 검사 🟡1): 오류 없이 느리기만 해도 상한에 걸리면 실패로 남아야 감시(① — exit 1)가 본다.
+  it("오류 0곳 · 한 곳 29초씩 느린 성공 → 63곳 뒤 상한에 멈춤 · 찾은 63곳 저장 · 오류 0곳이어도 실패 1 + 사유 · exit 1", async () => {
+    const { called, lookupSaved, result, exitSpy, sec } = await run(80, () => "ok", { okMs: 29_000 });
+    expect(called).toBe(63); // 쉬는 시간은 시험에서 0 — 62곳 × 29초 = 1,798초(상한 안) · 63곳 = 1,827초 → 64번째 머리에서 멈춤
+    expect(sec).toBe(1827);
+    expect(lookupSaved).toBe(63);
+    expect(result).toMatchObject({ status: "failure", fail: 1 });
+    expect(result.errorMessage).toBe("카카오 재탐색 시간 상한 30분 넘음 — 남은 17곳 안 함 (오류 0곳)");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  // 2u 세션554(PR #931 검사 🟡2): 마지막 단지가 상한을 넘기며 끝나면 남은 곳이 없으니 멈춘 것이 아니다(비교는 고리 머리에서).
+  it("경계 — 마지막 63번째가 상한을 넘기며 끝나면 남은 0곳 · 성공 · 사유 글 없음", async () => {
+    const { called, lookupSaved, result, exitSpy } = await run(63, () => "ok", { okMs: 29_000 });
+    expect(called).toBe(63);
+    expect(lookupSaved).toBe(63);
     expect(result).toMatchObject({ status: "success", fail: 0 });
     expect(result.errorMessage).toBeNull();
     expect(exitSpy).not.toHaveBeenCalled();
