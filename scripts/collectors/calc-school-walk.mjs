@@ -301,7 +301,8 @@ export async function main() {
   if (stopped) logError(PHASE, stopped);
   // 오류가 시도의 절반 이상이면 실패로 센다(→ status failure · 감시 ①). 그 아래는 로그만(세션598).
   // 차단기·시간 상한으로 멈춘 회차는 비율과 상관없이 실패 — 안 한 단지는 fail·skip 에 넣지 않고 사유 글에만 적는다(infra-kakao 와 같음).
-  const lookupFailN = stopped ? lookupErr : lookupErrorFailCount({ found: lookupFound, none: lookupNone, err: lookupErr });
+  // 오류 없이 느리기만 해 상한에 걸려도 최소 1 — 0 이면 성공으로 남아 어느 감시도 안 운다(2u 세션554 · #931 검사 🟡1).
+  const lookupFailN = stopped ? Math.max(lookupErr, 1) : lookupErrorFailCount({ found: lookupFound, none: lookupNone, err: lookupErr });
   if (lookupFailN > 0) rpt.fail(lookupFailN);
 
   // ── 변경분만 UPDATE 대상으로 (기존 값과 다른 것만) ──────────
