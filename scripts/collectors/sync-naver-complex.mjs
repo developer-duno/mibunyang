@@ -14,7 +14,7 @@
  *   node scripts/collectors/sync-naver-complex.mjs              (Supabase UPDATE)
  *   node scripts/collectors/sync-naver-complex.mjs --dry-run    (미리보기만)
  */
-import { loadEnv, getSupabase, getMibuyangSupabase, log, logError, stringSimilarity, createSemaphore, recordCollectorRun, selectAll, isPlausibleExclRatio, canUseComplexForExclRatio } from "./_shared.mjs";
+import { loadEnv, getSupabase, getMibuyangSupabase, log, logError, stringSimilarity, createSemaphore, recordCollectorRun, sleep, isPlausibleExclRatio, canUseComplexForExclRatio } from "./_shared.mjs";
 import { namesCompatible, pickNaverComplexForListing, isMovedIn } from "./_match-gates.mjs";
 
 /** @typedef {{ complex_no: string; complex_name: string | null; floor_area_ratio: number | null; total_parking_count: number | null; total_household_count: number | null; high_floor: number | null; has_pool: boolean | null; use_approve_ymd: string | null; latitude: number | null; longitude: number | null; heat_fuel_type: string | null; corridor_type: string | null; building_coverage_ratio: number | null; real_estate_type_name: string | null }} ComplexRow */
@@ -28,6 +28,37 @@ import { namesCompatible, pickNaverComplexForListing, isMovedIn } from "./_match
 loadEnv();
 
 const PHASE = "sync-naver";
+
+/** 읽기 한 쪽·쓰기 한 건의 시간 제한 — 없으면 node 기본 5분(2026-12-15 실측 308초)이고, 읽기는 supabase-js 가 네 번까지 해서 한 쪽에 20분 넘게 걸린다. */
+const REQUEST_TIMEOUT_MS = 60_000;
+/** 응답이 안 온 읽기를 다시 하기 전 기다림 — 처음 포함 3번. */
+const READ_RETRY_WAITS_MS = [2_000, 5_000];
+/** 응답 없는 쓰기가 연달아 이만큼이면 그 Phase 를 멈춘다 — 안 멈추면 3,600건 × 60초 ÷ 10 = 6시간. */
+const WRITE_STOP_STREAK = 30;
+
+/**
+ * 응답이 아예 안 온 실패인가(시간 초과·연결 끊김). DB 가 답한 오류(문법·statement timeout·값 문제)는 거짓.
+ * supabase-js 는 fetch 가 던진 것을 다시 던지지 않고 `{ error: { message: "이름: 내용" } }` 로 돌려준다.
+ * @param {{ message?: string } | null | undefined} error
+ * @returns {boolean}
+ */
+export function isNoAnswer(error) {
+  return /^(TimeoutError|AbortError|TypeError): /.test(error?.message ?? "");
+}
+
+/**
+ * 읽기 한 번 — 60초 제한, 응답이 안 왔을 때만 다시(2초·5초 쉬고 최대 3번). 끝내 안 되면 마지막 `{ error }` 그대로.
+ * @param {(signal: AbortSignal) => any} makeQuery  부를 때마다 조회를 새로 만든다 — 신호는 한 번 끊기면 다시 못 쓴다
+ * @returns {Promise<{ data: any; error: { message: string } | null }>}
+ */
+export async function readWithRetry(makeQuery) {
+  for (let i = 0; ; i++) {
+    const res = await makeQuery(AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+    if (!isNoAnswer(res.error) || i >= READ_RETRY_WAITS_MS.length) return res;
+    log(PHASE, `  읽기 응답 없음(${i + 1}번째) — ${READ_RETRY_WAITS_MS[i] / 1000}초 뒤 다시: ${res.error.message}`);
+    await sleep(READ_RETRY_WAITS_MS[i]);
+  }
+}
 
 /**
  * 전건 페이지네이션 fetch — 고유키 커서(keyset). PostgREST max_rows=1000 제한 우회.
@@ -43,9 +74,10 @@ const PHASE = "sync-naver";
  * timeout 위험이 있다(같은 룰 §2, 세션514 실측) → `desc: true` + lt 커서.
  * 실측: articles article_no 내림차순 76~213ms/페이지, cph id 오름차순 74ms.
  *
- * ⚠️ fail-open 계약 유지 — 1페이지라도 실패하면 throw 대신 `{ rows: 누적분, error }` 반환.
- * `_shared.mjs` 의 `selectAll` 은 throw(fail-close)라 여기 못 쓴다: articles fetch 가 죽어도
- * 다른 필드 동기화는 계속돼야 한다(graceful degradation).
+ * ⚠️ 1페이지라도 끝내 실패하면 throw 대신 `{ rows: 누적분, error }` 반환 — **어떻게 할지는 호출처가 정한다.**
+ * 반만 읽은 매물·시세로 계산하면 실제보다 적은 값을 쓰므로 main 은 난방 말고 전부 throw 한다(세션555).
+ * 각 페이지는 `readWithRetry` 로 읽는다(60초 제한 · 응답이 없을 때만 같은 페이지를 다시).
+ * 공용 `selectAll` 에는 이 제한이 없어 이 파일에서는 쓰지 않는다.
  *
  * @param {(sb: any) => any} buildQuery  - sb 받아 .from().select().eq()... 까지 빌드
  *   (.order/.limit/.lt/.gt 는 이 함수가 붙인다). **select 에 keyCol 을 반드시 포함**할 것 —
@@ -60,9 +92,11 @@ export async function fetchAllPages(buildQuery, sb, { keyCol, desc = false, page
   /** @type {any} */
   let cursor = null;
   for (;;) {
-    let q = buildQuery(sb).order(keyCol, { ascending: !desc }).limit(page);
-    if (cursor != null) q = desc ? q.lt(keyCol, cursor) : q.gt(keyCol, cursor);
-    const { data, error } = await q;
+    const { data, error } = await readWithRetry((signal) => {
+      const q = buildQuery(sb).abortSignal(signal).order(keyCol, { ascending: !desc }).limit(page);
+      if (cursor == null) return q;
+      return desc ? q.lt(keyCol, cursor) : q.gt(keyCol, cursor);
+    });
     if (error) return { rows, error: error.message };
     if (!data || data.length === 0) break;
     if (!(keyCol in data[0])) return { rows, error: `fetchAllPages: select 에 keyCol '${keyCol}' 누락` };
@@ -77,14 +111,46 @@ export async function fetchAllPages(buildQuery, sb, { keyCol, desc = false, page
   return { rows, error: null };
 }
 
+/** 이름 유사도 문턱 — 앞거르개와 최종 판정이 같은 값을 봐야 결과가 안 바뀐다. */
+const NAME_SIM_MIN = 0.6;
+
+/** @typedef {{ apt: AptBaseRow | AptUnsoldRow; len: number; chars: number[]; counts: number[] }} AptNameKey */
+
+/**
+ * 아파트 이름을 짝짓기 앞거르개용으로 한 번만 다듬어 둔다(공백 뺀 길이 · 글자별 개수).
+ * 공백 제거·글자 단위(UTF-16)는 `stringSimilarity` 와 같아야 한다 — 다르면 앞거르개가 진짜 짝을 버린다.
+ * @param {AptBaseRow[] | AptUnsoldRow[]} aptList
+ * @returns {AptNameKey[]}
+ */
+export function prepareAptNames(aptList) {
+  return /** @type {(AptBaseRow | AptUnsoldRow)[]} */ (aptList).map((apt) => {
+    const s = String(apt.name ?? "").replace(/\s+/g, "");
+    /** @type {Map<number, number>} */
+    const freq = new Map();
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      freq.set(c, (freq.get(c) ?? 0) + 1);
+    }
+    return { apt, len: s.length, chars: [...freq.keys()], counts: [...freq.values()] };
+  });
+}
+
+/** matchApartments 가 단지 이름의 글자별 개수를 잠깐 적는 판(호출 끝에 0 으로 되돌림) — 매번 새로 만들면 6.7만 번 × 128KB. */
+const cpxCharCounts = new Uint16Array(65536);
+
 /**
  * complex → apartment 매칭 (complex_links 우선, 이름 유사도 폴백)
+ *
+ * 이름 폴백은 단지 6.7만 × 아파트 3.6천 쌍이라 쌍마다 LCS 를 풀면 21분 걸렸다(2026-12-15 실측).
+ * 유사도 = 2×LCS/(두 길이 합)이고 LCS 는 짧은 쪽 길이도, 겹치는 글자 수도 넘지 못한다 → 그 위 한계가
+ * 문턱에 못 미치는 쌍은 LCS 를 풀지 않고 건너뛴다. 결과(짝·순서)는 전부 풀었을 때와 같다.
  * @param {ComplexRow} cpx
  * @param {AptBaseRow[] | AptUnsoldRow[]} aptList
  * @param {Map<string, string[]>} complexLinksMap
+ * @param {AptNameKey[]} [aptNames]  `prepareAptNames(aptList)` — 여러 번 부를 땐 한 번 만들어 넘긴다
  * @returns {(AptBaseRow | AptUnsoldRow)[]}
  */
-export function matchApartments(cpx, aptList, complexLinksMap) {
+export function matchApartments(cpx, aptList, complexLinksMap, aptNames = prepareAptNames(aptList)) {
   const nearbyIds = complexLinksMap.get(cpx.complex_no) || [];
   /** @type {(AptBaseRow | AptUnsoldRow)[]} */
   let matched = [];
@@ -93,11 +159,17 @@ export function matchApartments(cpx, aptList, complexLinksMap) {
   }
   if (matched.length === 0) {
     const cpxName = (cpx.complex_name || "").replace(/\([^)]*\)/g, "").trim();
-    for (const apt of /** @type {(AptBaseRow | AptUnsoldRow)[]} */ (aptList)) {
-      if (stringSimilarity(cpxName, apt.name) >= 0.6) {
-        matched.push(apt);
-      }
+    const key = cpxName.replace(/\s+/g, "");
+    for (let i = 0; i < key.length; i++) cpxCharCounts[key.charCodeAt(i)]++;
+    for (const { apt, len, chars, counts } of aptNames) {
+      const total = key.length + len;
+      if ((2 * Math.min(key.length, len)) / total < NAME_SIM_MIN) continue;
+      let shared = 0;
+      for (let k = 0; k < chars.length; k++) shared += Math.min(cpxCharCounts[chars[k]], counts[k]);
+      if ((2 * shared) / total < NAME_SIM_MIN) continue;
+      if (stringSimilarity(cpxName, apt.name) >= NAME_SIM_MIN) matched.push(apt);
     }
+    for (let i = 0; i < key.length; i++) cpxCharCounts[key.charCodeAt(i)] = 0;
   }
   return matched;
 }
@@ -232,21 +304,37 @@ export function withinMatchRange(apt, cpx) {
  * @param {AptUpdate[]} updates
  * @param {string} label  실패 로그 접두어 (Phase 구분)
  * @returns {Promise<{ ok: number, fail: number }>} 성공·실패 건수 (collector_runs fail 집계용)
+ * @throws 응답 없는 쓰기(한 건 60초 초과·연결 끊김)가 연달아 `WRITE_STOP_STREAK` 건이면 — 나머지는 시작하지 않는다.
+ *   DB 가 답한 오류는 지금처럼 fail 로만 센다(답이 왔으니 연속도 끊긴다).
  */
 export async function flushUpdates(sb, updates, label) {
   if (updates.length === 0) return { ok: 0, fail: 0 };
   const BATCH = 200;
   let ok = 0, fail = 0;
+  let noAnswerStreak = 0, stopped = false;
   for (let i = 0; i < updates.length; i += BATCH) {
     const slice = updates.slice(i, i + BATCH);
     const limit = createSemaphore(10);
     const results = await Promise.all(
-      slice.map((u) => limit(async () => await sb.from("apartments").update(u.row).eq("id", u.id)))
+      // 신호는 limit 안에서 만든다 — 밖에서 만들면 줄 서서 기다린 시간까지 제한에 들어간다.
+      slice.map((u) => limit(async () => {
+        if (stopped) return null;
+        const res = await sb.from("apartments").update(u.row).eq("id", u.id).abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+        noAnswerStreak = isNoAnswer(res.error) ? noAnswerStreak + 1 : 0;
+        // 한 번 멈추면 그대로 — 같이 떠 있던 쓰기 하나가 늦게 성공해도 이어 쓰지 않는다.
+        if (noAnswerStreak >= WRITE_STOP_STREAK) stopped = true;
+        return res;
+      }))
     );
     for (let j = 0; j < results.length; j++) {
-      const { error } = /** @type {{ error: { message: string } | null }} */ (results[j]);
+      const res = /** @type {{ error: { message: string } | null } | null} */ (results[j]);
+      if (!res) continue;
+      const { error } = res;
       if (error) { logError(PHASE, `  ${slice[j].name} ${label ? label + " " : ""}UPDATE 실패: ${error.message}`); fail++; }
       else ok++;
+    }
+    if (stopped) {
+      throw new Error(`${label ? label + " " : ""}UPDATE 응답 없음 연속 ${WRITE_STOP_STREAK}건 — 쓰기 중단(성공 ${ok} · 실패 ${fail} · 안 함 ${updates.length - ok - fail})`);
     }
   }
   return { ok, fail };
@@ -263,6 +351,9 @@ export async function main(opts = {}) {
 
   // collector_runs 집계 (텔레그램 감시 편입, 세션 373) — 조건부 블록 밖 최상위 선언.
   const startedAt = new Date().toISOString();
+  const startMs = Date.now();
+  /** 단계 로그 — 끝에 시작부터 지난 초를 붙인다(회차가 끊겨도 어디서 오래 걸렸는지 로그만으로 보이게). @param {string} msg */
+  const logStep = (msg) => log(PHASE, `${msg} (+${((Date.now() - startMs) / 1000).toFixed(1)}s)`);
   let totalOk = 0, totalFail = 0;
   let runStatus = "success";
   /** @type {string | null} */
@@ -275,16 +366,14 @@ export async function main(opts = {}) {
   // 1. complexes에서 유용한 필드가 있는 데이터 조회
   // 세션534: 무정렬 OFFSET → 고유키(complex_no) 커서 (unordered-pagination-loses-rows.md §1).
   // ⚠️ complexes 는 id 컬럼이 없다 — 고유키는 complex_no. 6.4만행이라 3페이지 경계 유실 위험.
-  const PAGE = 1000;
-  /** @type {ComplexRow[]} */
-  const complexes = /** @type {ComplexRow[]} */ (
-    await selectAll(
-      (s) => s.from("complexes").select("complex_no, complex_name, floor_area_ratio, total_parking_count, total_household_count, high_floor, has_pool, use_approve_ymd, latitude, longitude, heat_fuel_type, corridor_type, building_coverage_ratio, real_estate_type_name"),
-      sbMibunyang,
-      "complex_no",
-    )
+  const { rows: complexRows, error: cxErr } = await fetchAllPages(
+    (s) => s.from("complexes").select("complex_no, complex_name, floor_area_ratio, total_parking_count, total_household_count, high_floor, has_pool, use_approve_ymd, latitude, longitude, heat_fuel_type, corridor_type, building_coverage_ratio, real_estate_type_name"),
+    sbMibunyang,
+    { keyCol: "complex_no" },
   );
-  log(PHASE, `complexes: ${complexes.length}건`);
+  if (cxErr) throw new Error(`complexes 조회 실패: ${cxErr}`);
+  const complexes = /** @type {ComplexRow[]} */ (complexRows);
+  logStep(`complexes: ${complexes.length}건`);
 
   // 1-b. articles에서 complex_no별 최다 빈도 heating_type 집계
   // 세션534: .range 도 .limit 도 없던 생 쿼리 → PostgREST 가 1000행에서 조용히 잘랐다.
@@ -299,11 +388,12 @@ export async function main(opts = {}) {
     { keyCol: "article_no", desc: true },
   );
 
-  if (hErr) logError(PHASE, `articles heating 조회 실패: ${hErr}`);
+  // 최다 빈도는 전부 읽어야 맞다 — 반만 읽은 표본의 1등은 진짜 1등이 아닐 수 있고, 난방은 빈칸에만 써서 한 번 틀리면 남는다.
+  if (hErr) logError(PHASE, `articles heating 조회 실패 — 이번 회차는 난방을 채우지 않음: ${hErr}`);
 
   /** @type {Record<string, string>} */
   const heatingByComplex = {};
-  if (heatingRows) {
+  if (!hErr) {
     /** @type {Record<string, Record<string, number>>} */
     const freq = {};
     for (const r of /** @type {Array<{ complex_no: string; heating_type: string }>} */ (heatingRows)) {
@@ -318,10 +408,11 @@ export async function main(opts = {}) {
   // complex_links 조회 (mibunyang 스키마)
   /** @type {Map<string, string[]>} */
   const complexLinksMap = new Map();
-  const { data: complexLinks, error: clErr } = await sbMibunyang
+  const { data: complexLinks, error: clErr } = await readWithRetry((signal) => sbMibunyang
     .from("complex_links")
     .select("complex_no, apartment_id")
-    .range(0, 49999);
+    .abortSignal(signal)
+    .range(0, 49999));
 
   if (clErr) {
     log(PHASE, `complex_links 미사용 (이름 유사도 매칭으로 폴백)`);
@@ -334,19 +425,18 @@ export async function main(opts = {}) {
   }
   log(PHASE, `complex_links: ${complexLinksMap.size}개 단지 매핑`);
 
-  log(PHASE, `heating_type 집계: ${Object.keys(heatingByComplex).length}개 단지`);
+  logStep(`heating_type 집계: ${Object.keys(heatingByComplex).length}개 단지`);
 
   // 2. apartments 조회 — 세션534: 무정렬 OFFSET → 고유키(id) 커서
   // (unordered-pagination-loses-rows.md §1). 3페이지 경계에서의 행 유실 차단.
-  /** @type {AptBaseRow[]} */
-  const apartments = /** @type {AptBaseRow[]} */ (
-    await selectAll(
-      (s) => s.from("apartments").select("id, name, lat, lng, floor_area_ratio, parking_ratio, max_floor, has_pool, heating, exclusive_ratio, quake_design, view, sunlight, heat_fuel, corridor_type, building_coverage_ratio, completion"),
-      sbMibunyang,
-      "id",
-    )
+  const { rows: aptRows, error: aptErr } = await fetchAllPages(
+    (s) => s.from("apartments").select("id, name, lat, lng, floor_area_ratio, parking_ratio, max_floor, has_pool, heating, exclusive_ratio, quake_design, view, sunlight, heat_fuel, corridor_type, building_coverage_ratio, completion"),
+    sbMibunyang,
+    { keyCol: "id" },
   );
-  log(PHASE, `apartments: ${apartments.length}건`);
+  if (aptErr) throw new Error(`apartments 조회 실패: ${aptErr}`);
+  const apartments = /** @type {AptBaseRow[]} */ (aptRows);
+  logStep(`apartments: ${apartments.length}건`);
 
   // articles 통합 조회 (1회 전건 fetch → Phase 1/2/3b/4 공유) — 같은 is_active=true 전건을
   // 4번 따로 읽던 것을 8컬럼 1회로 통합 (fetch ~16분 → ~4분). 매칭 캐시(아래)와 독립.
@@ -358,8 +448,9 @@ export async function main(opts = {}) {
     sbMibunyang,
     { keyCol: "article_no", desc: true },
   );
-  if (artFetchErr) logError(PHASE, `articles 통합 조회 실패: ${artFetchErr}`);
-  log(PHASE, `articles 통합: ${allArticles.length}건`);
+  // 반만 읽은 매물로는 매물 수·층수·관리비가 실제보다 적거나 틀리게 계산된다 → 쓰지 않고 회차 실패(세션555).
+  if (artFetchErr) throw new Error(`articles 통합 조회 실패: ${artFetchErr}`);
+  logStep(`articles 통합: ${allArticles.length}건`);
 
   /** @type {Record<string, ArticleAreaRow[]>} */
   const articlesByComplex = {};
@@ -374,11 +465,13 @@ export async function main(opts = {}) {
   // 1회만 계산해 공유 (3패스 → 1패스).
   /** @type {Map<string, string[]>} */
   const matchCache = new Map();
+  logStep("\n── Phase 1: 이름 짝짓기 + 단지정보 ──");
+  const aptNames = prepareAptNames(apartments);
   for (const cpx of complexes) {
-    const matched = matchApartments(cpx, apartments, complexLinksMap);
+    const matched = matchApartments(cpx, apartments, complexLinksMap, aptNames);
     if (matched.length > 0) matchCache.set(cpx.complex_no, matched.map(a => a.id));
   }
-  log(PHASE, `매칭 캐시: ${matchCache.size}개 단지 (이후 Phase 재사용)`);
+  logStep(`매칭 캐시: ${matchCache.size}개 단지 (이후 Phase 재사용)`);
 
   /**
    * id → apt 인덱스 (캐시된 id 로 각 Phase 의 aptList 에서 O(1) 룩업)
@@ -541,21 +634,17 @@ export async function main(opts = {}) {
     }
   }
 
+  logStep(`Phase 1 쓰기 시작: ${phase1Updates.length}건`);
   const r1 = await flushUpdates(sbMibunyang, phase1Updates, "");
   updated += r1.ok; totalFail += r1.fail;
-  log(PHASE, `\n=== Phase 1 완료: 단지정보 갱신 ${updated}, 건너뜀 ${skipped} ===`);
+  logStep(`\n=== Phase 1 완료: 단지정보 갱신 ${updated}, 건너뜀 ${skipped} ===`);
   totalOk += updated;
 
   // ── Phase 2: articles 매물 수 집계 → unsold / unsold_rate 업데이트 ──
   // (통합 fetch 한 allArticles 재사용 — trade_type_name 만 읽음)
-  log(PHASE, "\n── Phase 2: 매물 수 기반 미분양 추정 ──");
+  logStep("\n── Phase 2: 매물 수 기반 미분양 추정 ──");
 
-  // 통합 fetch 실패/부분 시 매물 수가 과소 집계되어 unsold/unsold_rate(핵심 미분양 지표)가
-  // silent 하게 작아짐 → Phase 2 만 스킵 (변경 전 `if(artErr){skip}` 동작 복원).
-  // 다른 Phase(전용률/조망/일조/시세/층수/관리비)는 "계산값 있을 때만 write" 가드라 부분 진행 무해.
-  if (artFetchErr) {
-    logError(PHASE, "Phase 2 스킵 — articles 통합 조회 실패로 매물수 과소 집계 위험");
-  } else {
+  {
     // 집계: { complex_no: { sell, jeonse, wolse } }
     /** @type {Record<string, { sell: number; jeonse: number; wolse: number }>} */
     const counts = {};
@@ -568,31 +657,16 @@ export async function main(opts = {}) {
     log(PHASE, `active 매물 집계: ${Object.keys(counts).length}개 단지`);
 
     // apartments 재조회 (unsold 관련 필드, 페이지네이션)
-    /** @type {AptUnsoldRow[]} */
-    const aptsForUnsold = [];
-    /** @type {string | null} */
-    let aErr2Msg = null;
-    // 세션534: 무정렬 OFFSET → 고유키(id) 손제작 커서 (unordered-pagination-loses-rows.md §1).
-    // fail-open(에러 시 break·throw 안 함)을 유지해야 해서 selectAll(throw) 대신 손제작.
-    /** @type {any} */
-    let cursorU = null;
-    while (true) {
-      let q = sbMibunyang
-        .from("apartments")
-        .select("id, name, units, unsold, unsold_rate, naver_sell_count, naver_jeonse_count, naver_wolse_count")
-        .order("id", { ascending: true })
-        .limit(PAGE);
-      if (cursorU != null) q = q.gt("id", cursorU);
-      const { data: page, error: aErr2 } = await q;
-      if (aErr2) { aErr2Msg = aErr2.message; logError(PHASE, `apartments 재조회 실패: ${aErr2Msg}`); break; }
-      if (!page) break;
-      aptsForUnsold.push(.../** @type {AptUnsoldRow[]} */ (page));
-      if (page.length < PAGE) break;
-      cursorU = page[page.length - 1].id;
-    }
+    const { rows: aptsForUnsoldRows, error: aErr2 } = await fetchAllPages(
+      (s) => s.from("apartments").select("id, name, units, unsold, unsold_rate, naver_sell_count, naver_jeonse_count, naver_wolse_count"),
+      sbMibunyang,
+      { keyCol: "id" },
+    );
+    if (aErr2) throw new Error(`apartments(매물수) 재조회 실패: ${aErr2}`);
+    const aptsForUnsold = /** @type {AptUnsoldRow[]} */ (aptsForUnsoldRows);
 
     if (aptsForUnsold.length === 0) {
-      logError(PHASE, `apartments 재조회 실패: ${aErr2Msg ?? "데이터 없음"}`);
+      logError(PHASE, "apartments 재조회 실패: 데이터 없음");
     } else {
       let unsoldUpdated = 0;
       /** @type {AptUpdate[]} */
@@ -664,9 +738,10 @@ export async function main(opts = {}) {
         phase2Updates.push({ id: apt.id, name: apt.name, row });
       }
 
+      logStep(`Phase 2 쓰기 시작: ${phase2Updates.length}건`);
       const r2 = await flushUpdates(sbMibunyang, phase2Updates, "매물수");
       unsoldUpdated += r2.ok; totalFail += r2.fail;
-      log(PHASE, `Phase 2 완료: 매물수 기반 갱신 ${unsoldUpdated}건`);
+      logStep(`Phase 2 완료: 매물수 기반 갱신 ${unsoldUpdated}건`);
       totalOk += unsoldUpdated;
     }
   }
@@ -675,7 +750,7 @@ export async function main(opts = {}) {
   log(PHASE, `공간 그리드: ${Object.keys(spatialGrid.grid).length}개 셀`);
 
   // ── Phase 3: 시세/통계 → naver_* 필드 동기화 ──
-  log(PHASE, "\n── Phase 3: 시세/통계 → naver_* 필드 동기화 ──");
+  logStep("\n── Phase 3: 시세/통계 → naver_* 필드 동기화 ──");
 
   // 3-a. complex_price_history 조회 (최근 데이터) — 고유키(id) 커서 페이지네이션
   // 세션534: 38.5만행. 무정렬 OFFSET 이면 페이지마다 다른 표본을 받는다.
@@ -685,7 +760,7 @@ export async function main(opts = {}) {
     { keyCol: "id" },
   );
 
-  if (prErr) logError(PHASE, `price_history 조회 실패: ${prErr}`);
+  if (prErr) throw new Error(`price_history 조회 실패: ${prErr}`);
 
   // price_avg를 complex_no + trade_type별로 그룹핑
   /** @type {Record<string, { A1: number[]; B1: number[] }>} */
@@ -698,7 +773,7 @@ export async function main(opts = {}) {
       else if (r.trade_type === "B1") priceByComplex[r.complex_no].B1.push(r.price_avg);
     }
   }
-  log(PHASE, `시세 데이터: ${Object.keys(priceByComplex).length}개 단지`);
+  logStep(`시세 데이터: ${Object.keys(priceByComplex).length}개 단지`);
 
   // 3-b. articles floor_info 집계 (통합 fetch 한 allArticles 재사용 — floor_info 만 읽음.
   // parseFloor(null)=null 이 아래 continue 로 스킵되므로 not-null 필터 불필요)
@@ -713,37 +788,27 @@ export async function main(opts = {}) {
   log(PHASE, `층수 데이터: ${Object.keys(floorByComplex).length}개 단지`);
 
   // 3-c. apartments 재조회 (naver_* 필드, 페이지네이션)
-  /** @type {AptNaverRow[]} */
-  const aptsForNaver = [];
-  /** @type {string | null} */
-  let aErr3Msg = null;
-  // 세션534: 무정렬 OFFSET → 고유키(id) 손제작 커서 (unordered-pagination-loses-rows.md §1).
-  // fail-open(에러 시 break·throw 안 함)을 유지해야 해서 selectAll(throw) 대신 손제작.
-  /** @type {any} */
-  let cursorN = null;
-  while (true) {
-    let q = sbMibunyang
-      .from("apartments")
-      .select("id, name, lat, lng, naver_nearby_median, naver_nearby_avg, naver_jeonse_rate, naver_build_year, naver_avg_floor, naver_nearby_count, naver_fetched_at")
-      .order("id", { ascending: true })
-      .limit(PAGE);
-    if (cursorN != null) q = q.gt("id", cursorN);
-    const { data: page, error: aErr3 } = await q;
-    if (aErr3) { aErr3Msg = aErr3.message; logError(PHASE, `apartments naver 재조회 실패: ${aErr3Msg}`); break; }
-    if (!page) break;
-    aptsForNaver.push(.../** @type {AptNaverRow[]} */ (page));
-    if (page.length < PAGE) break;
-    cursorN = page[page.length - 1].id;
-  }
+  const { rows: aptsForNaverRows, error: aErr3 } = await fetchAllPages(
+    (s) => s.from("apartments").select("id, name, lat, lng, naver_nearby_median, naver_nearby_avg, naver_jeonse_rate, naver_build_year, naver_avg_floor, naver_nearby_count, naver_fetched_at"),
+    sbMibunyang,
+    { keyCol: "id" },
+  );
+  if (aErr3) throw new Error(`apartments(naver) 재조회 실패: ${aErr3}`);
+  const aptsForNaver = /** @type {AptNaverRow[]} */ (aptsForNaverRows);
 
   if (aptsForNaver.length === 0) {
-    logError(PHASE, `apartments 재조회 실패: ${aErr3Msg ?? "데이터 없음"}`);
+    logError(PHASE, "apartments 재조회 실패: 데이터 없음");
   } else {
     let naverUpdated = 0;
     /** @type {AptUpdate[]} */
     const phase3Updates = [];
     /** @type {Set<string>} */
     const seen = new Set();
+    // complex_no → 단지. 같은 번호가 둘이면 먼저 나온 것(옛 `complexes.find` 와 같은 뜻).
+    // 옛 코드는 아파트마다·주변 단지마다 6.7만 개를 처음부터 훑어 계산만 753초 걸렸다(2026-12-15 실측).
+    /** @type {Map<string, ComplexRow>} */
+    const complexByNo = new Map();
+    for (const c of complexes) if (!complexByNo.has(c.complex_no)) complexByNo.set(c.complex_no, c);
 
     for (const apt of aptsForNaver) {
       if (seen.has(apt.id)) continue;
@@ -785,7 +850,7 @@ export async function main(opts = {}) {
         /** @type {number[]} */
         const years = [];
         for (const cno of allCnos) {
-          const c = complexes.find(x => x.complex_no === cno);
+          const c = complexByNo.get(cno);
           if (c?.use_approve_ymd) {
             const y = parseInt(String(c.use_approve_ymd).slice(0, 4));
             if (y > 1970 && y < 2040) years.push(y);
@@ -823,15 +888,16 @@ export async function main(opts = {}) {
         phase3Updates.push({ id: apt.id, name: apt.name, row });
       }
 
+    logStep(`Phase 3 쓰기 시작: ${phase3Updates.length}건`);
     const r3 = await flushUpdates(sbMibunyang, phase3Updates, "naver");
     naverUpdated += r3.ok; totalFail += r3.fail;
-    log(PHASE, `Phase 3 완료: 시세/통계 갱신 ${naverUpdated}건`);
+    logStep(`Phase 3 완료: 시세/통계 갱신 ${naverUpdated}건`);
     totalOk += naverUpdated;
   }
 
   // ── Phase 4: articles 집계 → apartments (관리비, 방향) ──────
   {
-    log(PHASE, "\n── Phase 4: 관리비/방향 집계 ──");
+    logStep("\n── Phase 4: 관리비/방향 집계 ──");
 
     // complex_no → apartment_id 매핑이 이미 Phase 2에서 구축됨
     // articles 관리비 평균·방향 최빈값 집계 (통합 fetch 한 allArticles 재사용 —
@@ -895,14 +961,15 @@ export async function main(opts = {}) {
         phase4Updates.push({ id: apt.id, name: apt.name, row });
       }
 
+      logStep(`Phase 4 쓰기 시작: ${phase4Updates.length}건`);
       const r4 = await flushUpdates(sbMibunyang, phase4Updates, "Phase4");
       phase4Updated += r4.ok; totalFail += r4.fail;
-      log(PHASE, `Phase 4 완료: 관리비/방향 갱신 ${phase4Updated}건`);
+      logStep(`Phase 4 완료: 관리비/방향 갱신 ${phase4Updated}건`);
       totalOk += phase4Updated;
     }
   }
 
-  log(PHASE, "\n=== 전체 동기화 완료 ===");
+  logStep("\n=== 전체 동기화 완료 ===");
   } catch (/** @type {unknown} */ err) {
     runStatus = "failure";
     errMsg = err instanceof Error ? err.message : String(err);
