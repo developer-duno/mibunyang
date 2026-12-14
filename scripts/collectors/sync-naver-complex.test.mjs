@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { createClient } from "@supabase/supabase-js";
 
 // _shared.mjs 모킹 — stringSimilarity는 실제 구현 사용
 vi.mock("./_shared.mjs", async (importOriginal) => {
@@ -19,13 +20,14 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
     recordCollectorRun: vi.fn(),
     log: vi.fn(),
     logError: vi.fn(),
+    sleep: vi.fn(), // 다시 읽기 전 기다림 — 시험은 실제로 기다리지 않는다
     stringSimilarity: orig.stringSimilarity,
   };
 });
 
-const { matchApartments, median, parseFloor, buildSpatialGrid, findNearbyComplexes, fetchAllPages, flushUpdates, main, distanceM, withinMatchRange, MATCH_MAX_M } =
+const { matchApartments, median, parseFloor, buildSpatialGrid, findNearbyComplexes, fetchAllPages, flushUpdates, main, distanceM, withinMatchRange, MATCH_MAX_M, prepareAptNames, isNoAnswer, readWithRetry } =
   await import("./sync-naver-complex.mjs");
-const { getMibuyangSupabase, recordCollectorRun } = /** @type {any} */ (await import("./_shared.mjs"));
+const { getMibuyangSupabase, recordCollectorRun, log, logError, sleep, stringSimilarity } = /** @type {any} */ (await import("./_shared.mjs"));
 
 // ── 팩토리 ───────────────────────────────────────────────────
 /**
@@ -170,6 +172,86 @@ describe("matchApartments", () => {
     const result = matchApartments(cpx, apts, linksMap);
     // nearbyIds가 빈 배열이므로 matched.length === 0 → 이름 매칭 폴백
     expect(result.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// ── 앞거르개 = 결과 불변 (세션555 속도 개선) ─────────────────────
+// 앞거르개(길이·글자 겹침 위 한계)는 느린 LCS 를 덜 부르려는 것뿐이라, 쌍을 전부 LCS 로 푼 옛 구현과
+// 짝·순서·중복까지 같아야 한다. 아래 `matchAllPairs` 는 옛 구현 원형 — 새 코드에 맞춰 고치지 않는다.
+describe("matchApartments 앞거르개 — 옛 전수 비교와 결과 동일", () => {
+  /** @param {any} cpx @param {any[]} aptList @param {Map<string, string[]>} linksMap */
+  function matchAllPairs(cpx, aptList, linksMap) {
+    const nearbyIds = linksMap.get(cpx.complex_no) || [];
+    let matched = [];
+    if (nearbyIds.length > 0) matched = aptList.filter((a) => nearbyIds.includes(a.id));
+    if (matched.length === 0) {
+      const cpxName = (cpx.complex_name || "").replace(/\([^)]*\)/g, "").trim();
+      for (const apt of aptList) {
+        if (stringSimilarity(cpxName, apt.name) >= 0.6) matched.push(apt);
+      }
+    }
+    return matched;
+  }
+
+  /**
+   * 두 구현의 짝을 [단지 번호, 아파트 id 들] 로 펴서 돌려준다. 새 구현은 main 처럼 다듬은 이름을 한 번만 만든다.
+   * @param {(string | null | undefined)[]} cpxNames @param {(string | null | undefined)[]} aptNames
+   */
+  function bothWays(cpxNames, aptNames) {
+    const cpxs = cpxNames.map((n, i) => makeComplex(`C${i}`, /** @type {any} */ (n)));
+    const apts = aptNames.map((n, i) => makeApt(`A${i}`, /** @type {any} */ (n)));
+    const links = new Map([["C0", ["A1", "A0"]], ["C1", ["없는아이디"]]]);
+    const prepared = prepareAptNames(apts);
+    return {
+      old: cpxs.map((c) => [c.complex_no, matchAllPairs(c, apts, links).map((a) => a.id)]),
+      now: cpxs.map((c) => [c.complex_no, matchApartments(c, apts, links, prepared).map((a) => a.id)]),
+    };
+  }
+  const pairCount = (/** @type {any[][]} */ r) => r.reduce((n, [, ids]) => n + ids.length, 0);
+
+  it("고정 씨앗 무작위 이름 600×400쌍 → 짝·순서 완전 동일", () => {
+    // mulberry32 — 매 실행 같은 이름(Math.random 금지: 실패를 재현할 수 없다)
+    let seed = 555;
+    const rnd = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = (/** @type {string[]} */ arr) => arr[Math.floor(rnd() * arr.length)];
+    const PARTS = ["래미안", "힐스테이트", "푸르지오", "자이", "더샵", "롯데캐슬", "아이파크", "센트럴", "파크", "시티",
+      "1차", "2차", "3단지", "송도", "동탄", "역", "아파트", "가", "나", "다", "가나", "다가", "Ⅲ", " ", "(주상복합)", "(1단지)"];
+    const name = () => Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => pick(PARTS)).join("");
+    const { old, now } = bothWays(Array.from({ length: 600 }, name), Array.from({ length: 400 }, name));
+    expect(now).toEqual(old);
+    // 헛통과 방지 — 짝이 실제로 많이 생기고, 안 생기는 쌍도 충분히 있다
+    expect(pairCount(old)).toBeGreaterThan(5000);
+    expect(pairCount(old)).toBeLessThan(120000);
+  });
+
+  it("괄호·공백·같은 이름·빈 이름·null·한 글자·이모지·결합 문자·문턱 경계 → 완전 동일", () => {
+    const NAMES = [
+      "래미안(1단지)", "래미안", " 래 미 안 ", "래미안", "", null, undefined, "   ", "(주)", "(열린괄호", "가", "나", "가가", "가가가나",
+      "🏠타워", "🏠", "🏡타워", "\u1100\u1161", "가\u0301", "e\u0301co", "éco", "ECO", "eco",
+      "래미안아파트일", "안미래", "래미안래미안", "가나다라마바사", "사바마라다나가", "가나다", "가\u00a0나\u3000다",
+    ];
+    const { old, now } = bothWays(NAMES, NAMES);
+    expect(now).toEqual(old);
+    expect(pairCount(old)).toBeGreaterThan(NAMES.length);
+  });
+
+  it("유사도가 정확히 0.6 인 짝도 남는다(길이 한계·글자 한계가 둘 다 문턱과 같은 값)", () => {
+    const { old, now } = bothWays(["채움", "채움", "래미안"], ["래미안아파트일"]); // 2×3/(3+7) = 0.6
+    expect(stringSimilarity("래미안", "래미안아파트일")).toBe(0.6);
+    expect(now[2]).toEqual(["C2", ["A0"]]);
+    expect(now).toEqual(old);
+  });
+
+  it("main 은 다듬은 이름을 반복 밖에서 한 번 만들어 넘기고, Phase 3 은 단지를 처음부터 훑지 않는다", () => {
+    // 결과는 같고 느려지기만 하는 회귀라 결과 단언으로는 못 잡는다 → 배선을 글자로 고정.
+    const src = readFileSync(fileURLToPath(new URL("./sync-naver-complex.mjs", import.meta.url)), "utf8");
+    expect(src).toMatch(/const aptNames = prepareAptNames\(apartments\);\s+for \(const cpx of complexes\) \{\s+const matched = matchApartments\(cpx, apartments, complexLinksMap, aptNames\);/);
+    expect(src).not.toMatch(/= complexes\.find\(/);
   });
 });
 
@@ -409,6 +491,7 @@ function makeFakeSb(allRows, opts = {}) {
     select(cols) { st.cols = typeof cols === "string" ? cols.split(",").map((c) => c.trim()) : null; return chain; },
     eq() { return chain; },
     not() { return chain; },
+    abortSignal() { return chain; },
     /** @param {string} col @param {{ ascending?: boolean }} [o] */
     order(col, o) { st.orderCol = col; st.ascending = o?.ascending !== false; return chain; },
     /** @param {number} n */
@@ -596,18 +679,18 @@ describe("articles 통합 fetch 컬럼 가드", () => {
 
 // ── complexes 무정렬 페이징 → 고유키(complex_no) 커서 회귀 가드 (세션534) ──────
 // complexes 는 id 컬럼이 없어 고유키 = complex_no. 무정렬 OFFSET 으로 훑으면 6.4만행
-// 3페이지 경계에서 행이 샌다(unordered-pagination-loses-rows.md §1). selectAll 커서 모드
-// 옵트인(keyCol="complex_no")이 되돌아가지 않게 소스에서 직접 검사.
+// 3페이지 경계에서 행이 샌다(unordered-pagination-loses-rows.md §1). 커서(keyCol="complex_no")가
+// 되돌아가지 않게 소스에서 직접 검사. 세션555: selectAll → fetchAllPages(한 쪽 60초 제한·다시 읽기).
 describe("complexes 고유키(complex_no) 커서 페이징 가드", () => {
   const src = readFileSync(
     fileURLToPath(new URL("./sync-naver-complex.mjs", import.meta.url)),
     "utf8",
   );
 
-  it("complexes 조회는 selectAll(..., sbMibunyang, \"complex_no\") 커서", () => {
+  it("complexes 조회는 fetchAllPages(..., { keyCol: \"complex_no\" }) 커서", () => {
     // 호출부를 앵커로 keyCol 캡처 — keyCol 제거·변경 시 red (뮤테이션 대상).
     const m = src.match(
-      /selectAll\(\s*\(s\) => s\.from\("complexes"\)[\s\S]*?,\s*sbMibunyang,\s*"([^"]+)"/,
+      /= await fetchAllPages\(\s*\(s\) => s\.from\("complexes"\)[^;]*?,\s*sbMibunyang,\s*\{ keyCol: "([^"]+)" \}/,
     );
     expect(m?.[1]).toBe("complex_no");
   });
@@ -618,10 +701,10 @@ describe("complexes 고유키(complex_no) 커서 페이징 가드", () => {
   });
 });
 
-// ── apartments 재조회(aptsForUnsold·aptsForNaver) 손제작 커서 회귀 가드 (세션534) ──
-// fail-open(에러 시 break·throw 안 함)을 유지해야 해서 selectAll(throw) 대신 id 손제작
-// 커서로 전환. 무정렬 OFFSET 으로 되돌아가면 3페이지 경계에서 행이 샌다(§1).
-describe("apartments 재조회 id 손제작 커서 페이징 가드", () => {
+// ── apartments 조회 3곳(첫 조회·aptsForUnsold·aptsForNaver) id 커서 회귀 가드 (세션534) ──
+// 무정렬 OFFSET 으로 되돌아가면 3페이지 경계에서 행이 샌다(§1). 세션555: 손제작 고리(중간 실패 시
+// 읽은 데까지만 씀) → fetchAllPages + 실패하면 throw.
+describe("apartments 조회 id 커서 페이징 가드", () => {
   const src = readFileSync(
     fileURLToPath(new URL("./sync-naver-complex.mjs", import.meta.url)),
     "utf8",
@@ -632,13 +715,266 @@ describe("apartments 재조회 id 손제작 커서 페이징 가드", () => {
     expect(/\.from\("apartments"\)[\s\S]{0,400}?\.range\(/.test(src)).toBe(false);
   });
 
-  it("aptsForUnsold·aptsForNaver 재조회는 id 커서(order+gt)로 훑는다", () => {
-    // 두 재조회 블록이 order("id", {ascending:true}) + gt("id", cursorX) 로 커서 훑기.
-    // 한 블록만 range 로 되돌아가도 order 개수가 2 미만이 되어 red (뮤테이션 대상).
-    const orderIds = src.match(/\.order\("id",\s*\{\s*ascending:\s*true\s*\}\)/g) ?? [];
-    const gtIds = src.match(/\.gt\("id",\s*cursor[A-Z]\)/g) ?? [];
-    expect(orderIds.length).toBeGreaterThanOrEqual(2); // B(aptsForUnsold) + C(aptsForNaver)
-    expect(gtIds.length).toBeGreaterThanOrEqual(2);
+  it("apartments 조회 3곳이 전부 fetchAllPages 의 id 커서로 훑는다", () => {
+    const reads = src.match(/\.from\("apartments"\)\.select\(/g) ?? [];
+    const cursored = src.match(/= await fetchAllPages\(\s*\(s\) => s\.from\("apartments"\)\.select\("id, [^"]*"\),\s*sbMibunyang,\s*\{ keyCol: "id" \},?\s*\)/g) ?? [];
+    expect(reads).toHaveLength(3);
+    expect(cursored).toHaveLength(3);
+  });
+});
+
+// ── 진짜 supabase-js 로 「응답 없음」 만들기 (세션555) ─────────────
+/** 시간이 이미 다 된 신호를 준다 — 60초를 실제로 기다리지 않는다. */
+const timedOutSignals = () => vi.spyOn(AbortSignal, "timeout").mockImplementation(() =>
+  AbortSignal.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")));
+/** 가짜는 fetch 뿐: 주소에 stuck 이 있으면 신호가 끊길 때까지 답이 없고, 나머지는 바로 답한다. */
+const realClient = () => /** @type {any} */ (createClient("http://localhost:1", "test-key", {
+  auth: { autoRefreshToken: false, persistSession: false },
+  global: {
+    fetch: /** @type {any} */ ((/** @type {unknown} */ url, /** @type {RequestInit} */ init) => {
+      if (!String(url).includes("stuck")) return Promise.resolve(new Response("[]", { status: 200 }));
+      return new Promise((_, reject) => {
+        const sig = /** @type {AbortSignal} */ (init.signal);
+        if (sig.aborted) reject(sig.reason);
+        else sig.addEventListener("abort", () => reject(sig.reason));
+      });
+    }),
+  },
+}));
+const TIMEOUT = { message: "TimeoutError: The operation was aborted due to timeout" };
+const DB_ERROR = { message: "canceling statement due to statement timeout" };
+
+// ── 읽기 한 쪽 60초 제한 + 다시 읽기 (세션555) ─────────────────────
+describe("readWithRetry — 응답이 안 왔을 때만 다시 읽는다", () => {
+  beforeEach(() => { sleep.mockClear(); });
+  /** @param {any[]} answers */
+  const reader = (answers) => {
+    let n = 0;
+    const query = vi.fn(async (/** @type {AbortSignal} */ _signal) => answers[Math.min(n++, answers.length - 1)]);
+    return query;
+  };
+
+  it("시간 초과 뒤 두 번째에 성공 → 그 결과 · 2초 한 번만 쉼 · 시도마다 새 60초 신호", async () => {
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const q = reader([{ data: null, error: TIMEOUT }, { data: [1], error: null }]);
+      expect(await readWithRetry(q)).toEqual({ data: [1], error: null });
+      expect(q).toHaveBeenCalledTimes(2);
+      expect(q.mock.calls[0][0]).not.toBe(q.mock.calls[1][0]);
+      expect(spy.mock.calls).toEqual([[60_000], [60_000]]);
+      expect(sleep.mock.calls).toEqual([[2_000]]);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("세 번 다 응답 없음 → 3번에서 멈추고 마지막 오류를 돌려준다(2초·5초)", async () => {
+    const q = reader([{ data: null, error: { message: "TypeError: fetch failed" } }]);
+    expect(await readWithRetry(q)).toEqual({ data: null, error: { message: "TypeError: fetch failed" } });
+    expect(q).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls).toEqual([[2_000], [5_000]]);
+  });
+
+  it("DB 가 답한 오류(statement timeout 포함)는 다시 읽지 않는다", async () => {
+    const q = reader([{ data: null, error: DB_ERROR }]);
+    expect((await readWithRetry(q)).error).toEqual(DB_ERROR);
+    expect(q).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it("실제 supabase-js 의 시간 초과가 「응답 없음」으로 판정된다(글자 꼴이 바뀌면 빨강)", async () => {
+    const spy = timedOutSignals();
+    try {
+      const sb = realClient();
+      const { rows, error } = await fetchAllPages((s) => s.from("stuck").select("id"), sb, { keyCol: "id" });
+      expect(rows).toEqual([]);
+      expect(isNoAnswer({ message: error ?? "" })).toBe(true);
+      expect(spy).toHaveBeenCalledTimes(3);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("fetchAllPages 는 끊긴 그 페이지만 다시 읽는다 — 전량·중복 0", async () => {
+    const { sb, calls } = makeFakeSb(Array.from({ length: 2500 }, (_, i) => ({ id: i })), { errorOnCall: 2, errorMsg: TIMEOUT.message });
+    const { rows, error } = await fetchAllPages((s) => s.from("t").select("id"), sb, { keyCol: "id" });
+    expect(error).toBeNull();
+    expect(rows.map((r) => r.id)).toEqual(Array.from({ length: 2500 }, (_, i) => i));
+    expect(calls.map((c) => c.cursor)).toEqual([null, 999, 999, 1999]);
+  });
+});
+
+// ── 반만 읽고 쓰지 않기 — 실전 경로(main()) (세션555) ────────────────
+// 2026-12-14 회차가 아파트 재조회 자리에서 응답 없이 멈췄다. 제한만 걸면 읽은 데까지로 계산해 적은 값을 쓰므로,
+// 끝내 못 읽으면 회차를 실패로 끝내고 그 자리 뒤의 쓰기는 0 이어야 한다.
+describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
+  beforeEach(() => { sleep.mockClear(); recordCollectorRun.mockClear(); getMibuyangSupabase.mockReset(); });
+
+  /** 조회마다 상태를 따로 든 가짜 DB. @param {(q: any, nth: number) => any} [override] 돌려주면 그 조회의 답이 된다(nth = 같은 이름 조회의 몇 번째) */
+  function makeDb(override = () => undefined) {
+    /** @type {any[]} */
+    const reads = [];
+    /** @type {any[]} */
+    const writes = [];
+    /** @type {Record<string, number>} */
+    const seen = {};
+    const apt = {
+      id: "A1", name: "롯데캐슬", lat: 37.5, lng: 127.0, completion: "202001", floor_area_ratio: null, heating: null,
+      units: 10, naver_sell_count: null, naver_jeonse_count: null, naver_wolse_count: null,
+    };
+    const cpx = { complex_no: "C1", complex_name: "롯데캐슬", latitude: 37.5, longitude: 127.0, floor_area_ratio: 250, use_approve_ymd: "20010101" };
+    /** 매물 1,200건 — 한 쪽이 1,000건이라 두 쪽에 걸친다. @param {number} i */
+    const art = (i) => ({
+      article_no: String(9000 - i), complex_no: "C1", trade_type_name: "매매", heating_type: "개별난방",
+      direction: "남향", floor_info: "3/15", numeric_maintenance_cost: 100000,
+    });
+    const arts = Array.from({ length: 1200 }, (_, i) => art(i));
+    /** @param {any} q */
+    const nameOf = (q) => {
+      if (q.table === "articles") return q.cols.includes("heating_type") ? "heating" : "articles";
+      if (q.table === "apartments") return q.cols.includes("units") ? "재조회-매물수" : q.cols.includes("naver_fetched_at") ? "재조회-naver" : "apartments";
+      return q.table;
+    };
+    /** @param {any} q */
+    const answer = (q) => {
+      if (q.row) { writes.push(q); return { error: null }; }
+      const name = nameOf(q);
+      q.name = name;
+      reads.push(q);
+      seen[name] = (seen[name] ?? 0) + 1;
+      const o = override(q, seen[name]);
+      if (o) return o;
+      if (name === "complexes") return { data: [cpx], error: null };
+      if (q.table === "articles") return { data: arts.filter((a) => q.cursor == null || a.article_no < q.cursor).slice(0, 1000), error: null };
+      if (q.table === "apartments") return { data: [apt], error: null };
+      if (name === "complex_price_history") return { data: [{ id: 1, complex_no: "C1", trade_type: "A1", price_avg: 50000 }], error: null };
+      return { data: null, error: { message: "relation does not exist" } };
+    };
+    const from = (/** @type {string} */ table) => {
+      /** @type {any} */
+      const q = { table, cols: "", cursor: null, row: null, signal: null };
+      /** @type {any} */
+      const b = {
+        select: (/** @type {string} */ c) => { q.cols = c; return b; },
+        update: (/** @type {any} */ r) => { q.row = r; return b; },
+        abortSignal: (/** @type {AbortSignal} */ x) => { q.signal = x; return b; },
+        gt: (/** @type {string} */ _c, /** @type {any} */ v) => { q.cursor = v; return b; },
+        lt: (/** @type {string} */ _c, /** @type {any} */ v) => { q.cursor = v; return b; },
+        eq: () => b, not: () => b, order: () => b, limit: () => b, range: () => b,
+        then: (/** @type {any} */ ok, /** @type {any} */ no) => Promise.resolve().then(() => answer(q)).then(ok, no),
+      };
+      return b;
+    };
+    getMibuyangSupabase.mockReturnValue(/** @type {any} */ ({ from }));
+    return { reads, writes, merged: () => Object.assign({}, ...writes.map((w) => w.row)), count: (/** @type {string} */ n) => seen[n] ?? 0 };
+  }
+  const FAIL = { data: null, error: TIMEOUT };
+  const run = () => main({ now: new Date("2026-10-04T23:00:00Z") });
+
+  it("대조군: 다 읽히면 네 Phase 가 다 쓰고, 읽기·쓰기 전부에 시간 제한 신호가 붙는다", async () => {
+    const db = makeDb();
+    await run();
+    expect(db.merged()).toMatchObject({
+      floor_area_ratio: 250, heating: "개별난방", naver_sell_count: 1200, naver_nearby_median: 50000, avg_maintenance_cost: 100000,
+    });
+    expect(new Set(db.reads.map((q) => q.name))).toEqual(
+      new Set(["complexes", "heating", "complex_links", "apartments", "articles", "재조회-매물수", "complex_price_history", "재조회-naver"]));
+    for (const q of [...db.reads, ...db.writes]) expect(q.signal, q.name).toBeInstanceOf(AbortSignal);
+  });
+
+  it("매물 둘째 쪽이 한 번 끊겨도 다시 읽어 매물 수가 온전하다", async () => {
+    const db = makeDb((q, nth) => (q.name === "articles" && nth === 2 ? FAIL : undefined));
+    await run();
+    expect(db.merged().naver_sell_count).toBe(1200);
+    expect(sleep.mock.calls).toEqual([[2_000]]);
+  });
+
+  it.each([
+    ["complexes", []],
+    ["apartments", []],
+    ["articles", []],
+    ["재조회-매물수", ["floor_area_ratio"]],
+    ["complex_price_history", ["floor_area_ratio", "naver_sell_count"]],
+    ["재조회-naver", ["floor_area_ratio", "naver_sell_count"]],
+  ])("%s 를 세 번 다 못 읽으면 throw + failure 기록 + 그 뒤 쓰기 0", async (name, written) => {
+    const db = makeDb((q) => (q.name === name ? FAIL : undefined));
+    await expect(run()).rejects.toThrow(/조회 실패: TimeoutError/);
+    expect(db.count(name)).toBe(3);
+    const row = db.merged();
+    const keys = ["floor_area_ratio", "naver_sell_count", "naver_nearby_median", "avg_maintenance_cost"];
+    expect(keys.filter((k) => k in row)).toEqual(written);
+    expect(recordCollectorRun).toHaveBeenCalledWith("sync-naver", expect.objectContaining({ status: "failure" }));
+  });
+
+  it("매물 첫 쪽만 읽고 둘째 쪽에서 DB 오류 → 다시 읽지 않고 throw · 1,000건으로 계산한 값을 쓰지 않는다", async () => {
+    const db = makeDb((q) => (q.name === "articles" && q.cursor != null ? { data: null, error: DB_ERROR } : undefined));
+    await expect(run()).rejects.toThrow("articles 통합 조회 실패: canceling statement");
+    expect(db.count("articles")).toBe(2);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(db.writes).toEqual([]);
+  });
+
+  it("난방을 반만 읽으면 그 회차 난방은 통째로 안 쓰고 나머지는 계속한다", async () => {
+    const db = makeDb((q) => (q.name === "heating" && q.cursor != null ? { data: null, error: DB_ERROR } : undefined));
+    await run();
+    expect(db.merged()).not.toHaveProperty("heating");
+    expect(db.merged()).toMatchObject({ floor_area_ratio: 250, naver_sell_count: 1200 });
+    expect(recordCollectorRun).toHaveBeenCalledWith("sync-naver", expect.objectContaining({ status: "success" }));
+  });
+
+  it("complex_links 를 끝내 못 읽어도 이름 짝짓기로 계속한다", async () => {
+    const db = makeDb((q) => (q.name === "complex_links" ? FAIL : undefined));
+    await run();
+    expect(db.count("complex_links")).toBe(3);
+    expect(db.merged()).toMatchObject({ floor_area_ratio: 250, naver_sell_count: 1200 });
+  });
+});
+
+// ── 응답 없는 쓰기가 줄줄이면 멈춘다 (세션555) ─────────────────────
+describe("flushUpdates — 연속 30건 응답 없음이면 중단", () => {
+  beforeEach(() => { logError.mockClear(); });
+  /** @param {(n: number) => ({ message: string } | null)} errorAt n = 몇 번째 쓰기(1부터) */
+  const run = (errorAt, total = 300) => {
+    let n = 0;
+    const sb = /** @type {any} */ ({
+      from: () => ({ update: () => ({ eq: () => ({ abortSignal: () => Promise.resolve({ error: errorAt(++n) }) }) }) }),
+    });
+    const updates = Array.from({ length: total }, (_, i) => ({ id: `u${i}`, name: `U${i}`, row: {} }));
+    return { done: flushUpdates(sb, updates, "naver"), started: () => n };
+  };
+
+  it("30건 연속 → throw · 떠 있던 것 말고는 더 시작하지 않는다 · 성공/실패/안 한 수를 적는다", async () => {
+    const r = run((n) => (n <= 5 ? null : TIMEOUT));
+    const msg = await r.done.then(() => "", (/** @type {Error} */ e) => e.message);
+    expect(r.started()).toBeGreaterThanOrEqual(35);
+    expect(r.started()).toBeLessThanOrEqual(44); // 35건째에 멈춤 + 같이 떠 있던 9건
+    const failed = r.started() - 5;
+    expect(msg).toBe(`naver UPDATE 응답 없음 연속 30건 — 쓰기 중단(성공 5 · 실패 ${failed} · 안 함 ${300 - r.started()})`);
+    expect(logError).toHaveBeenCalledTimes(failed);
+  });
+
+  it("29건 연속 뒤 성공이 끼면 계속 쓴다", async () => {
+    const r = run((n) => (n % 30 === 0 ? null : { message: "TypeError: fetch failed" }));
+    expect(await r.done).toEqual({ ok: 10, fail: 290 });
+  });
+
+  it("DB 가 답한 오류는 몇 건이 이어져도 멈추지 않고, 응답 없음의 연속도 끊는다", async () => {
+    expect(await run(() => DB_ERROR).done).toEqual({ ok: 0, fail: 300 });
+    expect(await run((n) => (n % 30 === 0 ? DB_ERROR : TIMEOUT)).done).toEqual({ ok: 0, fail: 300 });
+  });
+
+  it("멈추기로 한 뒤 떠 있던 쓰기가 늦게 성공해도 이어 쓰지 않는다", async () => {
+    /** @type {Array<(r: { error: { message: string } | null }) => void>} */
+    const inFlight = [];
+    let started = 0;
+    const sb = /** @type {any} */ ({
+      from: () => ({ update: () => ({ eq: () => ({ abortSignal: () => new Promise((res) => { started++; inFlight.push(res); }) }) }) }),
+    });
+    const updates = Array.from({ length: 300 }, (_, i) => ({ id: `u${i}`, name: `U${i}`, row: {} }));
+    const done = flushUpdates(sb, updates, "").then(() => "안 멈춤", (/** @type {Error} */ e) => e.message);
+    const settle = () => new Promise((r) => setImmediate(r)); // 줄 서 있던 다음 쓰기가 자리를 채울 틈
+    await settle();
+    for (let i = 0; i < 30; i++) { inFlight.shift()?.({ error: TIMEOUT }); await settle(); }
+    expect(inFlight).toHaveLength(9); // 30번째가 끝난 자리는 안 채워졌고, 먼저 떠난 9건은 아직 답이 없다
+    while (inFlight.length > 0) { inFlight.shift()?.({ error: null }); await settle(); }
+    expect(await done).toBe("UPDATE 응답 없음 연속 30건 — 쓰기 중단(성공 9 · 실패 30 · 안 함 261)");
+    expect(started).toBe(39);
   });
 });
 
@@ -656,7 +992,8 @@ describe("flushUpdates {ok, fail} 반환", () => {
         update: () => ({
           eq: () => {
             call++;
-            return Promise.resolve({ error: call === 2 ? { message: "boom" } : null });
+            const error = call === 2 ? { message: "boom" } : null;
+            return { abortSignal: () => Promise.resolve({ error }) };
           },
         }),
       }),
@@ -668,6 +1005,42 @@ describe("flushUpdates {ok, fail} 반환", () => {
     ];
     expect(await flushUpdates(sb, updates, "test")).toEqual({ ok: 2, fail: 1 });
   });
+
+  it("응답이 안 오는 쓰기는 시간 제한 뒤 fail 로 세고 나머지는 계속 쓴다 (실제 supabase-js · 던지지 않음)", async () => {
+    logError.mockClear();
+    const spy = timedOutSignals();
+    try {
+      const updates = ["a", "stuck", "c"].map((id) => ({ id, name: `이름-${id}`, row: { x: 1 } }));
+      expect(await flushUpdates(realClient(), updates, "naver")).toEqual({ ok: 2, fail: 1 });
+    } finally { spy.mockRestore(); }
+    expect(logError).toHaveBeenCalledTimes(1);
+    expect(logError.mock.calls[0][1]).toMatch(/이름-stuck naver UPDATE 실패: TimeoutError/);
+  });
+
+  it("한 건마다 60초 신호를 쓰기가 시작될 때 만든다 (줄 서는 시간은 제한에 안 들어감)", async () => {
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    try {
+      /** @type {Array<() => void>} */
+      const release = [];
+      const sb = /** @type {any} */ ({
+        from: () => ({ update: () => ({ eq: () => ({
+          abortSignal: () => new Promise((resolve) => release.push(() => resolve({ error: null }))),
+        }) }) }),
+      });
+      const updates = Array.from({ length: 15 }, (_, i) => ({ id: `u${i}`, name: `U${i}`, row: {} }));
+      const done = flushUpdates(sb, updates, "");
+      await vi.waitFor(() => expect(release).toHaveLength(10));
+      expect(spy).toHaveBeenCalledTimes(10); // 동시 10건 — 기다리는 5건의 시계는 아직 안 간다
+      expect(spy).toHaveBeenCalledWith(60_000);
+      release.splice(0).forEach((f) => f());
+      await vi.waitFor(() => expect(release).toHaveLength(5));
+      release.splice(0).forEach((f) => f());
+      expect(await done).toEqual({ ok: 15, fail: 0 });
+      expect(spy).toHaveBeenCalledTimes(15);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 // ── main() collector_runs 기록 (텔레그램 감시 편입, 세션 373) ──────
@@ -678,35 +1051,36 @@ describe("main() recordCollectorRun 편입", () => {
   });
 
   it("complexes 조회 실패 → throw + status=failure 기록", async () => {
-    // 첫 supabase 호출(complexes selectAll 커서)에서 에러 반환 → throw.
-    // 세션534: selectAll 이 order().limit() 체인으로 훑고 "selectAll 조회 실패:" 로 래핑.
+    // 첫 supabase 호출(complexes fetchAllPages 커서)에서 에러 반환 → throw.
     getMibuyangSupabase.mockReturnValue(/** @type {any} */ ({
       from: () => ({
         select: () => ({
-          order: () => ({
-            limit: () => Promise.resolve({ data: null, error: { message: "boom" } }),
+          abortSignal: () => ({
+            order: () => ({
+              limit: () => Promise.resolve({ data: null, error: { message: "boom" } }),
+            }),
           }),
         }),
       }),
     }));
 
-    await expect(main()).rejects.toThrow("selectAll 조회 실패: boom");
+    await expect(main()).rejects.toThrow("complexes 조회 실패: boom");
     expect(recordCollectorRun).toHaveBeenCalledWith(
       "sync-naver",
-      expect.objectContaining({ status: "failure", errorMessage: "selectAll 조회 실패: boom" }),
+      expect.objectContaining({ status: "failure", errorMessage: "complexes 조회 실패: boom" }),
     );
   });
 
   it("정상 종료(빈 데이터) → status=success / ok=0 / fail=0 기록", async () => {
     // 모든 select·eq·not·order·limit 체인이 빈 배열로 resolve → 4 Phase 전부 통과, throw 없음.
-    // 세션534: complexes·apartments 는 selectAll 커서(order().limit().gt()) 경로,
-    // articles(통합·heating)·complex_price_history 는 fetchAllPages 커서 경로.
+    // 페이지 읽기는 전부 fetchAllPages 커서 경로(세션555 — 시간 제한·다시 읽기 때문에 selectAll 을 안 쓴다).
     // → .not() 도 체인 가능해야 한다(뒤에 .order().limit() 이 붙는다).
     const emptyResult = { data: [], error: null };
     const emptyChain = {
       select: () => emptyChain,
       eq: () => emptyChain,
       not: () => emptyChain,
+      abortSignal: () => emptyChain,
       range: () => Promise.resolve(emptyResult),
       order: () => emptyChain,
       limit: () => Promise.resolve(emptyResult),
@@ -772,11 +1146,12 @@ describe("Phase 1 거리 게이트 — 실전 경로(main()) 회귀 가드", () 
         if (pendingUpdate != null) {
           updateCalls.push({ id: /** @type {string} */ (v), row: pendingUpdate });
           pendingUpdate = null;
-          return Promise.resolve({ error: null });
+          return { abortSignal: () => Promise.resolve({ error: null }) };
         }
         return chain;
       },
       not() { return chain; },
+      abortSignal() { return chain; },
       order() { return chain; },
       limit() { return Promise.resolve({ data: rowsFor(table), error: null }); },
       range() { return Promise.resolve({ data: [], error: { message: "complex_links 없음(테스트 폴백 유도)" } }); },
@@ -995,11 +1370,12 @@ describe("전용률 유입 게이트 + 미분양률 클램프 — 실전 경로(
         if (pendingUpdate != null) {
           updateCalls.push({ id: /** @type {string} */ (v), row: pendingUpdate });
           pendingUpdate = null;
-          return Promise.resolve({ error: null });
+          return { abortSignal: () => Promise.resolve({ error: null }) };
         }
         return chain;
       },
       not() { return chain; },
+      abortSignal() { return chain; },
       order() { return chain; },
       limit() { return Promise.resolve({ data: rowsFor(table), error: null }); },
       range() { return Promise.resolve({ data: [], error: { message: "complex_links 없음(테스트 폴백 유도)" } }); },
@@ -1170,11 +1546,12 @@ describe("세션589 짝 짓기 게이트 — Phase 1(N2)·Phase 4(N1·V6) 실전
         if (pendingUpdate != null) {
           updateCalls.push({ id: /** @type {string} */ (v), row: pendingUpdate });
           pendingUpdate = null;
-          return Promise.resolve({ error: null });
+          return { abortSignal: () => Promise.resolve({ error: null }) };
         }
         return chain;
       },
       not() { return chain; },
+      abortSignal() { return chain; },
       order() { return chain; },
       limit() { return Promise.resolve({ data: rowsFor(table), error: null }); },
       range() { return Promise.resolve({ data: [], error: { message: "complex_links 없음(테스트 폴백 유도)" } }); },
@@ -1329,6 +1706,39 @@ describe("세션589 짝 짓기 게이트 — Phase 1(N2)·Phase 4(N1·V6) 실전
     const w = sellWrites(updateCalls, "apt-t");
     expect(w).toHaveLength(1);
     expect(w[0].row.naver_sell_count).toBe(3);
+  });
+
+  it("Phase 3 — 같은 단지 번호가 둘이면 먼저 나온 행의 사용승인연도를 쓴다(옛 find 와 같은 뜻)", async () => {
+    const { sb, updateCalls } = makeSb({
+      complexes: [
+        cpx("C-DUP", "아무단지", 0, { use_approve_ymd: "20010101" }),
+        cpx("C-DUP", "아무단지", 0, { use_approve_ymd: "20190101" }),
+      ],
+      apartments: [apt("apt-y", "전혀다른이름", null)],
+    });
+    getMibuyangSupabase.mockReturnValue(/** @type {any} */ (sb));
+    await main({ now: NOW });
+    const row = merged(updateCalls, "apt-y");
+    expect(row.naver_nearby_count).toBe(2);
+    expect(row.naver_build_year).toBe(2001);
+  });
+
+  it("각 Phase 의 시작·쓰기 시작·완료 로그 끝에 지난 초가 붙는다(끊긴 회차의 자리 찾기)", async () => {
+    log.mockClear();
+    const { sb } = makeSb({
+      complexes: [cpx("C1", "롯데캐슬", 0, { use_approve_ymd: "20010101" })],
+      apartments: [apt("apt-l", "롯데캐슬", null)],
+      articles: listing("C1", 100000, "남향"),
+    });
+    getMibuyangSupabase.mockReturnValue(/** @type {any} */ (sb));
+    await main({ now: NOW });
+    const lines = log.mock.calls.map((/** @type {string[]} */ c) => c[1].trim());
+    for (const n of [1, 2, 3, 4]) {
+      for (const head of [`── Phase ${n}: `, `Phase ${n} 쓰기 시작: `, `Phase ${n} 완료: `]) {
+        const line = lines.find((/** @type {string} */ l) => l.replace(/^=== /, "").startsWith(head));
+        expect(line, head).toMatch(/ \(\+\d+\.\d{1}s\)$/);
+      }
+    }
   });
 
   it("Phase 2 ④ 통과 없음(형제 블록·500m 밖)이면 매물 수 쓰기 0 — 기존 값 그대로", async () => {
