@@ -187,6 +187,12 @@ export async function upsertBatch(table, rows, conflictCol, batchSize = 500, sb 
 }
 
 // ── API 호출 (재시도 포함) ──────────────────────────────────
+/**
+ * 429 의 Retry-After 를 따르되 한 번에 이만큼까지만 기다린다. 여러 수집기(fetchWithRetry 를 쓰는 곳 약 30곳)가 같이 쓰는 함수라
+ * 상대가 120초를 주면 한 곳에서 360초(3번) 멈춰 회차 시간 한도를 먹는다(2u 세션554 검사 #931).
+ */
+export const RETRY_AFTER_MAX_MS = 60_000;
+
 // 시그니처 유지: fetchWithRetry(url, options?, retries?)
 /**
  * @param {string} url
@@ -205,9 +211,9 @@ export async function fetchWithRetry(url, options = {}, retries = 3) {
       if (res.ok) return res;
 
       if (res.status === 429) {
-        // Rate limit — Retry-After 헤더 우선, 없으면 지수 백오프
+        // Rate limit — Retry-After 헤더 우선(상한 RETRY_AFTER_MAX_MS), 없으면 지수 백오프
         const retryAfter = parseInt(res.headers.get("Retry-After") || "0", 10);
-        const delay = retryAfter > 0 ? retryAfter * 1000 : (i + 1) ** 2 * 1000;
+        const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, RETRY_AFTER_MAX_MS) : (i + 1) ** 2 * 1000;
         await new Promise(r => setTimeout(r, delay));
         continue;
       }

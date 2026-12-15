@@ -31,14 +31,20 @@ const PHASE = "sync-naver";
 
 /** 읽기 한 쪽·쓰기 한 건의 시간 제한 — 없으면 node 기본 5분(2026-12-15 실측 308초)이고, 읽기는 supabase-js 가 네 번까지 해서 한 쪽에 20분 넘게 걸린다. */
 const REQUEST_TIMEOUT_MS = 60_000;
-/** 응답이 안 온 읽기를 다시 하기 전 기다림 — 처음 포함 3번. */
+/** 응답이 안 온 읽기·DB 시간 초과 읽기를 다시 하기 전 기다림 — 처음 포함 3번. */
 const READ_RETRY_WAITS_MS = [2_000, 5_000];
-/** 응답 없는 쓰기가 연달아 이만큼이면 그 Phase 를 멈춘다 — 안 멈추면 3,600건 × 60초 ÷ 10 = 6시간. */
+/** 응답 없는 쓰기가 연달아 이만큼이면(아래 시간 조건과 함께) 그 Phase 를 멈춘다 — 안 멈추면 3,600건 × 60초 ÷ 10 = 6시간. */
 const WRITE_STOP_STREAK = 30;
+/**
+ * 위 연속의 첫 실패부터 이만큼 지나야 멈춘다. 멈추는 까닭은 한 건에 60초씩 매달리는 끊김인데,
+ * 바로(0.1초) 실패하는 끊김은 매달리지 않으니 멈출 까닭이 없다 — 30건만 보면 잠깐 끊긴 회차가 통째로 죽는다(#933 검사 🟡2).
+ */
+export const WRITE_STOP_MIN_MS = 60_000;
 
 /**
  * 응답이 아예 안 온 실패인가(시간 초과·연결 끊김). DB 가 답한 오류(문법·statement timeout·값 문제)는 거짓.
  * supabase-js 는 fetch 가 던진 것을 다시 던지지 않고 `{ error: { message: "이름: 내용" } }` 로 돌려준다.
+ * 쓰기 연속 셈(`flushUpdates`)이 이 뜻 그대로를 쓴다 — 넓히지 말 것.
  * @param {{ message?: string } | null | undefined} error
  * @returns {boolean}
  */
@@ -47,15 +53,28 @@ export function isNoAnswer(error) {
 }
 
 /**
- * 읽기 한 번 — 60초 제한, 응답이 안 왔을 때만 다시(2초·5초 쉬고 최대 3번). 끝내 안 되면 마지막 `{ error }` 그대로.
+ * DB 가 statement timeout(8초)으로 끊은 조회인가 — PostgreSQL 코드 57014 또는 그 메시지.
+ * 같은 쪽을 다시 읽으면 대개 붙는다(색인이 잠깐 안 쓰인 날 매물 한 쪽이 걸려 2~5단계가 통째로 쉬었다 — #933 검사 🟡1).
+ * @param {{ message?: string; code?: string } | null | undefined} error
+ * @returns {boolean}
+ */
+export function isStatementTimeout(error) {
+  return error?.code === "57014" || /statement timeout/i.test(error?.message ?? "");
+}
+
+/**
+ * 읽기 한 번 — 60초 제한, 응답이 안 왔거나 DB 시간 초과일 때만 다시(2초·5초 쉬고 최대 3번).
+ * 그 밖의 DB 오류(문법·값)는 다시 해도 같으니 바로 돌려준다. 끝내 안 되면 마지막 `{ error }` 그대로.
  * @param {(signal: AbortSignal) => any} makeQuery  부를 때마다 조회를 새로 만든다 — 신호는 한 번 끊기면 다시 못 쓴다
- * @returns {Promise<{ data: any; error: { message: string } | null }>}
+ * @returns {Promise<{ data: any; error: { message: string; code?: string } | null }>}
  */
 export async function readWithRetry(makeQuery) {
   for (let i = 0; ; i++) {
     const res = await makeQuery(AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-    if (!isNoAnswer(res.error) || i >= READ_RETRY_WAITS_MS.length) return res;
-    log(PHASE, `  읽기 응답 없음(${i + 1}번째) — ${READ_RETRY_WAITS_MS[i] / 1000}초 뒤 다시: ${res.error.message}`);
+    const noAnswer = isNoAnswer(res.error);
+    if ((!noAnswer && !isStatementTimeout(res.error)) || i >= READ_RETRY_WAITS_MS.length) return res;
+    const what = noAnswer ? "응답 없음" : "DB 시간 초과";
+    log(PHASE, `  읽기 ${what}(${i + 1}번째) — ${READ_RETRY_WAITS_MS[i] / 1000}초 뒤 다시: ${res.error.message}`);
     await sleep(READ_RETRY_WAITS_MS[i]);
   }
 }
@@ -98,7 +117,9 @@ export async function fetchAllPages(buildQuery, sb, { keyCol, desc = false, page
       return desc ? q.lt(keyCol, cursor) : q.gt(keyCol, cursor);
     });
     if (error) return { rows, error: error.message };
-    if (!data || data.length === 0) break;
+    // 오류도 data 도 없는 200 은 「다 읽음」이 아니다 — 끝으로 보면 그 쪽부터 뒤를 버린 적은 값을 쓴다(#933 검사 🟡5).
+    if (data == null) return { rows, error: "fetchAllPages: 응답에 data 없음(오류 없는 빈 본문)" };
+    if (data.length === 0) break;
     if (!(keyCol in data[0])) return { rows, error: `fetchAllPages: select 에 keyCol '${keyCol}' 누락` };
     rows.push(...data);
     if (data.length < page) break;
@@ -135,8 +156,11 @@ export function prepareAptNames(aptList) {
   });
 }
 
-/** matchApartments 가 단지 이름의 글자별 개수를 잠깐 적는 판(호출 끝에 0 으로 되돌림) — 매번 새로 만들면 6.7만 번 × 128KB. */
-const cpxCharCounts = new Uint16Array(65536);
+/**
+ * matchApartments 가 단지 이름의 글자별 개수를 잠깐 적는 판(호출 끝에 0 으로 되돌림) — 매번 새로 만들면 6.7만 번 × 128KB.
+ * 되돌리지 않으면 65,536번째 호출에서 개수가 0 으로 넘어가 진짜 짝을 버린다 — export 는 시험이 0 인지 보려는 것.
+ */
+export const cpxCharCounts = new Uint16Array(65536);
 
 /**
  * complex → apartment 매칭 (complex_links 우선, 이름 유사도 폴백)
@@ -303,15 +327,22 @@ export function withinMatchRange(apt, cpx) {
  * @param {import("@supabase/supabase-js").SupabaseClient} sb
  * @param {AptUpdate[]} updates
  * @param {string} label  실패 로그 접두어 (Phase 구분)
+ * @param {{ nowMs?: () => number; onNoAnswer?: () => void }} [opts]  `nowMs` — 연속의 시각을 재는 시계(시험 주입용, 기본 지금) ·
+ *   `onNoAnswer` — 응답 없는 실패마다 한 번(main 이 Phase 별로 세어 회차 끝 경고에 싣는다)
  * @returns {Promise<{ ok: number, fail: number }>} 성공·실패 건수 (collector_runs fail 집계용)
- * @throws 응답 없는 쓰기(한 건 60초 초과·연결 끊김)가 연달아 `WRITE_STOP_STREAK` 건이면 — 나머지는 시작하지 않는다.
+ * @throws 응답 없는 쓰기(한 건 60초 초과·연결 끊김)가 연달아 `WRITE_STOP_STREAK` 건이고 그 연속의 첫 실패부터
+ *   `WRITE_STOP_MIN_MS` 가 지났으면 — 나머지는 시작하지 않는다. 연속은 200건 묶음을 넘어 이어진다.
+ *   던지는 Error 의 `partial` = 그때까지의 `{ ok, fail }`(main 이 회차 기록에 더한다).
  *   DB 가 답한 오류는 지금처럼 fail 로만 센다(답이 왔으니 연속도 끊긴다).
  */
-export async function flushUpdates(sb, updates, label) {
+export async function flushUpdates(sb, updates, label, opts = {}) {
   if (updates.length === 0) return { ok: 0, fail: 0 };
+  const nowMs = opts.nowMs ?? (() => Date.now());
   const BATCH = 200;
   let ok = 0, fail = 0;
   let noAnswerStreak = 0, stopped = false;
+  /** 지금 이어지는 연속의 첫 실패 시각 — 답이 오면 연속과 함께 비운다. @type {number | null} */
+  let streakStartMs = null;
   for (let i = 0; i < updates.length; i += BATCH) {
     const slice = updates.slice(i, i + BATCH);
     const limit = createSemaphore(10);
@@ -320,9 +351,16 @@ export async function flushUpdates(sb, updates, label) {
       slice.map((u) => limit(async () => {
         if (stopped) return null;
         const res = await sb.from("apartments").update(u.row).eq("id", u.id).abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS));
-        noAnswerStreak = isNoAnswer(res.error) ? noAnswerStreak + 1 : 0;
+        if (isNoAnswer(res.error)) {
+          opts.onNoAnswer?.();
+          noAnswerStreak++;
+          streakStartMs ??= nowMs();
+        } else {
+          noAnswerStreak = 0;
+          streakStartMs = null;
+        }
         // 한 번 멈추면 그대로 — 같이 떠 있던 쓰기 하나가 늦게 성공해도 이어 쓰지 않는다.
-        if (noAnswerStreak >= WRITE_STOP_STREAK) stopped = true;
+        if (noAnswerStreak >= WRITE_STOP_STREAK && streakStartMs != null && nowMs() - streakStartMs >= WRITE_STOP_MIN_MS) stopped = true;
         return res;
       }))
     );
@@ -334,7 +372,8 @@ export async function flushUpdates(sb, updates, label) {
       else ok++;
     }
     if (stopped) {
-      throw new Error(`${label ? label + " " : ""}UPDATE 응답 없음 연속 ${WRITE_STOP_STREAK}건 — 쓰기 중단(성공 ${ok} · 실패 ${fail} · 안 함 ${updates.length - ok - fail})`);
+      const err = new Error(`${label ? label + " " : ""}UPDATE 응답 없음 연속 ${WRITE_STOP_STREAK}건 이상 · ${WRITE_STOP_MIN_MS / 1000}초 넘게 — 쓰기 중단(성공 ${ok} · 실패 ${fail} · 안 함 ${updates.length - ok - fail})`);
+      throw Object.assign(err, { partial: { ok, fail } });
     }
   }
   return { ok, fail };
@@ -358,6 +397,19 @@ export async function main(opts = {}) {
   let runStatus = "success";
   /** @type {string | null} */
   let errMsg = null;
+  /** 끝까지 갔지만 응답 없는 쓰기가 많았던 Phase — 회차 끝 `WARN_STEPS:` 로 아침 브리핑 ⚠️ 줄에 싣는다. @type {string[]} */
+  const warnSteps = [];
+  /**
+   * 쓰기 한 Phase — 응답 없는 실패를 세어, 멈추지 않고 끝났어도 `WRITE_STOP_STREAK`(30)건 이상이면 경고에 남긴다.
+   * 바로 끊기는 쓰기는 60초 조건 때문에 멈추지 않으니, 안 세면 실패 수백 건이 success 로 묻힌다(2u 세션556 적대 🟡1).
+   * @param {import("@supabase/supabase-js").SupabaseClient} client @param {AptUpdate[]} updates @param {string} label @param {string} step
+   */
+  const flushPhase = async (client, updates, label, step) => {
+    let noAnswer = 0;
+    const r = await flushUpdates(client, updates, label, { onNoAnswer: () => { noAnswer++; } });
+    if (noAnswer >= WRITE_STOP_STREAK) warnSteps.push(`${step} 쓰기 응답 없음 ${noAnswer}건`);
+    return r;
+  };
 
   try {
   const sb = getSupabase();
@@ -635,7 +687,7 @@ export async function main(opts = {}) {
   }
 
   logStep(`Phase 1 쓰기 시작: ${phase1Updates.length}건`);
-  const r1 = await flushUpdates(sbMibunyang, phase1Updates, "");
+  const r1 = await flushPhase(sbMibunyang, phase1Updates, "", "Phase1");
   updated += r1.ok; totalFail += r1.fail;
   logStep(`\n=== Phase 1 완료: 단지정보 갱신 ${updated}, 건너뜀 ${skipped} ===`);
   totalOk += updated;
@@ -739,7 +791,7 @@ export async function main(opts = {}) {
       }
 
       logStep(`Phase 2 쓰기 시작: ${phase2Updates.length}건`);
-      const r2 = await flushUpdates(sbMibunyang, phase2Updates, "매물수");
+      const r2 = await flushPhase(sbMibunyang, phase2Updates, "매물수", "Phase2");
       unsoldUpdated += r2.ok; totalFail += r2.fail;
       logStep(`Phase 2 완료: 매물수 기반 갱신 ${unsoldUpdated}건`);
       totalOk += unsoldUpdated;
@@ -889,7 +941,7 @@ export async function main(opts = {}) {
       }
 
     logStep(`Phase 3 쓰기 시작: ${phase3Updates.length}건`);
-    const r3 = await flushUpdates(sbMibunyang, phase3Updates, "naver");
+    const r3 = await flushPhase(sbMibunyang, phase3Updates, "naver", "Phase3");
     naverUpdated += r3.ok; totalFail += r3.fail;
     logStep(`Phase 3 완료: 시세/통계 갱신 ${naverUpdated}건`);
     totalOk += naverUpdated;
@@ -962,17 +1014,25 @@ export async function main(opts = {}) {
       }
 
       logStep(`Phase 4 쓰기 시작: ${phase4Updates.length}건`);
-      const r4 = await flushUpdates(sbMibunyang, phase4Updates, "Phase4");
+      const r4 = await flushPhase(sbMibunyang, phase4Updates, "Phase4", "Phase4");
       phase4Updated += r4.ok; totalFail += r4.fail;
       logStep(`Phase 4 완료: 관리비/방향 갱신 ${phase4Updated}건`);
       totalOk += phase4Updated;
     }
   }
 
+  // 여러 Phase 면 쉼표로 잇는다 — monitor-briefing extractWarnRuns 가 쉼표로 단계를 나눈다.
+  // 성공이 하나도 없으면 WARN 을 안 쓴다 — 감시 ② 는 실패가 있는 WARN 행을 건너뛰므로, 쓰면 「전부 실패」 날의
+  // 「처리 0건」 경보가 브리핑 줄로 내려앉는다. 아래 skip=0 주석(전 Phase ok=0 이면 ② 즉시 발화)을 지키는 조건(세션556 재검사 🟠1).
+  if (warnSteps.length > 0 && totalOk > 0) errMsg = `WARN_STEPS: ${warnSteps.join(",")}`;
   logStep("\n=== 전체 동기화 완료 ===");
   } catch (/** @type {unknown} */ err) {
     runStatus = "failure";
     errMsg = err instanceof Error ? err.message : String(err);
+    // 쓰기가 멈춘 Phase 는 그때까지 쓴 수를 Error 에 실어 온다 — 안 더하면 408건을 쓰고도 ok 0 으로 남는다(#933 검사 🟡3).
+    // 앞 Phase 들은 이미 더했고, 멈춘 Phase 는 throw 로 자기 더하기 줄에 못 갔으니 두 번 세지 않는다.
+    const partial = /** @type {{ partial?: { ok: number; fail: number } }} */ (err)?.partial;
+    if (partial) { totalOk += partial.ok; totalFail += partial.fail; }
     throw err; // 재던짐 → 진입점 catch 의 logError + exit(1) 보존 (워크플로 failure + 하류 step 스킵)
   } finally {
     await recordCollectorRun(PHASE, {

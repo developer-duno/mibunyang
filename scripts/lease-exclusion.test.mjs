@@ -31,11 +31,15 @@ function readStripped(relPath) {
 }
 
 describe("leaseTypes — 임대형 판별", () => {
-  it("실측 임대형 10종을 전부 임대로 판정한다", () => {
+  it("실측 임대형 11종을 전부 임대로 판정한다", () => {
     for (const t of LEASE_PRESALE_TYPES) {
       expect(isLeasePresale(t), `${t} 가 임대로 안 잡힘`).toBe(true);
     }
-    expect(LEASE_PRESALE_TYPES.length).toBe(10);
+    expect(LEASE_PRESALE_TYPES.length).toBe(11);
+  });
+
+  it("공공임대10년을 임대로 판정한다 (2026-12-15 사장님 결정 — 12-14 회차 [임대유형 경고] 익산부송에코르)", () => {
+    expect(isLeasePresale("공공임대10년")).toBe(true);
   });
 
   it("공공지원민간임대리츠를 임대로 판정한다 (D1/D6, 세션576 — 108곳 분양 오분류 결함)", () => {

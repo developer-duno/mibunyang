@@ -138,6 +138,20 @@ describe("checkEmptyRuns — ② 데이터 0건", () => {
     expect(issues).toHaveLength(0);
   });
 
+  it("실패가 있고 경고 단계(WARN_STEPS:)를 남긴 완주는 ② 에서 빠진다 — 브리핑 ⚠️ 줄이 알린다(세션556 geocode)", () => {
+    const warn = { collector: "geocode", status: "success", ok_count: 0, skip_count: 0, fail_count: 2, error_message: "WARN_STEPS: 좌표 받기 실패 2곳(가·나)" };
+    expect(checkEmptyRuns([warn])).toHaveLength(0);
+    // 반대 방향: WARN 이 없거나(실패만), 실패 0 인 WARN 행은 지금처럼 운다
+    expect(checkEmptyRuns([{ ...warn, error_message: null }])).toHaveLength(1);
+    expect(checkEmptyRuns([{ ...warn, fail_count: 0 }])).toHaveLength(1);
+    expect(checkEmptyRuns([{ ...warn, error_message: "카카오 장애 WARN_STEPS: x" }])).toHaveLength(1);
+  });
+
+  it("② 재료 조회가 error_message 를 받아 온다(빠지면 위 건너뛰기가 운영에서 늘 거짓)", () => {
+    const src = readFileSync(fileURLToPath(new URL("./monitor-collectors.mjs", import.meta.url)), "utf8");
+    expect(src).toMatch(/async function fetchLatestCollectorRuns\(\)[\s\S]{0,200}\.select\("collector,status,ok_count,skip_count,fail_count,finished_at,error_message"\)/);
+  });
+
   it("status 가 success 아니면 0건 점검 대상 아님 (실패는 ①이 잡음)", () => {
     const issues = checkEmptyRuns([
       { collector: "A", status: "failure", ok_count: 0, skip_count: 0 },
