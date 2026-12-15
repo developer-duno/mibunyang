@@ -1888,12 +1888,16 @@ describe("buildCortarQueries — 같은 cortarNo 는 한 번만 (세션545)", ()
 });
 
 // ── 목록 밖 임대 모양 유형 경고 (세션582, BACKLOG A-13 🟢) ──────
-// 세션582 실측: DB presale_type 13종 중 LEASE_PRESALE_TYPES 밖 임대 모양 0종·0행 — "공공임대10년" 은 목록에 없는 가상의 새 유형.
+// 세션582 실측: DB presale_type 13종 중 LEASE_PRESALE_TYPES 밖 임대 모양 0종·0행 — "공공임대20년" 은 목록에 없는 가상의 새 유형.
+// (옛 예시 "공공임대10년" 은 2026-12-14 회차에 실제로 나타나 12-15 목록에 들어갔다 — 예시는 아직 없는 이름으로.)
 import { isUnlistedLeaseLikeType } from "./naver-presale.mjs";
 
 describe("isUnlistedLeaseLikeType — 목록 밖 임대 모양 유형 (세션582)", () => {
   it("목록 밖 + 임대 낱말 → true", () => {
-    expect(isUnlistedLeaseLikeType("공공임대10년")).toBe(true);
+    expect(isUnlistedLeaseLikeType("공공임대20년")).toBe(true);
+  });
+  it("공공임대10년은 이제 목록 안 → false (2026-12-15 추가)", () => {
+    expect(isUnlistedLeaseLikeType("공공임대10년")).toBe(false);
   });
   it("목록 안(국민임대) → false — 이미 임대로 분류된다", () => {
     expect(isUnlistedLeaseLikeType("국민임대")).toBe(false);

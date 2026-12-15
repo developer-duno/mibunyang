@@ -52,7 +52,7 @@ import { parseListedCap } from "./collectors/collect-unsold-kosis.mjs";
 import { computeAudit, fetchAllFromView } from "./collectors/data-audit.mjs";
 import { sendTelegram, formatIssueForConsole, buildMessages, toKst, CONCLUSION_LABEL } from "./notify-telegram.mjs";
 import { extractMonitoredWorkflows } from "./audit-monitor-coverage.mjs";
-import { buildBriefing, extractInfraMissingRuns, extractWarnRuns, splitRuns } from "./monitor-briefing.mjs";
+import { buildBriefing, extractInfraMissingRuns, extractWarnRuns, splitRuns, WARN_STEPS_MARKER } from "./monitor-briefing.mjs";
 import { CLIENT_WRITE_ALLOWLIST } from "./_rls-allowlist.mjs";
 import { groupSharedCoords } from "./fix-placeholder-addresses.mjs";
 import {
@@ -602,7 +602,8 @@ export function checkFailedRuns(runs, allowedNames, opts = {}) {
 /**
  * ② collector_runs 행에서 데이터 0건 수집을 찾는다.
  * status 가 success 인데 ok·skip 모두 0 이면 "성공처럼 보이지만 빈손".
- * @param {Array<{ collector?: string, status?: string, ok_count?: number|null, skip_count?: number|null, fail_count?: number|null, finished_at?: string|null }>} rows
+ * 단 실패가 있고 error_message 가 `WARN_STEPS:` 로 시작하는 행은 브리핑 경고 줄 몫이라 뺀다(세션556 · 2u).
+ * @param {Array<{ collector?: string, status?: string, ok_count?: number|null, skip_count?: number|null, fail_count?: number|null, finished_at?: string|null, error_message?: string|null }>} rows
  * @param {Record<string, { okCount: number, finishedAt: string }>} [prevByCollector]
  *   수집기별 직전 정상 실행(ok>0). 있으면 "지난번엔 N건" 비교 문장을 만든다.
  * @param {{ maxAgeHours?: number, now?: Date, externalApiCollectors?: Set<string> }} [opts]
@@ -627,6 +628,9 @@ export function checkEmptyRuns(rows, prevByCollector = {}, opts = {}) {
       const name = row.collector ?? "(이름 없음)";
       // 외부 API 의존 수집기는 0건이 정상(데이터 부재). 진짜 장기 중단은 ⑤가 단독 판정 → ② 제외.
       if (externalApiCollectors && externalApiCollectors.has(name)) continue;
+      // 실패가 있고 수집기가 경고 단계(WARN_STEPS:)를 남긴 완주는 아침 브리핑 ⚠️ 줄(extractWarnRuns)이 이미 알린다.
+      // ② 로 또 울리면 「지난번엔 N건, 이번엔 0건」이라는 엉뚱한 문구가 된다(geocode 실패 1~5곳 경고 — 2u 세션556 검사 🟠1).
+      if ((row.fail_count ?? 0) > 0 && (row.error_message ?? "").startsWith(WARN_STEPS_MARKER)) continue;
       // 신선도 가드: 최신 0건 행이 너무 오래됐으면 ② 가 매번 재알림하지 않도록 제외.
       if (maxAgeHours != null && row.finished_at) {
         const ageH = Math.max(0, (now.getTime() - new Date(row.finished_at).getTime()) / 3600000);
@@ -5390,7 +5394,7 @@ async function fetchLatestCollectorRuns() {
   const sb = getSupabase();
   const { data } = await sb
     .from("collector_runs")
-    .select("collector,status,ok_count,skip_count,fail_count,finished_at")
+    .select("collector,status,ok_count,skip_count,fail_count,finished_at,error_message") // error_message = ② 의 WARN_STEPS 건너뛰기
     .order("finished_at", { ascending: false })
     .limit(300);
   const rows = data ?? [];

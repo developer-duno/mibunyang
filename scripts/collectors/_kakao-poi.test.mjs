@@ -418,6 +418,37 @@ describe("fetchKakaoKeywordDocs", () => {
     expect(await fetchKakaoKeywordDocs("아무거나", "k", { retries: 1 })).toBeNull();
   });
 
+  it("★ onFail 이 실패 오류를 그대로 받는다 — 401·403 은 「HTTP 401」 꼴, 연결 실패는 그 오류(반환은 여전히 null · 2u 세션556)", async () => {
+    /** @type {string[]} */
+    const got = [];
+    const onFail = (/** @type {unknown} */ e) => { got.push(e instanceof Error ? e.message : String(e)); };
+    for (const status of [401, 403]) {
+      vi.stubGlobal("fetch", async () => ({ ok: false, status, headers: new Headers(), json: async () => ({}) }));
+      expect(await fetchKakaoKeywordDocs("q", "k", { retries: 1, onFail })).toBeNull();
+    }
+    vi.stubGlobal("fetch", async () => { throw new TypeError("fetch failed"); });
+    expect(await fetchKakaoKeywordDocs("q", "k", { retries: 1, onFail })).toBeNull();
+    // 429 소진 — Retry-After 1초(실제로 1초 쉰다 · retries 1 이라 한 번)
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 429, headers: new Headers({ "Retry-After": "1" }), json: async () => ({}) }));
+    expect(await fetchKakaoKeywordDocs("q", "k", { retries: 1, onFail })).toBeNull();
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ documents: [] }) }));
+    expect(await fetchKakaoKeywordDocs("q", "k", { onFail })).toEqual([]); // 정상 0건엔 안 부른다
+    expect(got).toEqual(["HTTP 401", "HTTP 403", "fetch failed", "fetchWithRetry: 1회 재시도 소진"]);
+  });
+
+  it("★ (반대 방향) onFail 없이 부르는 기존 꼴은 그대로 — 401 이어도 던지지 않고 null · 로그 한 줄", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 401, headers: new Headers(), json: async () => ({}) }));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await fetchKakaoKeywordDocs("q", "k", { retries: 1 })).toBeNull();
+      const lines = spy.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("키워드 검색 실패"));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("HTTP 401");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("★ 예외(타임아웃 등)도 null", async () => {
     vi.stubGlobal("fetch", async () => { throw new Error("timeout"); });
     expect(await fetchKakaoKeywordDocs("아무거나", "k", { retries: 1 })).toBeNull();

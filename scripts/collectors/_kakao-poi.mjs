@@ -468,10 +468,12 @@ export function isPreciseGeocode(doc, query) {
  * 가 **시도마다** 자기 기본 타임아웃을 새로 만든다 — 다른 카카오 수집기와 같은 방식이다.
  * @param {string} query
  * @param {string | undefined} kakaoKey
- * @param {{ size?: number, retries?: number }} [opts] `retries` 는 `fetchWithRetry` 에 그대로(기본 3)
+ * @param {{ size?: number, retries?: number, onFail?: (err: unknown) => void }} [opts] `retries` 는 `fetchWithRetry` 에 그대로(기본 3)
+ *   `onFail` = null 을 돌려주기 전에 그 실패 오류를 넘겨받는다(선택 · 2u 세션556 — geocode-missing 이 열쇠·권한
+ *   오류(`HTTP 401`·`HTTP 403`)를 연결 실패와 가르려고). 반환값·로그는 그대로다.
  * @returns {Promise<any[] | null>} null = 받기 실패 · [] = 정상 0건
  */
-export async function fetchKakaoKeywordDocs(query, kakaoKey, { size = 15, retries = 3 } = {}) {
+export async function fetchKakaoKeywordDocs(query, kakaoKey, { size = 15, retries = 3, onFail } = {}) {
   const n = Math.min(15, Math.max(1, Number(size) || 15));
   const url = `${KAKAO_KEYWORD_URL}?query=${encodeURIComponent(query)}&size=${n}`;
   try {
@@ -483,6 +485,7 @@ export async function fetchKakaoKeywordDocs(query, kakaoKey, { size = 15, retrie
     const msg = err instanceof Error ? err.message : String(err);
     // 질의는 JSON.stringify — 단지명에 섞인 개행·제어문자가 로그 줄을 쪼개지 못하게.
     logError(PHASE, `키워드 검색 실패 (q=${JSON.stringify(query)}): ${msg}`);
+    onFail?.(err);
     return null;
   }
 }

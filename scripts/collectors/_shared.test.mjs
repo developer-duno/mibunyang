@@ -17,6 +17,7 @@ import {
   GU_LAWD_CODES, HWASEONG_LAWD_CODES,
   INFRA_ROW_MISSING_MARKER, formatInfraRowMissing, parseInfraRowMissing,
   KAKAO_CONN_BREAKER, KAKAO_CONN_MIN_MS, isConnectionFailure, createConnectionBreaker, assertKakaoShape,
+  RETRY_AFTER_MAX_MS,
 } from "./_shared.mjs";
 import {
   resolveBuilder as brandsResolveBuilder,
@@ -864,6 +865,40 @@ describe("fetchWithRetry — AbortSignal (세션 496: 호출자 signal 존중, �
     } finally {
       global.fetch = originalFetch;
     }
+  });
+});
+
+// 2u 세션556(#931 검사 덤): 429 의 Retry-After 를 상한 없이 따르면 120초 × 3번 = 한 곳 360초.
+describe("fetchWithRetry — 429 Retry-After 는 최대 60초까지만 기다린다", () => {
+  /** 첫 번째는 429(Retry-After = after초), 그다음은 성공 — 두 번째 부름이 몇 ms 뒤에 오는지 잰다. @param {string} after */
+  async function secondCallAfter(after) {
+    vi.useFakeTimers();
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => (++calls === 1
+      ? { ok: false, status: 429, headers: new Headers({ "Retry-After": after }) }
+      : { ok: true, status: 200, headers: new Headers() })));
+    try {
+      const p = fetchWithRetry("https://example.com");
+      let waited = 0;
+      while (calls < 2 && waited < 200_000) { await vi.advanceTimersByTimeAsync(1_000); waited += 1_000; }
+      await p;
+      return waited;
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  }
+
+  it("상한 상수 = 60초", () => {
+    expect(RETRY_AFTER_MAX_MS).toBe(60_000);
+  });
+
+  it("Retry-After 120초 → 60초 뒤 다시 부른다", async () => {
+    expect(await secondCallAfter("120")).toBe(60_000);
+  });
+
+  it("상한 아래(30초)는 그대로 따른다", async () => {
+    expect(await secondCallAfter("30")).toBe(30_000);
   });
 });
 

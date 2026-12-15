@@ -25,8 +25,8 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
   };
 });
 
-const { matchApartments, median, parseFloor, buildSpatialGrid, findNearbyComplexes, fetchAllPages, flushUpdates, main, distanceM, withinMatchRange, MATCH_MAX_M, prepareAptNames, isNoAnswer, readWithRetry } =
-  await import("./sync-naver-complex.mjs");
+const { matchApartments, median, parseFloor, buildSpatialGrid, findNearbyComplexes, fetchAllPages, flushUpdates, main, distanceM, withinMatchRange, MATCH_MAX_M, prepareAptNames, isNoAnswer, readWithRetry,
+  isStatementTimeout, cpxCharCounts, WRITE_STOP_MIN_MS } = await import("./sync-naver-complex.mjs");
 const { getMibuyangSupabase, recordCollectorRun, log, logError, sleep, stringSimilarity } = /** @type {any} */ (await import("./_shared.mjs"));
 
 // ── 팩토리 ───────────────────────────────────────────────────
@@ -247,6 +247,22 @@ describe("matchApartments 앞거르개 — 옛 전수 비교와 결과 동일", 
     expect(now).toEqual(old);
   });
 
+  it("같은 단지를 65,536번 넘게 불러도 짝이 처음과 같고, 부를 때마다 글자 판이 0 으로 돌아온다(#933 변이 M2)", () => {
+    // 글자 판(Uint16)을 되돌리지 않으면 처음엔 느려지기만 하다가 65,536번째에 개수가 0 으로 넘어가 진짜 짝을 버린다.
+    const apts = [makeApt("A0", "래미안파크")];
+    const prepared = prepareAptNames(apts);
+    const cpx = makeComplex("C0", "래미안 파크(1단지)");
+    const links = new Map();
+    expect(matchApartments(cpx, apts, links, prepared).map((a) => a.id)).toEqual(["A0"]);
+    expect(cpxCharCounts.every((v) => v === 0)).toBe(true);
+    let lostAt = 0;
+    for (let i = 2; i <= 65_537 && lostAt === 0; i++) {
+      if (matchApartments(cpx, apts, links, prepared).length !== 1) lostAt = i;
+    }
+    expect(lostAt).toBe(0);
+    expect(cpxCharCounts.every((v) => v === 0)).toBe(true);
+  });
+
   it("main 은 다듬은 이름을 반복 밖에서 한 번 만들어 넘기고, Phase 3 은 단지를 처음부터 훑지 않는다", () => {
     // 결과는 같고 느려지기만 하는 회귀라 결과 단언으로는 못 잡는다 → 배선을 글자로 고정.
     const src = readFileSync(fileURLToPath(new URL("./sync-naver-complex.mjs", import.meta.url)), "utf8");
@@ -440,7 +456,7 @@ describe("withinMatchRange / MATCH_MAX_M", () => {
  * (정렬 자체는 원본 행으로 하므로 fake 가 먼저 죽지 않는다).
  *
  * @param {any[]} allRows
- * @param {{ errorOnCall?: number; errorMsg?: string }} [opts]
+ * @param {{ errorOnCall?: number; errorMsg?: string; nullDataOnCall?: number }} [opts]  nullDataOnCall = 오류도 data 도 없는 200 을 돌려줄 회차
  */
 function makeFakeSb(allRows, opts = {}) {
   /** @type {Array<{ table: string; cols: string[] | null; orderCol: string | null; ascending: boolean; op: string | null; cursorCol: string | null; cursor: any; limit: number }>} */
@@ -459,6 +475,7 @@ function makeFakeSb(allRows, opts = {}) {
     if (opts.errorOnCall === callIdx) {
       return Promise.resolve({ data: null, error: { message: opts.errorMsg ?? "fake error" } });
     }
+    if (opts.nullDataOnCall === callIdx) return Promise.resolve({ data: null, error: null });
     const col = st.orderCol;
     const sign = st.ascending ? 1 : -1;
     let rows = allRows.slice().sort((a, b) => (a[col] === b[col] ? 0 : (a[col] < b[col] ? -1 : 1) * sign));
@@ -539,6 +556,14 @@ describe("fetchAllPages — 고유키 커서 페이징", () => {
     const result = await fetchAllPages((s) => s.from("t").select("id, v"), sb, { keyCol: "id" });
     expect(result.error).toBe("조회 실패");     // throw 로 바뀌면 이 단언에 도달 못 해 빨강
     expect(result.rows.length).toBe(1000);
+  });
+
+  it("오류 없이 data 도 없는 200(빈 본문) → 「다 읽음」이 아니라 error · 누적분은 돌려준다(#933 🟡5)", async () => {
+    const { sb, calls } = makeFakeSb(mkRows(2500), { nullDataOnCall: 2 });
+    const result = await fetchAllPages((s) => s.from("t").select("id, v"), sb, { keyCol: "id" });
+    expect(result.error).toBe("fetchAllPages: 응답에 data 없음(오류 없는 빈 본문)");
+    expect(result.rows.length).toBe(1000);
+    expect(calls.length).toBe(2); // 같은 쪽을 다시 읽지 않는다 — 다시 읽기는 응답 없음·DB 시간 초과만
   });
 
   it("빈 테이블(0행) → { rows: [], error: null }", async () => {
@@ -632,7 +657,7 @@ describe("fetchAllPages 호출처 배선 가드", () => {
   });
 
   it("fetchAllPages 가 무정렬 .range() 로 되돌아가지 않음", () => {
-    const m = src.match(/export async function fetchAllPages\([\s\S]{0,1200}?\n\}/);
+    const m = src.match(/export async function fetchAllPages\([\s\S]{0,1600}?\n\}/); // 세션556 빈 본문 검사로 몸통이 1,200자를 넘음
     expect(m).toBeTruthy();
     expect(m?.[0]).toContain(".order(keyCol");
     expect(m?.[0]).not.toContain(".range(");
@@ -727,11 +752,18 @@ describe("apartments 조회 id 커서 페이징 가드", () => {
 /** 시간이 이미 다 된 신호를 준다 — 60초를 실제로 기다리지 않는다. */
 const timedOutSignals = () => vi.spyOn(AbortSignal, "timeout").mockImplementation(() =>
   AbortSignal.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")));
-/** 가짜는 fetch 뿐: 주소에 stuck 이 있으면 신호가 끊길 때까지 답이 없고, 나머지는 바로 답한다. */
+/** 아래 가짜 fetch 가 slow 주소를 받은 횟수. */
+let slowCalls = 0;
+/** 가짜는 fetch 뿐: 주소에 stuck 이 있으면 신호가 끊길 때까지 답이 없고, slow 는 DB 시간 초과, 나머지는 바로 답한다. */
 const realClient = () => /** @type {any} */ (createClient("http://localhost:1", "test-key", {
   auth: { autoRefreshToken: false, persistSession: false },
   global: {
     fetch: /** @type {any} */ ((/** @type {unknown} */ url, /** @type {RequestInit} */ init) => {
+      // slow = DB 가 8초에 끊은 조회 — PostgREST 가 실제로 돌려주는 꼴(500 + code 57014)
+      if (String(url).includes("slow")) {
+        slowCalls++;
+        return Promise.resolve(new Response(JSON.stringify({ code: "57014", details: null, hint: null, message: "canceling statement due to statement timeout" }), { status: 500, headers: { "Content-Type": "application/json" } }));
+      }
       if (!String(url).includes("stuck")) return Promise.resolve(new Response("[]", { status: 200 }));
       return new Promise((_, reject) => {
         const sig = /** @type {AbortSignal} */ (init.signal);
@@ -743,6 +775,8 @@ const realClient = () => /** @type {any} */ (createClient("http://localhost:1", 
 }));
 const TIMEOUT = { message: "TimeoutError: The operation was aborted due to timeout" };
 const DB_ERROR = { message: "canceling statement due to statement timeout" };
+/** 다시 읽어도 같은 DB 오류(칸 없음) — 다시 읽지 않는다. */
+const SQL_ERROR = { message: "column articles.nope does not exist", code: "42703" };
 
 // ── 읽기 한 쪽 60초 제한 + 다시 읽기 (세션555) ─────────────────────
 describe("readWithRetry — 응답이 안 왔을 때만 다시 읽는다", () => {
@@ -773,11 +807,40 @@ describe("readWithRetry — 응답이 안 왔을 때만 다시 읽는다", () =>
     expect(sleep.mock.calls).toEqual([[2_000], [5_000]]);
   });
 
-  it("DB 가 답한 오류(statement timeout 포함)는 다시 읽지 않는다", async () => {
+  it("DB 시간 초과(statement timeout)도 같은 쪽을 다시 읽는다 — 메시지만·코드만 와도 · 로그는 「DB 시간 초과」", async () => {
+    log.mockClear();
+    const q = reader([{ data: null, error: DB_ERROR }, { data: null, error: { message: "x", code: "57014" } }, { data: [1], error: null }]);
+    expect(await readWithRetry(q)).toEqual({ data: [1], error: null });
+    expect(q).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls).toEqual([[2_000], [5_000]]);
+    expect(log.mock.calls.map((/** @type {any[]} */ c) => c[1])).toEqual([
+      "  읽기 DB 시간 초과(1번째) — 2초 뒤 다시: canceling statement due to statement timeout",
+      "  읽기 DB 시간 초과(2번째) — 5초 뒤 다시: x",
+    ]);
+  });
+
+  it("DB 시간 초과가 세 번 이어지면 3번에서 멈추고 그 오류를 돌려준다", async () => {
     const q = reader([{ data: null, error: DB_ERROR }]);
     expect((await readWithRetry(q)).error).toEqual(DB_ERROR);
+    expect(q).toHaveBeenCalledTimes(3);
+  });
+
+  it("그 밖의 DB 오류(칸 없음·문법)는 다시 읽지 않는다", async () => {
+    const q = reader([{ data: null, error: SQL_ERROR }]);
+    expect((await readWithRetry(q)).error).toEqual(SQL_ERROR);
     expect(q).toHaveBeenCalledTimes(1);
     expect(sleep).not.toHaveBeenCalled();
+    expect(isStatementTimeout(SQL_ERROR)).toBe(false);
+    expect(isNoAnswer(DB_ERROR)).toBe(false); // 쓰기 연속 셈의 뜻은 그대로 — DB 시간 초과는 「응답 없음」이 아니다
+  });
+
+  it("실제 supabase-js 가 돌려주는 DB 시간 초과(500 + 57014)를 알아보고 세 번 읽는다", async () => {
+    slowCalls = 0;
+    const sb = realClient();
+    const res = await readWithRetry((signal) => sb.from("slow").select("id").abortSignal(signal));
+    expect(isStatementTimeout(res.error)).toBe(true);
+    expect(res.error?.code).toBe("57014");
+    expect(slowCalls).toBe(3);
   });
 
   it("실제 supabase-js 의 시간 초과가 「응답 없음」으로 판정된다(글자 꼴이 바뀌면 빨강)", async () => {
@@ -806,8 +869,11 @@ describe("readWithRetry — 응답이 안 왔을 때만 다시 읽는다", () =>
 describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
   beforeEach(() => { sleep.mockClear(); recordCollectorRun.mockClear(); getMibuyangSupabase.mockReset(); });
 
-  /** 조회마다 상태를 따로 든 가짜 DB. @param {(q: any, nth: number) => any} [override] 돌려주면 그 조회의 답이 된다(nth = 같은 이름 조회의 몇 번째) */
-  function makeDb(override = () => undefined) {
+  /**
+   * 조회마다 상태를 따로 든 가짜 DB. @param {(q: any, nth: number) => any} [override] 돌려주면 그 조회의 답이 된다(nth = 같은 이름 조회의 몇 번째)
+   * @param {(q: any, nth: number) => any} [writeAnswer] 돌려주면 그 쓰기의 답이 된다(nth = 몇 번째 쓰기)
+   */
+  function makeDb(override = () => undefined, writeAnswer = () => undefined) {
     /** @type {any[]} */
     const reads = [];
     /** @type {any[]} */
@@ -833,7 +899,7 @@ describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
     };
     /** @param {any} q */
     const answer = (q) => {
-      if (q.row) { writes.push(q); return { error: null }; }
+      if (q.row) { writes.push(q); return writeAnswer(q, writes.length) ?? { error: null }; }
       const name = nameOf(q);
       q.name = name;
       reads.push(q);
@@ -902,12 +968,119 @@ describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
     expect(recordCollectorRun).toHaveBeenCalledWith("sync-naver", expect.objectContaining({ status: "failure" }));
   });
 
-  it("매물 첫 쪽만 읽고 둘째 쪽에서 DB 오류 → 다시 읽지 않고 throw · 1,000건으로 계산한 값을 쓰지 않는다", async () => {
-    const db = makeDb((q) => (q.name === "articles" && q.cursor != null ? { data: null, error: DB_ERROR } : undefined));
-    await expect(run()).rejects.toThrow("articles 통합 조회 실패: canceling statement");
+  it("매물 첫 쪽만 읽고 둘째 쪽에서 DB 오류(칸 없음) → 다시 읽지 않고 throw · 1,000건으로 계산한 값을 쓰지 않는다", async () => {
+    const db = makeDb((q) => (q.name === "articles" && q.cursor != null ? { data: null, error: SQL_ERROR } : undefined));
+    await expect(run()).rejects.toThrow("articles 통합 조회 실패: column articles.nope");
     expect(db.count("articles")).toBe(2);
     expect(sleep).not.toHaveBeenCalled();
     expect(db.writes).toEqual([]);
+  });
+
+  it("매물 둘째 쪽이 DB 시간 초과(8초)로 한 번 끊겨도 다시 읽어 회차가 끝까지 간다(#933 🟡1)", async () => {
+    const db = makeDb((q, nth) => (q.name === "articles" && nth === 2 ? { data: null, error: { ...DB_ERROR, code: "57014" } } : undefined));
+    await run();
+    expect(db.count("articles")).toBe(3);
+    expect(db.merged()).toMatchObject({ naver_sell_count: 1200, avg_maintenance_cost: 100000 });
+    expect(sleep.mock.calls).toEqual([[2_000]]);
+    expect(recordCollectorRun).toHaveBeenCalledWith("sync-naver", expect.objectContaining({ status: "success" }));
+  });
+
+  describe("바로 끊기는 쓰기는 멈추지 않되 회차 끝에 경고(WARN_STEPS)를 남긴다(세션556 적대 🟡1)", () => {
+    const apts40 = Array.from({ length: 40 }, (_, i) => ({
+      id: `A${String(i).padStart(2, "0")}`, name: "롯데캐슬", lat: 37.5, lng: 127.0, completion: "202001", floor_area_ratio: null, heating: null,
+    }));
+    /**
+     * Phase 1 쓰기(floor_area_ratio 를 쓰는 것)만 okCount 건 뒤부터 즉시 실패 — 실제 시계라 60초가 안 돼 멈추지 않는다.
+     * @param {number} okCount @param {{ message: string; code?: string }} [err] 기본 = 응답 없음(시간 초과)
+     */
+    const phase1CutAfter = (okCount, err = TIMEOUT) => {
+      let n = 0;
+      return (/** @type {any} */ q) => ("floor_area_ratio" in q.row && ++n > okCount ? { error: err } : undefined);
+    };
+    const lastRec = () => recordCollectorRun.mock.calls.at(-1)?.[1];
+
+    it("40건 중 5건 뒤 35건이 바로 끊김 → 끝까지 가고 success + WARN_STEPS: Phase1 쓰기 응답 없음 35건", async () => {
+      makeDb((q) => (q.name === "apartments" ? { data: apts40, error: null } : undefined), phase1CutAfter(5));
+      await run();
+      expect(lastRec()).toMatchObject({ status: "success", errorMessage: "WARN_STEPS: Phase1 쓰기 응답 없음 35건" });
+      const { extractWarnRuns } = await import("../monitor-briefing.mjs");
+      expect(extractWarnRuns([{ collector: "sync-naver", status: "success", error_message: lastRec().errorMessage }]))
+        .toEqual([{ collector: "sync-naver", steps: ["Phase1 쓰기 응답 없음 35건"] }]);
+    });
+
+    it("반대 방향: 응답 없음 29건이면 경고 없음(errorMessage null)", async () => {
+      makeDb((q) => (q.name === "apartments" ? { data: apts40, error: null } : undefined), phase1CutAfter(11));
+      await run();
+      expect(lastRec()).toMatchObject({ status: "success", errorMessage: null });
+    });
+
+    it("경계: 응답 없음이 정확히 30건이면 경고(30 이상)", async () => {
+      makeDb((q) => (q.name === "apartments" ? { data: apts40, error: null } : undefined), phase1CutAfter(10));
+      await run();
+      expect(lastRec()).toMatchObject({ status: "success", errorMessage: "WARN_STEPS: Phase1 쓰기 응답 없음 30건" });
+    });
+
+    it("DB 가 답한 오류(500)는 응답 없음이 아니라 몇 건이어도 경고에 안 센다", async () => {
+      // Phase 1 은 40건 전부 DB 답 오류, 나머지 Phase 는 성공 — 성공이 있어서 「성공 0 이면 WARN 안 씀」 조건에 가려지지 않는다
+      makeDb((q) => (q.name === "apartments" ? { data: apts40, error: null } : undefined), phase1CutAfter(0, { message: "internal server error", code: "XX000" }));
+      await run();
+      expect(lastRec()).toMatchObject({ status: "success", fail: 40, errorMessage: null });
+      expect(lastRec().ok).toBeGreaterThan(0);
+    });
+
+    it("두 Phase 가 각각 30건 넘게 끊기면 쉼표로 이어 두 단계 — 브리핑이 둘로 읽는다", async () => {
+      let p1 = 0, p4 = 0;
+      makeDb((q) => (q.name === "apartments" ? { data: apts40, error: null } : undefined), (/** @type {any} */ q) => {
+        if ("floor_area_ratio" in q.row) return ++p1 > 5 ? { error: TIMEOUT } : undefined;
+        if ("primary_direction" in q.row) return ++p4 > 5 ? { error: TIMEOUT } : undefined;
+        return undefined;
+      });
+      await run();
+      expect(lastRec()).toMatchObject({ status: "success", errorMessage: "WARN_STEPS: Phase1 쓰기 응답 없음 35건,Phase4 쓰기 응답 없음 35건" });
+      const { extractWarnRuns } = await import("../monitor-briefing.mjs");
+      expect(extractWarnRuns([{ collector: "sync-naver", status: "success", error_message: lastRec().errorMessage }])[0].steps).toHaveLength(2);
+    });
+
+    it("경계: 회차 성공이 정확히 1건이면 WARN 을 남긴다 · 감시 ② 0건(성공 0 일 때만 WARN 을 안 씀)", async () => {
+      makeDb((q) => (q.name === "apartments" ? { data: apts40, error: null } : undefined), (_q, nth) => (nth <= 1 ? undefined : { error: TIMEOUT }));
+      await run();
+      const rec = lastRec();
+      expect(rec).toMatchObject({ status: "success", ok: 1 });
+      expect(rec.errorMessage).toMatch(/^WARN_STEPS: Phase1 쓰기 응답 없음 39건,/);
+      const { checkEmptyRuns } = await import("../monitor-collectors.mjs");
+      expect(checkEmptyRuns([{ collector: "sync-naver", status: rec.status, ok_count: rec.ok, skip_count: rec.skip, fail_count: rec.fail, error_message: rec.errorMessage }])).toEqual([]);
+    });
+
+    it("쓰기가 전부 바로 끊겨 성공 0 이면 WARN 을 안 쓴다 — 감시 ② 「처리 0건」이 그대로 운다(재검사 🟠1)", async () => {
+      makeDb((q) => (q.name === "apartments" ? { data: apts40, error: null } : undefined), () => ({ error: TIMEOUT }));
+      await run();
+      const rec = lastRec();
+      expect(rec).toMatchObject({ status: "success", ok: 0, skip: 0, errorMessage: null });
+      expect(rec.fail).toBeGreaterThanOrEqual(80);
+      const { checkEmptyRuns } = await import("../monitor-collectors.mjs");
+      const row = { collector: "sync-naver", status: rec.status, ok_count: rec.ok, skip_count: rec.skip, fail_count: rec.fail, error_message: rec.errorMessage };
+      expect(checkEmptyRuns([row])).toHaveLength(1);
+    });
+  });
+
+  it("쓰기가 멈춘 회차도 그때까지 쓴 성공·실패 수를 회차 기록에 남긴다(#933 🟡3)", async () => {
+    // 아파트 40곳이 한 단지에 짝지어져 Phase 1 이 40건을 쓴다 — 앞 5건만 성공, 나머지는 응답 없음.
+    const apts = Array.from({ length: 40 }, (_, i) => ({
+      id: `A${String(i).padStart(2, "0")}`, name: "롯데캐슬", lat: 37.5, lng: 127.0, completion: "202001", floor_area_ratio: null, heating: null,
+    }));
+    const db = makeDb((q) => (q.name === "apartments" ? { data: apts, error: null } : undefined), (_q, nth) => (nth <= 5 ? undefined : { error: TIMEOUT }));
+    let t = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (t += 30_000)); // 부를 때마다 30초 — 실제로 안 기다린다
+    try {
+      const msg = await run().then(() => "안 멈춤", (/** @type {Error} */ e) => e.message);
+      const m = /쓰기 중단\(성공 (\d+) · 실패 (\d+) · 안 함 (\d+)\)/.exec(msg);
+      expect(m, msg).not.toBeNull();
+      const [ok, fail] = [Number(m?.[1]), Number(m?.[2])];
+      expect(ok).toBe(5);
+      expect(fail).toBeGreaterThanOrEqual(30);
+      expect(db.writes).toHaveLength(ok + fail);
+      expect(recordCollectorRun).toHaveBeenCalledWith("sync-naver", expect.objectContaining({ status: "failure", ok, fail }));
+    } finally { clock.mockRestore(); }
   });
 
   it("난방을 반만 읽으면 그 회차 난방은 통째로 안 쓰고 나머지는 계속한다", async () => {
@@ -927,26 +1100,54 @@ describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
 });
 
 // ── 응답 없는 쓰기가 줄줄이면 멈춘다 (세션555) ─────────────────────
-describe("flushUpdates — 연속 30건 응답 없음이면 중단", () => {
+describe("flushUpdates — 연속 30건 응답 없음 + 첫 실패부터 60초면 중단", () => {
   beforeEach(() => { logError.mockClear(); });
-  /** @param {(n: number) => ({ message: string } | null)} errorAt n = 몇 번째 쓰기(1부터) */
-  const run = (errorAt, total = 300) => {
+  /**
+   * @param {(n: number) => ({ message: string } | null)} errorAt n = 몇 번째 쓰기(1부터)
+   * @param {number} [total]
+   * @param {(n: number) => number} [clockAt] 지금까지 n건을 시작했을 때의 시각(ms) — 기본 한 건에 3초
+   */
+  const run = (errorAt, total = 300, clockAt = (n) => n * 3_000) => {
     let n = 0;
     const sb = /** @type {any} */ ({
       from: () => ({ update: () => ({ eq: () => ({ abortSignal: () => Promise.resolve({ error: errorAt(++n) }) }) }) }),
     });
     const updates = Array.from({ length: total }, (_, i) => ({ id: `u${i}`, name: `U${i}`, row: {} }));
-    return { done: flushUpdates(sb, updates, "naver"), started: () => n };
+    return { done: flushUpdates(sb, updates, "naver", { nowMs: () => clockAt(n) }), started: () => n };
   };
+  /** @param {Promise<any>} p */
+  const caught = (p) => p.then(() => null, (/** @type {Error & { partial?: any }} */ e) => e);
 
-  it("30건 연속 → throw · 떠 있던 것 말고는 더 시작하지 않는다 · 성공/실패/안 한 수를 적는다", async () => {
+  it("멈춤 시간 조건 = 60초", () => {
+    expect(WRITE_STOP_MIN_MS).toBe(60_000);
+  });
+
+  it("30건 연속 → throw · 떠 있던 것 말고는 더 시작하지 않는다 · 성공/실패/안 한 수를 적고 Error 에도 싣는다", async () => {
     const r = run((n) => (n <= 5 ? null : TIMEOUT));
-    const msg = await r.done.then(() => "", (/** @type {Error} */ e) => e.message);
+    const e = await caught(r.done);
     expect(r.started()).toBeGreaterThanOrEqual(35);
     expect(r.started()).toBeLessThanOrEqual(44); // 35건째에 멈춤 + 같이 떠 있던 9건
     const failed = r.started() - 5;
-    expect(msg).toBe(`naver UPDATE 응답 없음 연속 30건 — 쓰기 중단(성공 5 · 실패 ${failed} · 안 함 ${300 - r.started()})`);
+    expect(e?.message).toBe(`naver UPDATE 응답 없음 연속 30건 이상 · 60초 넘게 — 쓰기 중단(성공 5 · 실패 ${failed} · 안 함 ${300 - r.started()})`);
+    expect(e?.partial).toEqual({ ok: 5, fail: failed });
     expect(logError).toHaveBeenCalledTimes(failed);
+  });
+
+  it("바로(0.1초) 실패하는 끊김은 30건을 넘어도 60초가 안 되면 멈추지 않는다(#933 🟡2)", async () => {
+    expect(await run((n) => (n <= 5 ? null : TIMEOUT), 300, (n) => n * 100).done).toEqual({ ok: 5, fail: 295 });
+  });
+
+  it("성공이 끼면 연속과 함께 첫 실패 시각도 새로 — 옛 실패 시각으로 60초를 재지 않는다", async () => {
+    // 1건 실패 → 99건 성공(1초씩, 100초) → 200건 바로 실패(0.1초씩, 20초). 새 연속은 20초라 안 멈춘다.
+    const clockAt = (/** @type {number} */ n) => (n <= 100 ? n * 1_000 : 100_000 + (n - 100) * 100);
+    expect(await run((n) => (n === 1 || n > 100 ? TIMEOUT : null), 300, clockAt).done).toEqual({ ok: 99, fail: 201 });
+  });
+
+  it("연속은 200건 묶음 경계를 넘어 이어진다 — 앞 묶음 끝 15건 + 다음 묶음 첫 15건 = 30 → 멈춤", async () => {
+    const e = await caught(run((n) => (n > 185 && n <= 215 ? TIMEOUT : null), 400).done);
+    expect(e?.message).toMatch(/^naver UPDATE 응답 없음 연속 30건 이상/);
+    expect(e?.partial.fail).toBe(30);
+    expect(e?.partial.ok).toBeLessThan(370); // 멈춘 뒤 나머지는 시작하지 않았다
   });
 
   it("29건 연속 뒤 성공이 끼면 계속 쓴다", async () => {
@@ -967,13 +1168,14 @@ describe("flushUpdates — 연속 30건 응답 없음이면 중단", () => {
       from: () => ({ update: () => ({ eq: () => ({ abortSignal: () => new Promise((res) => { started++; inFlight.push(res); }) }) }) }),
     });
     const updates = Array.from({ length: 300 }, (_, i) => ({ id: `u${i}`, name: `U${i}`, row: {} }));
-    const done = flushUpdates(sb, updates, "").then(() => "안 멈춤", (/** @type {Error} */ e) => e.message);
+    let t = 0; // 한 건이 60초 매달리다 끊기는 꼴 — 답 하나마다 3초씩 흐른다
+    const done = flushUpdates(sb, updates, "", { nowMs: () => t }).then(() => "안 멈춤", (/** @type {Error} */ e) => e.message);
     const settle = () => new Promise((r) => setImmediate(r)); // 줄 서 있던 다음 쓰기가 자리를 채울 틈
     await settle();
-    for (let i = 0; i < 30; i++) { inFlight.shift()?.({ error: TIMEOUT }); await settle(); }
+    for (let i = 0; i < 30; i++) { t += 3_000; inFlight.shift()?.({ error: TIMEOUT }); await settle(); }
     expect(inFlight).toHaveLength(9); // 30번째가 끝난 자리는 안 채워졌고, 먼저 떠난 9건은 아직 답이 없다
     while (inFlight.length > 0) { inFlight.shift()?.({ error: null }); await settle(); }
-    expect(await done).toBe("UPDATE 응답 없음 연속 30건 — 쓰기 중단(성공 9 · 실패 30 · 안 함 261)");
+    expect(await done).toBe("UPDATE 응답 없음 연속 30건 이상 · 60초 넘게 — 쓰기 중단(성공 9 · 실패 30 · 안 함 261)");
     expect(started).toBe(39);
   });
 });
