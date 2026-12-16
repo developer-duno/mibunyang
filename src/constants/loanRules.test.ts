@@ -32,12 +32,12 @@ import {
  * 출처 = `loanRules.ts` 주석의 원문(금융위 10·15 FAQ · 9·7 FAQ 5-1 · 2026-06-30 보도 FAQ · 금융위원회공고 제2026-362호).
  */
 describe("loanRules 상수 — 원문 숫자 그대로", () => {
-  it("DSR 40% · 30년 · 스트레스 가산 수도권 3.0 / 지방 0.75 (2026-12-31 까지) · 기본 비율 10·60·30", () => {
+  it("DSR 40% · 30년 · 스트레스 가산 수도권 3.0 / 지방 0.75 (2027-06-30 까지) · 기본 비율 10·60·30", () => {
     expect(DSR_LIMIT_BANK).toBe(0.4);
     expect(LOAN_TERM_YEARS).toBe(30);
     expect(STRESS_RATE_METRO).toBe(3.0);
     expect(STRESS_RATE_LOCAL).toBe(0.75);
-    expect(STRESS_RATE_LOCAL_UNTIL).toBe("2026-12-31");
+    expect(STRESS_RATE_LOCAL_UNTIL).toBe("2027-06-30");
     expect(DEFAULT_PAYMENT_SPLIT).toEqual({ contract: 10, interim: 60, balance: 30 });
   });
 

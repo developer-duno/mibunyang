@@ -117,7 +117,7 @@ describe("RegulationTimeline", () => {
       />
     );
     expect(local.getByTestId("reg-basis").textContent).toBe(
-      "2026년 11월 기준 · 금융위원회공고 제2026-362호(3단계 스트레스 DSR)"
+      "2026년 11월 기준 · 금융위원회공고 제2026-362호(3단계 스트레스 DSR) · 지방 연장 = 금융위 2026-12-10 가계부채 점검회의 보도자료"
     );
     local.unmount();
     const metro = render(

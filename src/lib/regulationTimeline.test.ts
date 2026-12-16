@@ -162,7 +162,7 @@ describe("buildRegulationTimeline — 결론(A-4·A-5)", () => {
     const loc = { zone: "normal" as const, region: "부산", gu: "해운대구", moveIns: [] };
     expect(buildRegulationTimeline({ ...loc, now: NOW }).verdict).toEqual({
       kind: "local-stress",
-      text: "12월 31일까지는 지방 스트레스 가산이 낮아요 · 그 뒤는 미정",
+      text: "6월 30일까지는 지방 스트레스 가산이 낮아요 · 그 뒤는 미정",
     });
     expect(buildRegulationTimeline({ ...loc, now: kstNoon(STRESS_RATE_LOCAL_UNTIL) }).verdict.kind).toBe(
       "local-stress"
@@ -179,7 +179,7 @@ describe("buildRegulationTimeline — 결론(A-4·A-5)", () => {
     });
     expect(t.verdict).toEqual({
       kind: "local-stress-ended",
-      text: "지방 스트레스 가산 유예(12월 31일)가 끝났어요 · 새 가산은 금융사에서 확인하세요",
+      text: "지방 스트레스 가산 유예(6월 30일)가 끝났어요 · 새 가산은 금융사에서 확인하세요",
     });
     // 유예 끝은 이제 지난 일 — 「오늘」 앞, future 아님
     expect(t.events.map((e) => e.kind)).toEqual(["stress-until", "today"]);
