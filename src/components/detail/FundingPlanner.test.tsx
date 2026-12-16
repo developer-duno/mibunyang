@@ -232,7 +232,7 @@ describe("FundingPlanner — 계산 화면", () => {
 });
 
 describe("FundingPlanner — 지역 갈래 문구", () => {
-  it("수도권·규제지역이면 기준 줄에 3.0%p 만, 지방 비규제면 0.75%p(2026-12-31까지) 만 · 무주택 줄은 머리로", () => {
+  it("수도권·규제지역이면 기준 줄에 3.0%p 만, 지방 비규제면 0.75%p(2027-06-30까지) 만 · 무주택 줄은 머리로", () => {
     const m = render(<FundingPlanner apt={apt()} rates={RATES} />);
     expect(screen.getByTestId("fp-basis").textContent).toBe(
       "2026년 11월 기준 · 금융위 10·15 대책 · 스트레스 DSR 3단계(수도권·규제지역 가산 3.0%p) · 실제 한도는 금융사 심사로 정해져요"
@@ -256,7 +256,7 @@ describe("FundingPlanner — 지역 갈래 문구", () => {
     expect(notes.contains(screen.getByTestId("fp-basis"))).toBe(true);
     m.unmount();
     render(<FundingPlanner apt={apt({ region: "부산", gu: "해운대구" })} rates={RATES} />);
-    expect(screen.getByTestId("fp-basis").textContent).toContain("스트레스 DSR 3단계(지방 0.75%p(2026-12-31까지))");
+    expect(screen.getByTestId("fp-basis").textContent).toContain("스트레스 DSR 3단계(지방 0.75%p(2027-06-30까지))");
     expect(screen.getByTestId("fp-basis").textContent).not.toContain("3.0%p");
   });
 

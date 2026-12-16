@@ -41,10 +41,14 @@ export const LOAN_TERM_YEARS = 30;
 export const STRESS_RATE_METRO = 3.0;
 
 /**
- * 지방(수도권·규제지역 밖) 주담대 스트레스 가산(%p) — 2단계 비율 유지, 2026-12-31 까지.
+ * 지방(수도권·규제지역 밖) 주담대 스트레스 가산(%p) — 2단계 비율 유지, 2027-06-30 까지.
  * 원문: 금융위원회공고 제2026-362호 「3단계 스트레스 DSR 제도」 행정지도 변경 예고(2026-06-18)
  *   "수도권·규제지역 外 주담대의 경우 2단계 비율을 적용(~'26.12.31일 까지)"
  *   https://better.fsc.go.kr/fsc_new/status/adminMap/PrvntcDetail.do?muNo=144&postNo=5349&stNo=11
+ * 연장: 금융위 「2026년 11월 가계대출 동향(잠정) 및 가계부채 점검회의 개최」 보도자료(2026-12-10)
+ *   "지방 주택담보대출에 대해서는 현행과 동일하게 '27년도 상반기('27.1.1일~6.30일) 중에도 2단계 스트레스 DSR을 적용"
+ *   표1 지방(규제지역 外) 주담대 = 스트레스금리 1.5% · 기본 적용비율 2단계 50% → 0.75 그대로 · https://fsc.go.kr/no010101/88341
+ *   (12-17 확인 시점에 새 행정지도 예고 공고 번호는 아직 없음 — 나오면 아래 바닥줄 공고 번호도 같이 본다)
  * 0.75 = 스트레스금리 1.5% × 2단계 50% (공고에 숫자가 직접 나오지 않는다 — 은행연합회 2026-06-30 인용 보도
  *   "실제로 적용되는 지방 주담대의 스트레스 금리는 1.5%의 절반인 0.75%포인트 수준" https://view.asiae.co.kr/article/2026063015591295914).
  */
@@ -58,7 +62,7 @@ export const STRESS_RATE_LOCAL = 0.75;
  * - 시간표 「유예 끝」 사건 note(`lib/regulationTimeline.ts` stress-until — 「6월·12월에 다시 정해져요」)
  * - 잔금 카드 「지방 0.75%p(…까지)」(`FundingPlanner.tsx`)는 이 두 상수에서 읽어 따라온다
  */
-export const STRESS_RATE_LOCAL_UNTIL = "2026-12-31";
+export const STRESS_RATE_LOCAL_UNTIL = "2027-06-30";
 
 /** 계약금·중도금·잔금 기본 비율(%) — 공고마다 다르다. 손님이 "더 자세히"에서 고칠 수 있다. */
 export const DEFAULT_PAYMENT_SPLIT = { contract: 10, interim: 60, balance: 30 } as const;

@@ -108,7 +108,7 @@ export const RegulationTimeline = memo(function RegulationTimeline({
         (verdict.kind === "grandfather-may" ? " · 지정일 뒤 전매로 산 분양권은 종전 규정 제외" : "")
       : verdict.kind === "metro-free"
         ? `${LOAN_RULES_BASIS} 기준 · 금융위 가계부채 관리 강화 방안(${METRO_LOAN_CAP_SINCE} 시행)`
-        : `${LOAN_RULES_BASIS} 기준 · 금융위원회공고 제2026-362호(3단계 스트레스 DSR)`) +
+        : `${LOAN_RULES_BASIS} 기준 · 금융위원회공고 제2026-362호(3단계 스트레스 DSR) · 지방 연장 = 금융위 2026-12-10 가계부채 점검회의 보도자료`) +
     // 「6억 한도 없이」 문장(결론·수도권 6억 사건)이 나온 단지만 — 그 경과규정의 출처(세션706)
     (metroCapWaived ? " · 경과규정 = 금융위 2026-10-15 가계부채 점검회의 보도자료" : "");
   const vc = VERDICT_COLOR[verdict.kind];
