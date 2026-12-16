@@ -56,10 +56,10 @@ function slashDay(iso: string): string {
   return `${m}/${d}`;
 }
 
-/** 'YYYY-MM-DD' → 'M월 D일' */
-function monthDay(iso: string): string {
-  const [, m, d] = iso.split("-").map(Number);
-  return `${m}월 ${d}일`;
+/** 'YYYY-MM-DD' → 'YYYY년 M월 D일' — 연도를 뺀 「6월 30일」은 12월에 읽으면 지난 6월로 보인다(세션 559 · 👤 12-17) */
+function yearMonthDay(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${y}년 ${m}월 ${d}일`;
 }
 
 export function buildRegulationTimeline(input: {
@@ -149,12 +149,12 @@ export function buildRegulationTimeline(input: {
   } else if (today <= STRESS_RATE_LOCAL_UNTIL) {
     verdict = {
       kind: "local-stress",
-      text: `${monthDay(STRESS_RATE_LOCAL_UNTIL)}까지는 지방 스트레스 가산이 낮아요 · 그 뒤는 미정`,
+      text: `${yearMonthDay(STRESS_RATE_LOCAL_UNTIL)}까지는 지방 스트레스 가산이 낮아요 · 그 뒤는 미정`,
     };
   } else {
     verdict = {
       kind: "local-stress-ended",
-      text: `지방 스트레스 가산 유예(${monthDay(STRESS_RATE_LOCAL_UNTIL)})가 끝났어요 · 새 가산은 금융사에서 확인하세요`,
+      text: `지방 스트레스 가산 유예(${yearMonthDay(STRESS_RATE_LOCAL_UNTIL)})가 끝났어요 · 새 가산은 금융사에서 확인하세요`,
     };
   }
 
