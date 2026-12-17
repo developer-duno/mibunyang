@@ -121,6 +121,7 @@ export function extractInfraMissingRuns(runs24h) {
  * @param {number|null} [input.fillRate] 오늘 전체 채움률(%) — computeAudit avgReliability
  * @param {{ fill_rate?: number|null } | null} [input.prevSnapshot] 어제 스냅샷 (없으면 어제 대비 생략)
  * @param {number} [input.issueCount] 오늘 이상(경보) 건수 — 상세는 기존 buildMessages 가 별도 통으로
+ * @param {number} [input.alreadySentCount] 그중 이미 알려 이번에 상세를 안 보내는 건수(main 의 dedup 거르기 결과 · 세션 560) — 생략 = 0
  * @param {string[]} [input.staleCollectors] 장기 미발화(⑤ stale) 판정된 collector 목록
  * @param {Array<{ collector: string, steps: string[] }>} [input.warnRuns] 경고 단계가 있던 완주(extractWarnRuns, 세션571)
  * @param {Array<{ collector: string, n: number }>} [input.infraMissingRuns] infra 행 없음(extractInfraMissingRuns, 세션605)
@@ -136,6 +137,7 @@ export function buildBriefing(input) {
     fillRate = null,
     prevSnapshot = null,
     issueCount = 0,
+    alreadySentCount = 0,
     staleCollectors = [],
     warnRuns = [],
     infraMissingRuns = [],
@@ -174,8 +176,12 @@ export function buildBriefing(input) {
     }
   }
 
-  // ③ 이상 요약줄
-  out.push(issueCount > 0 ? `\n🔴 오늘 이상 ${issueCount}건 (아래 상세 참조)` : "\n🟢 오늘 이상 0건");
+  // ③ 이상 요약줄 — 이미 알린 이상(daily 에서도 거르는 ⑨·⑪ 등)은 상세가 안 나가므로 나눠 적는다(세션 560).
+  const freshCount = issueCount - alreadySentCount;
+  if (issueCount <= 0) out.push("\n🟢 오늘 이상 0건");
+  else if (alreadySentCount <= 0) out.push(`\n🔴 오늘 이상 ${issueCount}건 (아래 상세 참조)`);
+  else if (freshCount <= 0) out.push(`\n🟡 오늘 이상 ${issueCount}건 — 전부 이미 알린 것(새 상세 없음)`);
+  else out.push(`\n🔴 오늘 이상 ${issueCount}건 (새 ${freshCount}건 아래 상세 · ${alreadySentCount}건은 이미 알림)`);
 
   // ④ 장기 미발화 수집기
   if (staleCollectors.length > 0) {
