@@ -441,7 +441,9 @@ describe("아침 브리핑 연결부 — sendDailyBriefing 이 기록을 읽어 
     const end = src.slice(start).search(/\r?\n\}\r?\n/);
     expect(end).toBeGreaterThan(0);
     const body = src.slice(start, start + end);
-    expect(body).toMatch(/const seoThin = await loadSeoThinForBriefing\(\);/);
+    // 세션 560: 시험용 주입 칸(loadSeoThin)이 생겼다 — 기본값이 loadSeoThinForBriefing 이고 그 결과를 seoThin 으로 쓴다
+    expect(body).toMatch(/loadSeoThin = loadSeoThinForBriefing \}/);
+    expect(body).toMatch(/const seoThin = await loadSeoThin\(\);/);
     expect(body).toMatch(/\r?\n\s+seoThin,\r?\n/);
   });
 });

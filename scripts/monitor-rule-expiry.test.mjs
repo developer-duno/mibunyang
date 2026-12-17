@@ -76,6 +76,17 @@ describe("㉕ 기준일 상수 만료 예고 — checkRuleExpiry(세션696 B6)",
     expect(text).toContain("[조치]");
     expect(text).not.toContain("undefined");
   });
+  it("할 일 줄에 발표 달을 박지 않는다(유예가 2027-06-30 으로 늘어 「12월 발표」가 틀린 말이 됐다 · 세션 560)", () => {
+    const [issue] = checkRuleExpiry("2027-06-30", atKst("2027-06-20T09:00"));
+    expect(issue.lines?.[0]).toBe(
+      "금융위원회의 다음 발표(유예가 끝나기 전 스트레스 DSR 다음 단계)를 확인해 src/constants/loanRules.ts 의 STRESS_RATE_LOCAL·STRESS_RATE_LOCAL_UNTIL 을 고치는 PR 을 냅니다.",
+    );
+    expect(issue.lines?.join("\n")).not.toMatch(/\d+월 발표/);
+    // 같은 알림의 [조치] 줄(notify-telegram ACTION_GUIDE)도 달을 박지 않는다
+    const text = formatIssue(issue);
+    expect(text).toContain("(지방 스트레스 가산 = 금융위원회의 다음 발표)");
+    expect(text).not.toMatch(/\d+월 발표/);
+  });
 });
 
 describe("⑥-c 시세 범위 빈칸 — 적정가 있음 + 최저가 빈칸 = 0(세션696 B8 · BACKLOG 382)", () => {

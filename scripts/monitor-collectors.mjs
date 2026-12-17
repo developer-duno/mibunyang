@@ -3409,7 +3409,7 @@ export function checkRuleExpiry(until, now = new Date(), opts = {}) {
       ? `${name}(${until})까지 ${left}일 남음 — 지방 스트레스 가산 0.75%p 유예가 끝납니다`
       : `${name}(${until})가 ${-left}일 지났는데 상수가 그대로 — 잔금 계산기가 끝난 규칙으로 계산 중`,
     lines: [
-      `금융위원회 12월 발표(스트레스 DSR 다음 단계)를 확인해 ${file} 의 STRESS_RATE_LOCAL·STRESS_RATE_LOCAL_UNTIL 을 고치는 PR 을 냅니다.`,
+      `금융위원회의 다음 발표(유예가 끝나기 전 스트레스 DSR 다음 단계)를 확인해 ${file} 의 STRESS_RATE_LOCAL·STRESS_RATE_LOCAL_UNTIL 을 고치는 PR 을 냅니다.`,
       "2u 에도 알립니다(공책 shared/loan/log.md · BACKLOG A-23).",
     ],
     at: `until:${until}`,
@@ -3952,6 +3952,63 @@ export function isAlwaysDedup(issue) {
  */
 export function dedupScope(issues, mode) {
   return mode === "run" ? issues : issues.filter(isAlwaysDedup);
+}
+
+/**
+ * 「이미 알린 이상」 거르기 판정 한 번(세션 560) — main 이 daily 에선 브리핑 **앞**에서 부르고 그 결과를
+ * 브리핑 줄과 상세 보내기에 같이 쓴다(이미 보낸 열쇠 조회는 한 실행에 한 번).
+ * 거르기 대상이 없으면(run 아님 + 항상 dedup 이상 없음) 조회하지 않고 applied=false.
+ * 조회가 던지면 「이미 알림 0」(전부 새 것)으로 두고 error 에 담아 돌려준다 — 부르는 쪽이 브리핑을 보낸 뒤 던진다.
+ * @param {Issue[]} issues
+ * @param {string} mode
+ * @param {(keys: string[]) => Promise<Set<string>>} fetchSent
+ * @returns {Promise<{ applied: boolean, fresh: Issue[], skipped: number, error: unknown }>}
+ */
+export async function planDedup(issues, mode, fetchSent) {
+  if (!(mode === "run" || issues.some(isAlwaysDedup))) return { applied: false, fresh: issues, skipped: 0, error: null };
+  const scoped = dedupScope(issues, mode);
+  /** @type {Set<string>} */
+  let sentKeys = new Set();
+  /** @type {unknown} */
+  let error = null;
+  try {
+    sentKeys = await fetchSent(scoped.map(dedupKey));
+  } catch (err) {
+    error = err;
+  }
+  const freshScoped = filterUnsent(scoped, sentKeys);
+  const fresh = mode === "run" ? freshScoped : issues.filter((i) => !isAlwaysDedup(i) || freshScoped.includes(i));
+  return { applied: true, fresh, skipped: scoped.length - freshScoped.length, error };
+}
+
+/**
+ * 상세 보내기 앞 거르기 판정(세션 560) — daily 는 브리핑 앞에서 한 결과(prior)를 그대로 쓰고(조회 두 번 금지),
+ * run 은 여기서 한 번 조회한다. 조회가 던졌으면 던진다(옛 main 과 같이 감시가 실패로 끝난다).
+ * @param {Issue[]} issues
+ * @param {string} mode
+ * @param {{ applied: boolean, fresh: Issue[], skipped: number, error: unknown } | null} prior
+ * @param {(keys: string[]) => Promise<Set<string>>} fetchSent
+ * @returns {Promise<{ applied: boolean, fresh: Issue[], skipped: number, error: unknown }>}
+ */
+export async function dedupPlanForDetail(issues, mode, prior, fetchSent) {
+  const plan = prior ?? (await planDedup(issues, mode, fetchSent));
+  if (plan.error) throw plan.error;
+  return plan;
+}
+
+/**
+ * daily 아침: 거르기 판정 → 브리핑(새 것/이미 알린 것 나눠서) → 조회 오류면 그 뒤에 던진다(세션 560).
+ * 브리핑은 조회가 실패해도 나간다(전엔 브리핑이 거르기보다 먼저라 늘 나갔다).
+ * @param {Issue[]} issues
+ * @param {string} mode
+ * @param {{ fetchSent: (keys: string[]) => Promise<Set<string>>, sendBriefing: (counts: { issueCount: number, alreadySentCount: number }) => Promise<void> }} deps
+ * @returns {Promise<{ applied: boolean, fresh: Issue[], skipped: number, error: unknown }>}
+ */
+export async function briefWithDedup(issues, mode, { fetchSent, sendBriefing }) {
+  const plan = await planDedup(issues, mode, fetchSent);
+  await sendBriefing({ issueCount: issues.length, alreadySentCount: plan.skipped });
+  if (plan.error) throw plan.error;
+  return plan;
 }
 
 export const GU_JOIN_COLUMNS = [
@@ -5562,13 +5619,17 @@ export function idempotentCollectorSet() {
  * ★ 매일 아침 현황 브리핑 발송 (세션 478). daily 스윕에서만 호출 — 이상 유무와 무관하게 1통.
  * ⚠️ CI(GitHub Actions)에서만 텔레그램 발송 — 로컬 실행은 콘솔 출력만(운영 채널 오염 차단, ①③ 가드 철학).
  * ⚠️ 시간축 UTC 통일 — 24h 윈도우·snapshot_date 전부 UTC (collector_runs.finished_at 이 UTC DEFAULT NOW()).
- * @param {{ audit: { avgReliability?: number }, externalStaleIssues: Issue[], issueCount: number }} p
+ * @param {{ audit: { avgReliability?: number }, externalStaleIssues: Issue[], issueCount: number, alreadySentCount?: number }} p
  *   audit = 상위 스코프 computeAudit 재사용(새 쿼리 0) / externalStaleIssues = ⑤ 결과(미발화 목록 추출)
+ *   alreadySentCount = briefWithDedup 의 거르기 결과(이미 알려 상세를 안 보내는 건수 · 세션 560)
+ * @param {{ getSb?: () => any, send?: (text: string) => Promise<{ sent: boolean, reason?: string }>, loadSeoThin?: () => Promise<SeoThinRecord | null> }} [deps]
+ *   시험용 주입(세션 560) — 생략하면 운영 그대로(getSupabase·sendTelegram·loadSeoThinForBriefing).
  * @returns {Promise<void>}
  */
-async function sendDailyBriefing({ audit, externalStaleIssues, issueCount }) {
+export async function sendDailyBriefing({ audit, externalStaleIssues, issueCount, alreadySentCount = 0 }, deps = {}) {
+  const { getSb = getSupabase, send = sendTelegram, loadSeoThin = loadSeoThinForBriefing } = deps;
   try {
-    const sb = getSupabase();
+    const sb = getSb();
     const now = new Date();
     const since = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();
     const { data: runs24h } = await sb
@@ -5591,7 +5652,7 @@ async function sendDailyBriefing({ audit, externalStaleIssues, issueCount }) {
     // 24h 정상 수집 합 — buildBriefing 과 같은 splitRuns 로 1회만 계산(스냅샷 collected_24h 에 재사용).
     const { totalOk } = splitRuns(runs24h ?? [], idempotent);
     // 검색 제외 한 줄(결정 35 · 세션668) — 운영 GET 1회(㉓ 와 합쳐 하루 2회) · 실패해도 던지지 않고 null.
-    const seoThin = await loadSeoThinForBriefing();
+    const seoThin = await loadSeoThin();
 
     const text = buildBriefing({
       runs24h: runs24h ?? [],
@@ -5599,6 +5660,7 @@ async function sendDailyBriefing({ audit, externalStaleIssues, issueCount }) {
       fillRate,
       prevSnapshot,
       issueCount,
+      alreadySentCount,
       staleCollectors,
       warnRuns: extractWarnRuns(runs24h ?? []),
       infraMissingRuns: extractInfraMissingRuns(runs24h ?? []),
@@ -5607,7 +5669,7 @@ async function sendDailyBriefing({ audit, externalStaleIssues, issueCount }) {
     });
 
     if (process.env.GITHUB_ACTIONS) {
-      const result = await sendTelegram(text);
+      const result = await send(text);
       if (!result.sent) console.log(`[monitor] 브리핑 전송 스킵: ${result.reason}`);
     } else {
       console.log("[monitor] 브리핑(로컬 — 전송 안 함):\n" + text);
@@ -5632,6 +5694,9 @@ async function main() {
 
   /** @type {Issue[]} */
   let issues = [];
+  /** daily 브리핑 앞에서 한 거르기 판정(세션 560) — 상세 보내기도 이것을 쓴다. run 모드는 null.
+   * @type {Awaited<ReturnType<typeof planDedup>> | null} */
+  let dedupPlan = null;
 
   if (mode === "test") {
     // 전송 경로 검증용 — 점검 없이 새 알림 포맷 샘플을 보낸다.
@@ -5873,7 +5938,12 @@ async function main() {
 
     // ★ 매일 아침 현황 브리핑 (세션 478) — 이상 유무 무관 daily 마다 1통. L1138 early-return 앞에서
     //   별도 발송해야 이상 0건 아침에도 나간다. CI 에서만 발송(로컬은 콘솔).
-    await sendDailyBriefing({ audit, externalStaleIssues, issueCount: issues.length });
+    //   세션 560: 「이미 알린 것」 거르기를 브리핑 앞에서 한 번 하고(아래 상세 보내기도 이 결과를 쓴다),
+    //   브리핑 줄에 새 것/이미 알린 것을 나눠 적는다 — 12-17 이상 2건이 전부 이미 알린 것인데 「아래 상세 참조」가 찍혔다.
+    dedupPlan = await briefWithDedup(issues, mode, {
+      fetchSent: fetchSentAlertKeys,
+      sendBriefing: (counts) => sendDailyBriefing({ audit, externalStaleIssues, ...counts }),
+    });
   }
 
   if (issues.length === 0) {
@@ -5887,15 +5957,11 @@ async function main() {
   // ⚠️ daily 라도 `ALWAYS_DEDUP_COLLECTORS` 는 dedup 을 탄다(세션563). ③stale·④NULL 은
   //    "고치면 멈추는" 상태라 하루 1회 리마인드가 옳지만, ⑨ 좌표 부정확은 **사람이 도구를
   //    고쳐야** 풀려서 매일 울면 감시 전체가 무뎌진다. 건수 지문 `at` 과 짝을 이룬다.
-  if (mode === "run" || issues.some(isAlwaysDedup)) {
-    const scoped = dedupScope(issues, mode);
-    const keys = scoped.map(dedupKey);
-    const sentKeys = await fetchSentAlertKeys(keys);
-    const freshScoped = filterUnsent(scoped, sentKeys);
-    const skipped = scoped.length - freshScoped.length;
-    if (skipped > 0) console.log(`[monitor] 이미 알린 이상 ${skipped}건 재발송 skip (dedup, mode=${mode})`);
-    const fresh = mode === "run" ? freshScoped : issues.filter((i) => !isAlwaysDedup(i) || freshScoped.includes(i));
-    issues = fresh;
+  //   거르기 판정은 planDedup 하나 — daily 는 브리핑 앞에서 이미 한 결과(dedupPlan)를 그대로 쓴다(조회 두 번 금지 · 세션 560).
+  const plan = await dedupPlanForDetail(issues, mode, dedupPlan, fetchSentAlertKeys);
+  if (plan.applied) {
+    if (plan.skipped > 0) console.log(`[monitor] 이미 알린 이상 ${plan.skipped}건 재발송 skip (dedup, mode=${mode})`);
+    issues = plan.fresh;
     if (issues.length === 0) {
       console.log(`[monitor] 새 이상 없음 (전부 이미 알림, mode=${mode})`);
       return;
