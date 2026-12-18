@@ -253,6 +253,13 @@ describe("경고 단계 완주 한 줄 (세션571 — WARN_STEPS 마커)", () =>
     expect(src).toContain("warnRuns: extractWarnRuns(runs24h ?? [])");
     expect(src).toContain("infraMissingRuns: extractInfraMissingRuns(runs24h ?? [])");
   });
+
+  it("sendDailyBriefing 시험용 주입 칸을 생략하면 운영 함수 그대로 (소스 가드 · 세션560 검사 🟡)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("./monitor-collectors.mjs", import.meta.url), "utf8");
+    // 기본값이 가짜·다른 함수로 바뀌면 운영에서 브리핑이 안 나가거나 다른 DB 를 본다 — 동작 시험은 늘 주입하므로 이것만 지킨다
+    expect(src).toContain("const { getSb = getSupabase, send = sendTelegram, loadSeoThin = loadSeoThinForBriefing } = deps;");
+  });
 });
 
 // 세션605: collect-air-quality 가 남기는 `INFRA_ROW_MISSING=N` 은 옛 판에선 브리핑에 안 나왔다(WARN_STEPS 만 읽음).
