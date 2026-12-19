@@ -20,7 +20,8 @@ import { loadEnv, getSupabase, log, logError, viewJoinGu } from "./_shared.mjs";
  * @typedef {{ category: string, field: string, filled: number, missing: number }} AuditFieldStat
  * @typedef {{ apartments: number, rate: number }} AuditRegionStat
  * @typedef {{ total: number, filled: number, checked: number }} RegionRunStat
- * @typedef {{ total: number, avgReliability?: number, categories: Record<string, AuditCategoryStat>, fields: Record<string, AuditFieldStat>, regions: Record<string, AuditRegionStat> }} AuditResult
+ * @typedef {{ cmp: number, jeonse: number, debt: number }} GatedCounts
+ * @typedef {{ total: number, avgReliability?: number, fillableRate?: number, gatedCounts?: GatedCounts, categories: Record<string, AuditCategoryStat>, fields: Record<string, AuditFieldStat>, regions: Record<string, AuditRegionStat> }} AuditResult
  * @typedef {{ id: string, name?: string, region?: string, dataReliability?: number, units?: number, [k: string]: unknown }} FlatRow
  */
 
@@ -249,7 +250,18 @@ export function computeAudit(rows) {
   const reliabilities = rows.map((/** @type {FlatRow} */ r) => /** @type {number} */ (r.dataReliability ?? 0));
   const avgReliability = Math.round(reliabilities.reduce((/** @type {number} */ a, /** @type {number} */ b) => a + b, 0) / total * 10) / 10;
 
-  return { total, avgReliability, categories, fields: fieldStats, regions };
+  // 두 갈래(세션568): 채울 수 있는 6항의 평균(%) · 거래·공시가 있어야 생기는 3항의 채워진 단지 수
+  const fillableRate = Math.round(rows.reduce((a, r) => a + (fillablePoints(r) / FILLABLE_MAX) * 100, 0) / total * 10) / 10;
+  /** @type {GatedCounts} */
+  const gatedCounts = { cmp: 0, jeonse: 0, debt: 0 };
+  for (const row of rows) {
+    const g = gatedFlags(row);
+    if (g.cmp) gatedCounts.cmp++;
+    if (g.jeonse) gatedCounts.jeonse++;
+    if (g.debt) gatedCounts.debt++;
+  }
+
+  return { total, avgReliability, fillableRate, gatedCounts, categories, fields: fieldStats, regions };
 }
 
 // ── 콘솔 리포트 포맷팅 ──────────────────────────────────────
@@ -632,28 +644,61 @@ function mergeRelated(aptRows, relatedRows, joinKey, targetKey, colMap, keyOf = 
 /** 신뢰도 거울 식이 "판정 범위"로 세는 비교 범위 — VIEW `ts.cmp_scope IN ('complex', 'dong_peer')` 와 같다 */
 const RELIABILITY_JUDGED_SCOPES = new Set(["complex", "dong_peer"]);
 
+/** 채울 수 있는 6항의 만점(15+12+12+10+8+10) — 나머지 33점은 gatedPoints */
+const FILLABLE_MAX = 67;
+
+/**
+ * 거울 식 중 우리가 채울 수 있는 6항(0~67) — 세션568.
+ * @param {FlatRow} apt
+ * @returns {number}
+ */
+export function fillablePoints(apt) {
+  return (
+    (Number(apt.price) > 0 ? 15 : 0) +
+    (Number(apt.hospital) > 0 ? 12 : 0) +
+    (apt.schoolScore != null ? 12 : 0) +
+    (apt.busStopNames != null ? 10 : 0) +
+    (apt.popGrowth != null ? 8 : 0) +
+    ((typeof apt.units === "number" && apt.units > 1) ? 10 : 0)
+  );
+}
+
+/**
+ * 거래·공시가 있어야 생기는 3항이 채워졌나 — 점수(gatedPoints)와 개수(computeAudit gatedCounts)가 같은 조건을 쓴다.
+ * @param {FlatRow} apt
+ * @returns {{ cmp: boolean, jeonse: boolean, debt: boolean }}
+ */
+function gatedFlags(apt) {
+  return {
+    cmp: RELIABILITY_JUDGED_SCOPES.has(/** @type {string} */ (apt.cmpScope)),
+    jeonse: apt.complexJeonseRate != null,
+    debt: apt.builderDebtRatio != null,
+  };
+}
+
+/**
+ * 거울 식 중 거래·공시가 있어야 생기는 3항(0~33) — 세션568.
+ * @param {FlatRow} apt
+ * @returns {number}
+ */
+export function gatedPoints(apt) {
+  const g = gatedFlags(apt);
+  return (g.cmp ? 15 : 0) + (g.jeonse ? 10 : 0) + (g.debt ? 8 : 0);
+}
+
 /**
  * VIEW `apartments_flat."dataReliability"`(마이그 20261007000000) 식의 JS 거울 — 항 하나씩 짝.
  *   VIEW 항 ↔ 거울 칸: p.price > 0 ↔ price · i.hospital > 0 ↔ hospital · sc.school_score ↔ schoolScore ·
  *   t.bus_stop_names ↔ busStopNames · b.debt_ratio ↔ builderDebtRatio · r.pop_growth ↔ popGrowth ·
  *   ts.cmp_scope ↔ cmpScope · ts.complex_jeonse_rate ↔ complexJeonseRate · a.units > 1 ↔ units (합 100).
  *   세션609 정정 전엔 nearbyMedian 15 를 두 번 세고 price 항이 없었다(재검사 🟢 · 보완 보고 4).
- *   VIEW 식을 바꾸면 이 함수도 같이 바꾼다 — 시험 = data-audit.test.mjs "computeReliabilityMirror".
+ *   항은 두 묶음(fillablePoints 67 + gatedPoints 33)에 나뉘어 있다(세션568 · 아침 브리핑이 둘을 따로 적는다).
+ *   VIEW 식을 바꾸면 그 두 함수도 같이 바꾼다 — 시험 = data-audit.test.mjs "computeReliabilityMirror".
  * @param {FlatRow} apt
  * @returns {number}
  */
 export function computeReliabilityMirror(apt) {
-  return Math.max(0, Math.min(100,
-    (Number(apt.price) > 0 ? 15 : 0) +
-    (Number(apt.hospital) > 0 ? 12 : 0) +
-    (apt.schoolScore != null ? 12 : 0) +
-    (apt.busStopNames != null ? 10 : 0) +
-    (apt.builderDebtRatio != null ? 8 : 0) +
-    (apt.popGrowth != null ? 8 : 0) +
-    (RELIABILITY_JUDGED_SCOPES.has(/** @type {string} */ (apt.cmpScope)) ? 15 : 0) +
-    (apt.complexJeonseRate != null ? 10 : 0) +
-    ((typeof apt.units === "number" && apt.units > 1) ? 10 : 0)
-  ));
+  return Math.max(0, Math.min(100, fillablePoints(apt) + gatedPoints(apt)));
 }
 
 /**

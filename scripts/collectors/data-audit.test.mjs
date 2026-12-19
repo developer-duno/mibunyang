@@ -22,7 +22,7 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
   };
 });
 
-const { isFieldNull, computeAudit, AUDIT_FIELDS, fetchAllFromView, pickLatestNonNullByRegion, pickLatestNonNullByRegionGu, filterToViewRows, computeReliabilityMirror } = await import("./data-audit.mjs");
+const { isFieldNull, computeAudit, AUDIT_FIELDS, fetchAllFromView, pickLatestNonNullByRegion, pickLatestNonNullByRegionGu, filterToViewRows, computeReliabilityMirror, fillablePoints, gatedPoints } = await import("./data-audit.mjs");
 
 // 팩토리: 모든 필드가 채워진 아파트 행
 function createFullRow(overrides = {}) {
@@ -706,6 +706,69 @@ describe("computeAudit — 껍데기만 있는 행은 채움률에 안 들어간
     const r = computeAudit(rows);
     expect(r.fields["air.airQuality"].filled).toBe(1);
     expect(r.fields["air.airQuality"].missing).toBe(2);
+  });
+});
+
+// 세션568: 거울 식을 두 묶음으로 — 채울 수 있는 6항 67점 / 거래·공시가 있어야 생기는 3항 33점.
+//   기대값의 출처 = VIEW 식의 가중치(price 15·hospital 12·schoolScore 12·busStopNames 10·popGrowth 8·units 10 / cmpScope 15·전세가율 10·부채비율 8).
+describe("fillablePoints · gatedPoints — 두 묶음의 합이 거울 식 (세션568)", () => {
+  const full = () => /** @type {any} */ ({
+    id: "ah-1", price: 50000, hospital: 3, schoolScore: 70, busStopNames: ["정류장"],
+    builderDebtRatio: 120, popGrowth: 0.5, cmpScope: "complex", complexJeonseRate: 62.5, units: 300,
+  });
+
+  it("전부 채움 67 + 33 = 100 · 전부 빔 0 + 0 = 0", () => {
+    expect([fillablePoints(full()), gatedPoints(full())]).toEqual([67, 33]);
+    expect(computeReliabilityMirror(full())).toBe(100);
+    const empty = /** @type {any} */ ({ id: "ah-2" });
+    expect([fillablePoints(empty), gatedPoints(empty), computeReliabilityMirror(empty)]).toEqual([0, 0, 0]);
+  });
+
+  it("항마다 빠지면 자기 묶음만 그 점수만큼 준다 · 합은 늘 거울과 같다", () => {
+    /** @type {Array<[string, unknown, number, number]>} 칸 · 빠진 값 · fillable · gated */
+    const cases = [
+      ["price", 0, 52, 33],
+      ["hospital", 0, 55, 33],
+      ["schoolScore", null, 55, 33],
+      ["busStopNames", null, 57, 33],
+      ["popGrowth", null, 59, 33],
+      ["units", 1, 57, 33],
+      ["cmpScope", "none", 67, 18],
+      ["complexJeonseRate", null, 67, 23],
+      ["builderDebtRatio", null, 67, 25],
+    ];
+    for (const [key, val, wantF, wantG] of cases) {
+      const apt = { ...full(), [key]: val };
+      expect([fillablePoints(apt), gatedPoints(apt)], `${key}=${val}`).toEqual([wantF, wantG]);
+      expect(computeReliabilityMirror(apt), `${key}=${val} 합`).toBe(wantF + wantG);
+    }
+  });
+
+  it("computeAudit — fillableRate 는 6항만의 평균, gatedCounts 는 채워진 단지 수(셋이 서로 다른 값)", () => {
+    const none = { cmpScope: "none", complexJeonseRate: null, builderDebtRatio: null };
+    const rows = [
+      full(), // 67/67 · cmp·jeonse·debt
+      { ...full(), ...none, cmpScope: "dong_peer", builderDebtRatio: 0 }, // 67/67 · cmp·debt(0 도 값)
+      { ...full(), ...none, cmpScope: "complex", price: 0 }, // 52/67 · cmp
+      { ...full(), ...none, hospital: 0, units: 1 }, // 45/67 · 없음
+    ];
+    const audit = computeAudit(rows);
+    // (67 + 67 + 52 + 45) / (67 × 4) = 231/268 = 86.19…%
+    expect(audit.fillableRate).toBe(86.2);
+    expect(audit.gatedCounts).toEqual({ cmp: 3, jeonse: 1, debt: 2 });
+    expect(audit.total).toBe(4);
+  });
+
+  it("computeAudit — 6항이 다 차면 나머지 3항이 비어도 100", () => {
+    const audit = computeAudit([{ ...full(), cmpScope: "none", complexJeonseRate: null, builderDebtRatio: null }]);
+    expect(audit.fillableRate).toBe(100);
+    expect(audit.gatedCounts).toEqual({ cmp: 0, jeonse: 0, debt: 0 });
+  });
+
+  it("computeAudit — 빈 입력이면 두 칸 모두 없다", () => {
+    const audit = computeAudit([]);
+    expect(audit).not.toHaveProperty("fillableRate");
+    expect(audit).not.toHaveProperty("gatedCounts");
   });
 });
 
