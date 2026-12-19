@@ -997,7 +997,12 @@ export default function App() {
             그집얼마(아파트 매물·시세)
           </a>
           {" | "}
-          <a href="https://xn--o39a90bi5t73ggug.com" target="_blank" rel="noopener noreferrer" style={{ color: C.muted }}>
+          <a
+            href="https://xn--o39a90bi5t73ggug.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: C.muted }}
+          >
             그상가얼마(상가 공간분석 · 준비 중)
           </a>
         </nav>
