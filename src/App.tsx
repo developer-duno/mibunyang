@@ -993,7 +993,7 @@ export default function App() {
         <nav aria-label="함께 보면 좋은 사이트" style={{ marginBottom: 6 }}>
           함께 보면 좋은 사이트{" "}
           <a href="https://2u.pe.kr" target="_blank" rel="noopener noreferrer" style={{ color: C.muted }}>
-            2u부동산(아파트 매물·시세)
+            그집얼마(아파트 매물·시세)
           </a>
           {" | "}
           <a href="https://sangga-one.vercel.app" target="_blank" rel="noopener noreferrer" style={{ color: C.muted }}>
