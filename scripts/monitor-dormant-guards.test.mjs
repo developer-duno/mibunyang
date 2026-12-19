@@ -296,7 +296,7 @@ describe("㉙ 2u 대출 거르기 글 링크 생존(세션716 M5 · BACKLOG 439)
   const POST = `<title>대출이 급할 때, ${LOAN_FILTER_POST_MARKER} 걸러 내는 법</title>`;
 
   it("주소는 화면 상수에서 글자로 읽는다(= 지금 상수) · 화면 글 제목도 표식 글자를 담는다 · CRLF 도 읽고 없으면 던진다", () => {
-    expect(readLoanFilterPostHref()).toBe("https://2u.pe.kr/blog/illegal-loan-filter");
+    expect(readLoanFilterPostHref()).toBe("https://xn--2i0b17tjtjo6d.com/blog/illegal-loan-filter");
     const label = /const LOAN_FILTER_POST = \{[\s\S]*?label: "([^"]+)"/.exec(FP)?.[1] ?? "";
     expect(label).toContain(LOAN_FILTER_POST_MARKER);
     expect(readLoanFilterPostHref('const LOAN_FILTER_POST = {\r\n  href: "https://example.com/a",\r\n')).toBe("https://example.com/a");
