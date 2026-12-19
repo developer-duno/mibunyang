@@ -57,7 +57,7 @@ const LINKS = [
  * 새 탭이면 이 화면(입력값 포함)이 그대로 남아 탭만 닫으면 돌아온다.
  */
 const LOAN_FILTER_POST = {
-  href: "https://2u.pe.kr/blog/illegal-loan-filter",
+  href: "https://xn--2i0b17tjtjo6d.com/blog/illegal-loan-filter",
   label: "대출이 급할 때 불법·고금리 대출 걸러 내는 법",
   source: "2u 블로그 글 · 새 탭",
 } as const;
