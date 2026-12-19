@@ -5619,7 +5619,7 @@ export function idempotentCollectorSet() {
  * ★ 매일 아침 현황 브리핑 발송 (세션 478). daily 스윕에서만 호출 — 이상 유무와 무관하게 1통.
  * ⚠️ CI(GitHub Actions)에서만 텔레그램 발송 — 로컬 실행은 콘솔 출력만(운영 채널 오염 차단, ①③ 가드 철학).
  * ⚠️ 시간축 UTC 통일 — 24h 윈도우·snapshot_date 전부 UTC (collector_runs.finished_at 이 UTC DEFAULT NOW()).
- * @param {{ audit: { avgReliability?: number }, externalStaleIssues: Issue[], issueCount: number, alreadySentCount?: number }} p
+ * @param {{ audit: { avgReliability?: number, total?: number, fillableRate?: number, gatedCounts?: { cmp: number, jeonse: number, debt: number } }, externalStaleIssues: Issue[], issueCount: number, alreadySentCount?: number }} p
  *   audit = 상위 스코프 computeAudit 재사용(새 쿼리 0) / externalStaleIssues = ⑤ 결과(미발화 목록 추출)
  *   alreadySentCount = briefWithDedup 의 거르기 결과(이미 알려 상세를 안 보내는 건수 · 세션 560)
  * @param {{ getSb?: () => any, send?: (text: string) => Promise<{ sent: boolean, reason?: string }>, loadSeoThin?: () => Promise<SeoThinRecord | null> }} [deps]
@@ -5658,6 +5658,8 @@ export async function sendDailyBriefing({ audit, externalStaleIssues, issueCount
       runs24h: runs24h ?? [],
       idempotentCollectors: idempotent,
       fillRate,
+      fillableRate: audit.fillableRate,
+      gatedCounts: audit.gatedCounts && audit.total != null ? { ...audit.gatedCounts, total: audit.total } : null,
       prevSnapshot,
       issueCount,
       alreadySentCount,

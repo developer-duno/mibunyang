@@ -119,6 +119,9 @@ export function extractInfraMissingRuns(runs24h) {
  *   지난 UTC 24h collector_runs
  * @param {Set<string>} input.idempotentCollectors ok=0 이 정상인 수집기 집합
  * @param {number|null} [input.fillRate] 오늘 전체 채움률(%) — computeAudit avgReliability
+ * @param {number|null} [input.fillableRate] 채울 수 있는 자료만의 채움률(%) — computeAudit fillableRate(세션568)
+ * @param {{ cmp: number, jeonse: number, debt: number, total: number } | null} [input.gatedCounts]
+ *   거래·공시가 있어야 생기는 자료가 채워진 단지 수 + 전체 단지 수(세션568) — 둘 중 하나라도 없으면 옛 한 줄
  * @param {{ fill_rate?: number|null } | null} [input.prevSnapshot] 어제 스냅샷 (없으면 어제 대비 생략)
  * @param {number} [input.issueCount] 오늘 이상(경보) 건수 — 상세는 기존 buildMessages 가 별도 통으로
  * @param {number} [input.alreadySentCount] 그중 이미 알려 이번에 상세를 안 보내는 건수(main 의 dedup 거르기 결과 · 세션 560) — 생략 = 0
@@ -135,6 +138,8 @@ export function buildBriefing(input) {
     runs24h,
     idempotentCollectors,
     fillRate = null,
+    fillableRate = null,
+    gatedCounts = null,
     prevSnapshot = null,
     issueCount = 0,
     alreadySentCount = 0,
@@ -164,16 +169,19 @@ export function buildBriefing(input) {
     out.push(`갱신 없음(정상): ${idle.join(", ")}`);
   }
 
-  // ② 전체 채움률 + 어제 대비
+  // ② 채움률 — 채울 수 있는 자료 / 거래·공시가 있어야 생기는 자료 / 합친 값 + 어제 대비(세션568).
+  //   새 값이 하나라도 없거나 숫자가 아니면 옛 한 줄(전체 채움률)로 물러난다 — 조용히 사라지지 않게.
+  const split = fillSplitLines(fillableRate, gatedCounts);
+  if (split) out.push(...split);
   if (fillRate != null) {
     const prev = prevSnapshot?.fill_rate;
+    let vsPrev = "어제 기록 없음";
     if (prev != null) {
       const diff = Math.round((fillRate - prev) * 10) / 10;
       const arrow = diff > 0 ? `▲${diff}` : diff < 0 ? `▼${Math.abs(diff)}` : "±0";
-      out.push(`\n📈 전체 채움률 ${fillRate}% (어제 ${prev}% ${arrow})`);
-    } else {
-      out.push(`\n📈 전체 채움률 ${fillRate}% (어제 기록 없음)`);
+      vsPrev = `어제 ${prev}% ${arrow}`;
     }
+    out.push(`${split ? "   합친 값" : "\n📈 전체 채움률"} ${fillRate}% (${vsPrev})`);
   }
 
   // ③ 이상 요약줄 — 이미 알린 이상(daily 에서도 거르는 ⑨·⑪ 등)은 상세가 안 나가므로 나눠 적는다(세션 560).
@@ -204,6 +212,23 @@ export function buildBriefing(input) {
   if (seoThin !== undefined) out.push(seoThinBriefLine(seoThin));
 
   return out.join("\n");
+}
+
+/**
+ * 채움률 앞 두 줄(세션568). 값이 하나라도 없거나 숫자가 아니면 null — 부르는 쪽이 옛 한 줄을 낸다.
+ * @param {number|null|undefined} rate
+ * @param {{ cmp: number, jeonse: number, debt: number, total: number } | null | undefined} counts
+ * @returns {string[] | null}
+ */
+function fillSplitLines(rate, counts) {
+  const nums = [rate, counts?.total, counts?.cmp, counts?.jeonse, counts?.debt];
+  if (!counts || !nums.every((n) => Number.isFinite(n))) return null;
+  /** @param {number} n */
+  const c = (n) => `${n.toLocaleString()}곳`;
+  return [
+    `\n📈 채울 수 있는 자료 ${rate}%`,
+    `⏳ 거래·공시가 있어야 생기는 자료(전체 ${c(counts.total)} 중): 비교 시세 ${c(counts.cmp)} · 전세가율 ${c(counts.jeonse)} · 건설사 부채비율 ${c(counts.debt)}`,
+  ];
 }
 
 /** 브리핑에 펼칠 검색 제외 단지 이름 수 — 나머지는 "외 N곳". */

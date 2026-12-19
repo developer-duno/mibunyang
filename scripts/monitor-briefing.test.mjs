@@ -198,6 +198,112 @@ describe("buildBriefing — 매일 아침 현황 브리핑 (정상이어도 발�
   });
 });
 
+// 세션568(👤 12-19): 채움률 줄을 「채울 수 있는 자료」와 「거래·공시가 있어야 생기는 자료」로 나눔. 값은 12-19 실측.
+describe("buildBriefing — 채움률 두 갈래 (세션568)", () => {
+  const base = { runs24h: [{ collector: "sync-naver", status: "success", ok_count: 10 }], idempotentCollectors: IDEM, issueCount: 0 };
+  const gatedCounts = { cmp: 807, jeonse: 211, debt: 789, total: 2691 };
+  const HEAD = [
+    "",
+    "📈 채울 수 있는 자료 97.3%",
+    "⏳ 거래·공시가 있어야 생기는 자료(전체 2,691곳 중): 비교 시세 807곳 · 전세가율 211곳 · 건설사 부채비율 789곳",
+  ];
+  /** 수집 목록 줄 다음부터 이상 요약줄 앞까지(채움률 구역) @param {string} msg */
+  const fillBlock = (msg) => {
+    const lines = msg.split("\n");
+    return lines.slice(lines.indexOf("sync-naver 10") + 1, lines.indexOf("🟢 오늘 이상 0건") - 1);
+  };
+
+  it("새 글 세 줄 — 글자 그대로 · 옛 줄 없음", () => {
+    const msg = buildBriefing({ ...base, fillRate: 72.8, fillableRate: 97.3, gatedCounts, prevSnapshot: { fill_rate: 72.8 } });
+    expect(fillBlock(msg)).toEqual([...HEAD, "   합친 값 72.8% (어제 72.8% ±0)"]);
+    expect(msg).not.toContain("전체 채움률");
+  });
+
+  it("어제 기록 없음 · 오름 ▲ · 내림 ▼", () => {
+    /** @param {{ fill_rate?: number|null } | null} prevSnapshot */
+    const last = (prevSnapshot) => fillBlock(buildBriefing({ ...base, fillRate: 72.8, fillableRate: 97.3, gatedCounts, prevSnapshot })).at(-1);
+    expect(last(null)).toBe("   합친 값 72.8% (어제 기록 없음)");
+    expect(last({ fill_rate: 71.3 })).toBe("   합친 값 72.8% (어제 71.3% ▲1.5)");
+    expect(last({ fill_rate: 73 })).toBe("   합친 값 72.8% (어제 73% ▼0.2)");
+  });
+
+  it("물러남 — 새 값이 없거나 일부만 있거나 숫자가 아니면 옛 한 줄 그대로", () => {
+    /** @type {Array<[string, any]>} */
+    const cases = [
+      ["둘 다 없음", {}],
+      ["둘 다 null", { fillableRate: null, gatedCounts: null }],
+      ["fillableRate 만", { fillableRate: 97.3 }],
+      ["gatedCounts 만", { gatedCounts }],
+      ["fillableRate NaN", { fillableRate: NaN, gatedCounts }],
+      ["fillableRate 글자", { fillableRate: "97.3", gatedCounts }],
+      ...["cmp", "jeonse", "debt", "total"].map((k) => /** @type {[string, any]} */ ([`${k} 없음`, { fillableRate: 97.3, gatedCounts: { ...gatedCounts, [k]: undefined } }])),
+    ];
+    for (const [name, extra] of cases) {
+      const msg = buildBriefing({ ...base, fillRate: 72.8, prevSnapshot: { fill_rate: 72.8 }, ...extra });
+      expect(fillBlock(msg), name).toEqual(["", "📈 전체 채움률 72.8% (어제 72.8% ±0)"]);
+    }
+  });
+
+  it("0 은 값이다 — 개수가 0곳이어도 새 글로 적는다", () => {
+    const msg = buildBriefing({ ...base, fillRate: 10, fillableRate: 0, gatedCounts: { cmp: 0, jeonse: 0, debt: 0, total: 3 } });
+    expect(fillBlock(msg)).toEqual([
+      "",
+      "📈 채울 수 있는 자료 0%",
+      "⏳ 거래·공시가 있어야 생기는 자료(전체 3곳 중): 비교 시세 0곳 · 전세가율 0곳 · 건설사 부채비율 0곳",
+      "   합친 값 10% (어제 기록 없음)",
+    ]);
+  });
+
+  it("fillRate 만 null 이면 앞 두 줄만", () => {
+    const msg = buildBriefing({ ...base, fillRate: null, fillableRate: 97.3, gatedCounts, prevSnapshot: { fill_rate: 72.8 } });
+    expect(fillBlock(msg)).toEqual(HEAD);
+    expect(msg).not.toContain("합친 값");
+  });
+
+  it("sendDailyBriefing — computeAudit 결과의 새 칸이 실제 보내는 글자에 들어가고, 저장 내용은 옛날 세 칸 그대로", async () => {
+    const { sendDailyBriefing } = await import("./monitor-collectors.mjs");
+    vi.stubEnv("GITHUB_ACTIONS", "true");
+    try {
+      /** @type {string[]} */
+      const sent = [];
+      /** @type {Array<[string, any, any]>} */
+      const upserts = [];
+      const sb = {
+        /** @param {string} table */
+        from: (table) => ({
+          select: () => ({
+            gte: async () => ({ data: [{ collector: "sync-naver", status: "success", ok_count: 10, skip_count: 0, error_message: null, finished_at: "2026-12-19T00:00:00Z" }] }),
+            eq: () => ({ limit: async () => ({ data: [{ fill_rate: 72.8 }] }) }),
+          }),
+          /** @param {any} row @param {any} opt */
+          upsert: async (row, opt) => {
+            upserts.push([table, row, opt]);
+            return { error: null };
+          },
+        }),
+      };
+      await sendDailyBriefing(
+        { audit: { avgReliability: 72.8, total: 2691, fillableRate: 97.3, gatedCounts: { cmp: 807, jeonse: 211, debt: 789 } }, externalStaleIssues: [], issueCount: 0 },
+        {
+          getSb: () => sb,
+          send: async (text) => {
+            sent.push(text);
+            return { sent: true };
+          },
+          loadSeoThin: async () => null,
+        },
+      );
+      expect(sent).toHaveLength(1);
+      expect(fillBlock(sent[0])).toEqual([...HEAD, "   합친 값 72.8% (어제 72.8% ±0)"]);
+      expect(upserts).toEqual([
+        ["monitor_daily_snapshot", { snapshot_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), fill_rate: 72.8, collected_24h: 10 }, { onConflict: "snapshot_date" }],
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe("경고 단계 완주 한 줄 (세션571 — WARN_STEPS 마커)", () => {
   const runs = [{ collector: "sync-naver", status: "success", ok_count: 10 }];
 
