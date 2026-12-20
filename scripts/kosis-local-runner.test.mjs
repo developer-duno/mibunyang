@@ -12,6 +12,7 @@
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -43,6 +44,8 @@ import {
   readGhUnknownStreak,
   writeGhUnknownStreak,
   runGithubWorkflowWatch,
+  spawnOptionsFor,
+  judgeSpawnResult,
 } from "./kosis-local-runner.mjs";
 
 /** @param {number} y @param {number} m @param {number} d */
@@ -602,6 +605,54 @@ describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
       expect(dry, s).toEqual({ skip: `⏭ ${s} — 수집기 --dry-run 도 카카오를 실제로 부름 — 건너뜀(미리보기는 수집기 단독 --dry-run · 카카오 호출 수 주의)` });
       expect(planEntryRun(e, `/x/${s}`, false), s).toEqual({ args: [`/x/${s}`, ...extra] });
     }
+  });
+
+  // 검사 rv1 🟠: 편의시설은 예산이 없어 카카오가 HTTP 오류를 오래 내면 수 시간 — 러너 한도 2시간에 잘리면 실패 알림·마지막 처리일이 안 남는다.
+  it("4줄에 강제 시간 상한 칸 — 교통 35분(예산 30 + 마무리) · 편의시설 20분 · 다른 항목엔 없음", () => {
+    for (const r of DAY_TABLE.filter((e) => e.script === TRANSPORT)) expect(r.timeoutMin, `교통 dow ${r.dow}`).toBe(35);
+    for (const r of DAY_TABLE.filter((e) => e.script === INFRA)) expect(r.timeoutMin, `편의시설 dow ${r.dow}`).toBe(20);
+    const others = DAY_TABLE.filter((e) => e.script !== TRANSPORT && e.script !== INFRA && e.timeoutMin !== undefined);
+    expect(others.map((e) => e.script), "시간 상한은 카카오 두 수집기에만").toEqual([]);
+    // 하루 최악(관리비 예산 40 + 대기질 ≈5 + SGIS ≈5 — 표 주석의 추정) + 두 상한이 110분 이하(러너 한도 120분)
+    expect(40 + 5 + 5 + 35 + 20).toBeLessThanOrEqual(110);
+  });
+
+  it("spawnSync 옵션 — 상한 있는 항목만 timeout(ms)·SIGKILL, 나머지는 옛 옵션 그대로", () => {
+    const t = /** @type {(typeof DAY_TABLE)[number]} */ (DAY_TABLE.find((e) => e.script === TRANSPORT));
+    const i = /** @type {(typeof DAY_TABLE)[number]} */ (DAY_TABLE.find((e) => e.script === INFRA));
+    expect(spawnOptionsFor(t)).toEqual({ stdio: "inherit", timeout: 35 * 60_000, killSignal: "SIGKILL" });
+    expect(spawnOptionsFor(i)).toEqual({ stdio: "inherit", timeout: 20 * 60_000, killSignal: "SIGKILL" });
+    for (const e of DAY_TABLE.filter((x) => x.timeoutMin === undefined)) expect(spawnOptionsFor(e), e.script).toEqual({ stdio: "inherit" });
+  });
+
+  // 진짜 자식 프로세스로 잰다 — 가짜 수집기(3초 잠듦)를 0.3초 상한으로 돌리면 Node 가 끊고(ETIMEDOUT) 러너는 실패로 센다.
+  it("시간 초과 = 실패 (가짜 수집기 · 카카오 호출 0) · 정상 종료·exit 3 판정은 옛 그대로", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "kosis-timeout-"));
+    try {
+      const slow = path.join(dir, "slow.mjs");
+      writeFileSync(slow, "setTimeout(() => process.exit(0), 3000);\n", "utf8");
+      const quick = path.join(dir, "quick.mjs");
+      writeFileSync(quick, "process.exit(0);\n", "utf8");
+      const bad = path.join(dir, "bad.mjs");
+      writeFileSync(bad, "process.exit(3);\n", "utf8");
+      const tiny = { dow: 2, script: "slow.mjs", timeoutMin: 0.005 }; // 0.3초
+      const t0 = Date.now();
+      const res = spawnSync(process.execPath, [slow], spawnOptionsFor(tiny));
+      expect(Date.now() - t0, "상한에서 끊겨야 한다(3초를 다 기다리면 상한이 안 걸린 것)").toBeLessThan(2500);
+      const v = judgeSpawnResult(res, tiny.timeoutMin);
+      expect(v.failed).toBe(true);
+      expect(v.detail).toContain("시간 상한 0.005분 초과로 끊음");
+      const plain = { day: 1, script: "x.mjs" };
+      expect(judgeSpawnResult(spawnSync(process.execPath, [quick], spawnOptionsFor(plain)))).toEqual({ failed: false, detail: "exit 0" });
+      expect(judgeSpawnResult(spawnSync(process.execPath, [bad], spawnOptionsFor(plain)))).toEqual({ failed: true, detail: "exit 3" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("main 배선 — 항목별 옵션으로 spawn 하고, 판정이 실패면 실패 목록에 넣는다(알림·마지막 처리일 기록은 루프 뒤)", () => {
+    const src = readFileSync(new URL("./kosis-local-runner.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    expect(src).toMatch(/const res = spawnSync\(process\.execPath, plan\.args, spawnOptionsFor\(entry\)\);\n\s+const verdict = judgeSpawnResult\(res, entry\.timeoutMin\);\n\s+if \(verdict\.failed\) \{\n\s+failures\.push\(script\);/);
   });
 
   it("--list 는 '매주 화요일'·'매주 금요일' 로 표기한다", () => {
