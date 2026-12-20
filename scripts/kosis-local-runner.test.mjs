@@ -54,17 +54,21 @@ const at = (y, m, d) => new Date(y, m - 1, d);
  */
 const DAILY = ["collect-air-quality.mjs", "air-annual-attach.mjs"];
 
+/** 매주 화·금 꼬리(2u 세션570 — 교통 → 편의시설). 대기질 **뒤**라 화·금 날짜 단언은 DAILY 다음에 이것을 붙인다. */
+const TUE_FRI = ["transport-tago.mjs", "infra-kakao.mjs"];
+
 describe("collectorsDueOn — 일자 디스패치", () => {
   it("매월 9일은 미분양(unsold) 수집기가 due 다", () => {
     expect(collectorsDueOn(at(2026, 7, 9))).toEqual(["collect-unsold-kosis.mjs", ...DAILY]);
   });
 
   it("매월 10일은 출산율 + 건축물상세가 due 다", () => {
-    // 2026-07-10 = 금요일
+    // 2026-07-10 = 금요일(2u 세션570 부터 교통·편의시설 꼬리)
     expect(collectorsDueOn(at(2026, 7, 10))).toEqual([
       "collect-fertility-rate.mjs",
       "molit-building-info.mjs",
       ...DAILY,
+      ...TUE_FRI,
     ]);
   });
 
@@ -79,11 +83,13 @@ describe("collectorsDueOn — 일자 디스패치", () => {
 
   it("분기 수집기(sale-price)는 1·4·7·10월 17일에만 due 다", () => {
     // 세션519: 17일에 공시가격(월간)이 합류했다 — 분기 게이트는 sale-price 에만 걸린다.
+    // 2026-07-17 = 금요일(2u 세션570 부터 교통·편의시설 꼬리)
     expect(collectorsDueOn(at(2026, 7, 17))).toEqual([
       "collect-maintenance.mjs",
       "collect-sale-price-index.mjs",
       "collect-housing-price.mjs",
       ...DAILY,
+      ...TUE_FRI,
     ]);
     // 비분기 월(6월)의 17일은 관리비 + 공시가격
     expect(collectorsDueOn(at(2026, 6, 17))).toEqual([
@@ -145,6 +151,9 @@ describe("collectorsDueOn — 일자 디스패치", () => {
         "sgis-map-emd.mjs",
         // 세션 693(PR-4b): 지자체 단지별 미분양 명단(대구) 평시 반영 — 매월 8일, 9일 KOSIS 앞.
         "collect-unsold-govlist.mjs",
+        // 2u 세션570: GitHub 러너의 카카오·버스 파일 연결 끊김 → 교통·편의시설을 매주 화·금 이 러너로(학교는 GitHub 에 남김).
+        "transport-tago.mjs",
+        "infra-kakao.mjs",
       ].sort(),
     );
   });
@@ -180,7 +189,8 @@ describe("MOLIT 5종 이전 (세션 515)", () => {
   it("11일에는 건축물상세 보충 실행이 없다 (10일에 이미 돌았으므로)", () => {
     // 2026-10-11 = 일요일, 전날 10-10 = 토요일 — 옛 보충 줄이 남아 있으면 두 번 돈다
     expect(collectorsDueOn(at(2026, 10, 11))).toEqual(["housing-permits.mjs", ...DAILY]);
-    expect(collectorsDueOn(at(2026, 9, 11))).toEqual(["housing-permits.mjs", ...DAILY]);
+    // 2026-09-11 = 금요일(2u 세션570 부터 교통·편의시설 꼬리)
+    expect(collectorsDueOn(at(2026, 9, 11))).toEqual(["housing-permits.mjs", ...DAILY, ...TUE_FRI]);
   });
 
   it("15일은 관리비 + (분기월에만) 건축HUB 다", () => {
@@ -432,8 +442,14 @@ describe("행안부 인구 2종 이전 (세션 550)", () => {
     expect(dry).toEqual({ skip: "⏭ collect-unsold-govlist.mjs — --dry-run 미지원 — 건너뜀(미리보기는 수집기 단독 --dry-run --impact-out=<경로>)" });
     expect(planEntryRun(gov, "/x/collect-unsold-govlist.mjs", false)).toEqual({ args: ["/x/collect-unsold-govlist.mjs", "--apply", "--source=daegu"] });
     expect(planEntryRun(crime, "/x/collect-crime-safety.mjs", true)).toEqual({ args: ["/x/collect-crime-safety.mjs", "--dry-run"] });
-    // 이 표식이 붙은 항목은 govlist 하나뿐(다른 항목의 --dry-run 시험 경로는 그대로)
-    expect(DAY_TABLE.filter((e) => e.noDryRun === true).map((e) => e.script)).toEqual(["collect-unsold-govlist.mjs"]);
+    // 이 표식이 붙은 항목은 govlist + 카카오 수집기 화·금 4줄(2u 세션570)뿐(다른 항목의 --dry-run 시험 경로는 그대로)
+    expect(DAY_TABLE.filter((e) => e.noDryRun === true).map((e) => e.script)).toEqual([
+      "collect-unsold-govlist.mjs",
+      "transport-tago.mjs",
+      "infra-kakao.mjs",
+      "transport-tago.mjs",
+      "infra-kakao.mjs",
+    ]);
     // 배선 — main 이 이 판정으로 부르고, 건너뜀이면 spawn 없이 다음 항목으로(실패 목록에 안 들어감)
     const src = readFileSync(new URL("./kosis-local-runner.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
     expect(src).toMatch(/const plan = planEntryRun\(entry, scriptPath, dryRun\);\n\s+if \("skip" in plan\) \{\n\s+log\(PHASE, plan\.skip\);\n\s+continue;\n\s+\}/);
@@ -494,6 +510,108 @@ describe("행안부 인구 2종 이전 (세션 550)", () => {
     expect(yml, "workflow_run 목록에 이름이 남아 매일 거짓 경보가 난다").not.toMatch(
       /^\s*-\s*"Population Data Collection"\s*$/m,
     );
+  });
+});
+
+describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
+  const TRANSPORT = "transport-tago.mjs";
+  const INFRA = "infra-kakao.mjs";
+
+  // 옛 cron `30 20 * * 1,4` = UTC 월·목 20:30 = **KST 화·금** 05:30. 숫자 1·4 를 그대로 베끼면 월·목이 된다.
+  it("화요일엔 SGIS → 대기질 2종 → 교통 → 편의시설 순서 그대로 due 다 (매일 대기질 **뒤**)", () => {
+    // 2026-12-22 = 화요일(어느 day 항목도 없는 날)
+    expect(collectorsDueOn(at(2026, 12, 22))).toEqual(["sgis-map-emd.mjs", ...DAILY, TRANSPORT, INFRA]);
+  });
+
+  it("금요일엔 대기질 2종 → 교통 → 편의시설 순서로 due 다", () => {
+    // 2026-12-25 = 금요일 — 첫 목표 회차
+    expect(collectorsDueOn(at(2026, 12, 25))).toEqual([...DAILY, TRANSPORT, INFRA]);
+  });
+
+  it("월·수·목·토·일엔 교통·편의시설이 없다", () => {
+    // 2026-12-21 월 · 12-23 수 · 12-24 목 · 12-26 토 · 12-27 일
+    for (const d of [21, 23, 24, 26, 27]) {
+      const due = collectorsDueOn(at(2026, 12, d));
+      expect(due, `12/${d}`).not.toContain(TRANSPORT);
+      expect(due, `12/${d}`).not.toContain(INFRA);
+    }
+    expect(collectorsDueOn(at(2026, 12, 23))).toEqual(DAILY);
+  });
+
+  it("학교(schools-neis)는 러너 표에 없다 — 집 PC 에 학교알리미 열쇠가 없어 GitHub 에 남긴다", () => {
+    expect(DAY_TABLE.some((e) => e.script.startsWith("schools-"))).toBe(false);
+    expect(collectorsDueOn(at(2026, 12, 22))).not.toContain("schools-neis.mjs");
+    expect(collectorsDueOn(at(2026, 12, 25))).not.toContain("schools-neis.mjs");
+  });
+
+  it("표에 각각 화(2)·금(5) 두 줄 · day/daily 없음 · 편의시설은 인자 없음(yml 그대로) · 둘 다 noDryRun", () => {
+    for (const s of [TRANSPORT, INFRA]) {
+      const rows = DAY_TABLE.filter((e) => e.script === s);
+      expect(rows.map((e) => e.dow), s).toEqual([2, 5]);
+      for (const r of rows) {
+        expect(r.day, s).toBeUndefined();
+        expect(r.daily, s).toBeUndefined();
+        expect(r.noDryRun, s).toBe(true);
+      }
+    }
+    for (const r of DAY_TABLE.filter((e) => e.script === INFRA)) expect(r.args, INFRA).toBeUndefined();
+  });
+
+  // 수집기 기본 예산 180분(transport-tago.mjs DEFAULT_BUDGET_MIN — GitHub job 240분 기준)은 러너 한도 2시간보다 길다.
+  //   인자가 빠지면 느린 날 교통 하나가 한도를 다 먹어 편의시설·실패 알림·마지막 처리일 기록이 다 안 남을 수 있다.
+  it("교통 두 줄은 --budget-min=30 을 넘긴다 (러너 한도 2시간 안에서 스스로 멈춤)", () => {
+    const rows = DAY_TABLE.filter((e) => e.script === TRANSPORT);
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r.args, `dow ${r.dow}`).toEqual(["--budget-min=30"]);
+  });
+
+  // 표 맨 끝 = 러너 한도 2시간을 넘겨도 앞 항목(관리비·대기질 등)은 이미 끝나 있다(2u 세션569 맹점 검사 ★2).
+  it("네 줄은 표 맨 끝 · 대기질 재부착보다 뒤 · 같은 요일에선 교통이 편의시설보다 앞", () => {
+    const iAttach = DAY_TABLE.findIndex((e) => e.script === "air-annual-attach.mjs");
+    const tail = DAY_TABLE.slice(iAttach + 1);
+    expect(tail.map((e) => `${e.dow}:${e.script}`)).toEqual([
+      `2:${TRANSPORT}`,
+      `2:${INFRA}`,
+      `5:${TRANSPORT}`,
+      `5:${INFRA}`,
+    ]);
+  });
+
+  it("관리비와 겹치는 날(2027-01-15 금 · 01-19 화)도 관리비가 첫 항목 · 교통·편의시설은 맨 뒤", () => {
+    expect(collectorsDueOn(at(2027, 1, 15))).toEqual([
+      "collect-maintenance.mjs",
+      "collect-building-hub.mjs",
+      ...DAILY,
+      TRANSPORT,
+      INFRA,
+    ]);
+    expect(collectorsDueOn(at(2027, 1, 19))).toEqual([
+      "collect-maintenance.mjs",
+      "sgis-map-emd.mjs",
+      ...DAILY,
+      TRANSPORT,
+      INFRA,
+    ]);
+  });
+
+  // 두 수집기의 --dry-run 은 DB 쓰기만 멈추고 카카오는 실제로 부른다(transport-tago.mjs 지하철·IC·KTX 호출 뒤 save · infra-kakao.mjs 머리 주석).
+  it("러너 --dry-run 이면 부르지 않고 카카오 사유로 건너뜀 · 평시엔 교통은 예산 인자, 편의시설은 인자 없이", () => {
+    for (const [s, extra] of /** @type {Array<[string, string[]]>} */ ([[TRANSPORT, ["--budget-min=30"]], [INFRA, []]])) {
+      const e = /** @type {(typeof DAY_TABLE)[number]} */ (DAY_TABLE.find((x) => x.script === s));
+      const dry = planEntryRun(e, `/x/${s}`, true);
+      expect(dry, s).toEqual({ skip: `⏭ ${s} — 수집기 --dry-run 도 카카오를 실제로 부름 — 건너뜀(미리보기는 수집기 단독 --dry-run · 카카오 호출 수 주의)` });
+      expect(planEntryRun(e, `/x/${s}`, false), s).toEqual({ args: [`/x/${s}`, ...extra] });
+    }
+  });
+
+  it("--list 는 '매주 화요일'·'매주 금요일' 로 표기한다", () => {
+    const lines = DAY_TABLE.filter((e) => e.script === TRANSPORT || e.script === INFRA).map((e) => describeEntry(e));
+    expect(lines).toEqual([
+      `매주 화요일: ${TRANSPORT} --budget-min=30`,
+      `매주 화요일: ${INFRA}`,
+      `매주 금요일: ${TRANSPORT} --budget-min=30`,
+      `매주 금요일: ${INFRA}`,
+    ]);
   });
 });
 

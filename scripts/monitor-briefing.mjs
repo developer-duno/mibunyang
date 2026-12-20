@@ -201,10 +201,12 @@ export function buildBriefing(input) {
     out.push(`⚠️ 경고 단계 완주: ${warnRuns.map((w) => `${w.collector}(${w.steps.join(", ")})`).join(" · ")}`);
   }
 
-  // ⑥ infra 행 없음(세션605) — success 라 다른 점검은 안 울리고, 다음 날 회차가 다시 채우므로 경고가 아니라 안내(ℹ️)
+  // ⑥ infra 행 없음(세션605) — success 라 다른 점검은 안 울리고, 저절로 채워지므로 경고가 아니라 안내(ℹ️).
+  //   infra 행은 화·금 교통·편의시설 회차가 만들고(집 PC 러너 · 2u 세션570), 측정소 칸은 그 다음 날 대기질 회차가 채운다 —
+  //   옛 글 「다음 날 회차가 다시 채움」은 행이 없는 동안(최대 나흘) 매일 같은 줄이 떠서 사실과 달랐다.
   if (infraMissingRuns.length > 0) {
     out.push(
-      `ℹ️ infra 행 없음(0행 갱신, 다음 날 회차가 다시 채움): ${infraMissingRuns.map((r) => `${r.collector} ${r.n}건`).join(" · ")}`,
+      `ℹ️ infra 행 없음(0행 갱신, 화·금 교통·편의시설 회차가 행을 만든 다음 날 채움): ${infraMissingRuns.map((r) => `${r.collector} ${r.n}건`).join(" · ")}`,
     );
   }
 

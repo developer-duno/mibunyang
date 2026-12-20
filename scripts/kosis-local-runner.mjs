@@ -30,6 +30,7 @@
  *   17일 sale-price(1·4·7·10월만) / 18일 jeonse
  * 세션 517 추가: 20일 naver-devplan(--kinds=road,rail,station,jigu) — 옛 cron 이 아니라 신규 편입.
  *   네이버 개발계획 API 도 한국 IP 가 필요해 같은 러너에 실었다(data.go.kr 쿼터는 0 소모).
+ * 2u 세션570 추가: 매주 화·금 transport-tago → infra-kakao(GitHub 러너의 카카오 연결 끊김 · 학교는 GitHub 에 남김).
  *
  * 사용법:
  *   node scripts/kosis-local-runner.mjs                    오늘 due 수집기 실행
@@ -164,6 +165,9 @@ export function writeLastProcessed(/** @type {string} */ dateStr, statePath = ST
   }
 }
 
+/** 카카오 수집기(교통·편의시설)의 러너 `--dry-run` 건너뜀 사유 — 수집기 `--dry-run` 도 카카오를 실제로 부른다(2u 세션570). */
+const KAKAO_DRY_RUN_WHY = "수집기 --dry-run 도 카카오를 실제로 부름 — 건너뜀(미리보기는 수집기 단독 --dry-run · 카카오 호출 수 주의)";
+
 /**
  * 일자(KST) → 수집기.
  *   day              매월 이 날짜(KST)에 실행. `dow` 와 **둘 중 하나만** 쓴다
@@ -172,13 +176,14 @@ export function writeLastProcessed(/** @type {string} */ dateStr, statePath = ST
  *   months           있으면 해당 월에만 (분기 cron 이식)
  *   args             수집기에 넘길 고정 인자 (GH yml 이 넘기던 것 보존)
  *   noDryRun         true 면 러너 `--dry-run` 때 이 항목을 건너뛴다(로그 한 줄 · 실패로 안 셈 — `planEntryRun`, 세션696)
+ *   noDryRunWhy      건너뜀 로그의 사유 글(없으면 govlist 사유 — 「수집기가 --dry-run 미지원」 · 2u 세션570)
  *   (세션603: 쓰는 항목이 없어진 요일 게이트 skipIfDow·onlyIfPrevDayDow 는 코드째 삭제)
  *
  * ⚠️ **GH cron 을 이식할 땐 UTC→KST(+9h) 로 날짜·요일을 다시 계산한다.** 러너는 KST 05:30 에
  * 도는데 이 표도 KST 기준이라, cron 의 숫자를 그대로 베끼면 하루/한 요일이 밀린다.
  * 실례(세션519): `0 22 16 * *`(UTC 16일 22시)는 **KST 17일** 07시고,
  * `0 15 * * 1`(UTC 월 15시)은 **KST 화요일** 00시다.
- * @type {Array<{ day?: number, dow?: number, daily?: boolean, script: string, months?: number[], args?: string[], noDryRun?: boolean }>}
+ * @type {Array<{ day?: number, dow?: number, daily?: boolean, script: string, months?: number[], args?: string[], noDryRun?: boolean, noDryRunWhy?: string }>}
  */
 export const DAY_TABLE = [
   { day: 2, script: "collect-housing-supply-ratio.mjs" },
@@ -295,6 +300,22 @@ export const DAY_TABLE = [
   //    세션561 적대검증 🔴 적발: 이게 없으면 유실을 되돌릴 사람이 아무도 없었다.
   //    세션605: 위 항목과 같이 매일 — 새로 배정된 단지에 3년 평균을 바로 다음 줄에서 붙인다.
   { daily: true, script: "air-annual-attach.mjs", args: ["--apply"] },
+  // 2u 세션570(👤 12-20 「집 PC 로 옮김」): 교통(transport-tago)·편의시설(infra-kakao)을 GitHub 회차
+  //   `collect-naver-listings-incremental.yml`(KST 화·금 05:30)에서 이 러너로. GitHub 러너에서 카카오·버스 정류장 파일 연결이
+  //   자주 끊겨 회차가 빈다(12-18 세 단계 모두 실패인데 워크플로는 초록 · 12-11·12-04·11-24 는 4시간 뒤 취소).
+  //   요일 = 옛 cron `30 20 * * 1,4`(UTC 월·목 20:30) = **KST 화·금** 05:30. 순서 = yml 단계 순서(교통 → 편의시설).
+  //   학교(schools-neis)는 GitHub 에 남긴다 — 학교알리미 열쇠(SCHOOLINFO_KEY)가 집 PC 에 없고 없으면 수집기가 쓰기를 거부한다.
+  //   **표 맨 끝**(매일 대기질 뒤) = 러너 한도 2시간을 넘겨도 앞 항목은 이미 끝나 있게. 새 단지는 이 회차가 infra 행을 만들고,
+  //   측정소 두 칸은 다음 날 대기질 회차가 「infra 만」 갈래로 채운다(collect-air-quality.mjs planStationOnly).
+  //   `noDryRun` = 두 수집기의 `--dry-run` 은 DB 쓰기만 멈추고 카카오는 실제로 부른다(편의시설 회차당 최대 7,200콜).
+  //   1단계 PR: GitHub 예약은 그대로 — 첫 집 PC 회차가 성공한 뒤 2단계 PR 에서 yml 의 두 단계를 뺀다.
+  //   그 사이 화·금은 두 곳이 같이 돈다(둘 다 apartment_id upsert 라 자료는 안전 · 카카오 호출만 두 배).
+  //   교통 `--budget-min=30` = 수집기 기본 예산 180분(GitHub job 240분 기준)이 러너 한도 2시간을 다 먹지 않게. 평소 몇 초라
+  //   영향 없고, 30분에 멈추면 그때까지 저장분은 남고 나머지(신규 우선)는 다음 회차가 잇는다(transport-tago.mjs budgetHit).
+  { dow: 2, script: "transport-tago.mjs", args: ["--budget-min=30"], noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY },
+  { dow: 2, script: "infra-kakao.mjs", noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY },
+  { dow: 5, script: "transport-tago.mjs", args: ["--budget-min=30"], noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY },
+  { dow: 5, script: "infra-kakao.mjs", noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY },
 ];
 
 /**
@@ -353,7 +374,7 @@ export function describeEntry(e) {
  */
 export function planEntryRun(entry, scriptPath, dryRun) {
   if (dryRun && entry.noDryRun === true) {
-    return { skip: `⏭ ${entry.script} — --dry-run 미지원 — 건너뜀(미리보기는 수집기 단독 --dry-run --impact-out=<경로>)` };
+    return { skip: `⏭ ${entry.script} — ${entry.noDryRunWhy ?? "--dry-run 미지원 — 건너뜀(미리보기는 수집기 단독 --dry-run --impact-out=<경로>)"}` };
   }
   return { args: [scriptPath, ...(entry.args ?? []), ...(dryRun ? ["--dry-run"] : [])] };
 }
