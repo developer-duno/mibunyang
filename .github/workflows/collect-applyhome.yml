@@ -41,6 +41,9 @@ jobs:
       # 경쟁률 UPDATE + applyhome_events 적재를 받음 (세션 466, 로스터 3/14 동결 해소)
       - name: Seed new complexes (ah-*)
         id: seed
+        # 평소 약 2분 · 경쟁률은 4~6분. 카카오가 느리기만 한 날(재시도로 버티며 계속 감) 씨앗이 잡 한도 15분을 다 쓰지 않게 끊는다.
+        # 여기서 끊기면 outcome = failure 라 아래 조건이 그대로 듣는다(actions/runner StepsRunner.cs — 단계 시간 초과 = TaskResult.Failed)
+        timeout-minutes: 7
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

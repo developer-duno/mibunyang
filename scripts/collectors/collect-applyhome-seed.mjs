@@ -72,6 +72,8 @@ const NAME_ONLY_SKIP_SIM = 0.95;
 const DEFAULT_SINCE = "2026-03-14";
 // RCRIT_PBLANC_DE 파싱 실패 비율 가드 (applyhome-detail noDateRatio 답습 — API 형식 변경 감지)
 const NO_DATE_ABORT_RATIO = 0.5;
+// 카카오 주소검색이 재시도 뒤에도 안 되는 후보가 연속 이만큼이면 카카오 쪽 장애로 보고 회차를 멈춘다(2u 세션570)
+const KAKAO_FAIL_STOP = 3;
 
 /**
  * @typedef {{ HOUSE_MANAGE_NO?: string | number; HOUSE_NM?: string; HSSPLY_ADRES?: string | null;
@@ -234,6 +236,9 @@ export function filterCandidates(rows, rosterIds, since) {
   return { candidates, skippedExisting, skippedOld, skippedNoDate };
 }
 
+/** 카카오가 열쇠·권한·한도로 거절했다 — 다음 후보도 똑같이 거절되므로 그 자리에서 회차를 멈춘다. */
+class KakaoRefusedError extends Error {}
+
 // ── Kakao 지오코딩 (주소검색 전용 — 키워드는 게이트를 거쳐 별도로 한다) ──
 /**
  * 카카오 **주소검색**(address.json) 한 건. 키워드 검색은 여기 없다 — `_kakao-poi.mjs` 가 게이트를 걸어 한다.
@@ -243,24 +248,35 @@ export function filterCandidates(rows, rosterIds, since) {
  * 그건 그 단지 좌표가 아니라 자리표시인데 저장되는 순간 `reverse-geocode.mjs` 가 지번·도로명까지
  * 갖춘 가짜 주소로 세탁한다(세션539~540: 314곳 발견 → 209곳 정정). 정밀하지 않으면 **정직한 null**.
  *
- * 받기는 공용 `fetchWithRetry`(3번) — 2026-12-21 회차가 한 건의 10초 시간 초과로 통째로 멈췄다(2u 세션570).
+ * 받기는 공용 `fetchWithRetry`(3번 · 2u 세션570). 2026-12-21 에는 두 시도(11:36·18:35 KST) 모두 **첫 후보의 첫 호출**이
+ * 10초를 넘겨 회차가 멈췄다 — 그때 다시 했으면 됐을지는 모른다(그래서 워크플로가 씨앗 실패와 경쟁률을 떼어 놓는다).
  * `signal` 을 넘기지 않는 이유는 `_kakao-poi.mjs fetchKakaoKeywordDocs` 와 같다(재시도끼리 공유돼 죽는다).
- * - 4xx = 카카오가 답했다 → null(못 찾음 · 옛 동작 그대로)
- * - 응답 없음·429·5xx 가 재시도 뒤에도 남으면 → **던진다**. null 로 접으면 비슷한 이름이 없는 후보가 좌표 없이
- *   INSERT 되고, 한번 로스터에 들면 중복 판정을 다시 받지 않는다. 던지면 아무것도 안 넣고(INSERT 는 맨 끝)
- *   다음 주에 다시 한다. 첫 소진에서 멈추므로 카카오가 종일 안 돼도 회차가 늘어지지 않는다(시간 초과 3번 ≈ 95초).
+ * **null = 「못 찾음」뿐이다.** 받지 못한 것을 null 로 접으면 비슷한 이름이 없는 후보가 좌표 없이 INSERT 되고,
+ * 한번 로스터에 들면 중복 판정을 다시 받지 않는다.
+ * - 401·403(열쇠·권한) · 400 + 본문 `code: -10`(한도 초과) → `KakaoRefusedError` (회차를 바로 멈춘다)
+ * - 응답 없음·429·5xx 가 재시도 뒤에도 남음 → 그 오류를 던진다 (main 이 그 후보만 보류, 연속이면 멈춤)
+ * - 그 밖의 4xx = 카카오가 답했다 → null(옛 동작 그대로)
  * @param {string} query
  * @returns {Promise<{lat: number, lng: number} | null>}
  */
 async function kakaoSearch(query) {
   const url = `https://dapi.kakao.com/v2/local/search/address.json?query=${encodeURIComponent(query)}&size=1`;
+  const headers = { Authorization: `KakaoAK ${KAKAO_KEY}` };
   /** @type {Response} */
   let res;
   try {
-    res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` } });
+    res = await fetchWithRetry(url, { headers });
   } catch (err) {
-    if (err instanceof Error && /^HTTP 4\d\d$/.test(err.message)) return null;
-    throw err;
+    const status = err instanceof Error ? /^HTTP (4\d\d)$/.exec(err.message)?.[1] : undefined;
+    if (!status) throw err;
+    if (status === "401" || status === "403") throw new KakaoRefusedError(`카카오 주소검색 거절 (HTTP ${status}) — 열쇠·권한 확인`);
+    if (status === "400") {
+      // fetchWithRetry 는 4xx 의 본문을 버린다 — 한도 초과(-10)인지 보려고 한 번만 더 받는다.
+      const again = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
+      if (again.status !== 400) throw new Error(`HTTP ${again.status} (400 본문 확인 중)`); // 그 사이 답이 바뀌었다 — 못 찾음으로 단정하지 않는다
+      if (/"code"\s*:\s*-10\b/.test(await again.text())) throw new KakaoRefusedError("카카오 주소검색 한도 초과 (code -10)");
+    }
+    return null;
   }
   const data = await res.json();
   const doc = data.documents?.[0];
@@ -386,7 +402,7 @@ async function fetchRemndrList() {
   return all;
 }
 
-async function main() {
+export async function main() {
   if (!API_KEY) { logError(PHASE, "MOLIT_KEY 환경변수 필요 (data.go.kr 인증키)"); process.exit(1); }
   if (!KAKAO_KEY) { logError(PHASE, "KAKAO_KEY 환경변수 필요 (좌표 정밀 중복 판정)"); process.exit(1); }
   const dryRun = process.argv.includes("--dry-run");
@@ -427,11 +443,30 @@ async function main() {
     /** @type {Candidate[]} */
     const toInsert = [];
     let dupSkipped = 0, dupByName = 0, deferred = 0, regionFailed = 0;
-    for (const raw of candidates) {
+    /** @type {string[]} 카카오가 안 받아 준 후보 이름 — INSERT 하지 않는다(로스터에 없으니 다음 주에 다시 온다) */
+    const kakaoHeld = [];
+    let kakaoStreak = 0;
+    for (const [i, raw] of candidates.entries()) {
       if (rpt.interrupted()) break;
       const cand = mapRow(raw);
       if (!cand) { regionFailed++; rpt.skip(); continue; }
-      let geo = await geocodeAddr(cand.address);
+      let geo;
+      try {
+        geo = await geocodeAddr(cand.address);
+        if (cand.address) kakaoStreak = 0; // 주소가 없으면 카카오를 부르지 않았다 — 연속을 끊지 않는다
+      } catch (err) {
+        // 「fetch failed」 만으로는 길이 막혔는지 끊겼는지 모른다 — 몇 번째에서 어떤 원인 코드(ETIMEDOUT·ECONNRESET 등)였는지 남긴다
+        const e = /** @type {{ message?: string, cause?: { code?: string } }} */ (err);
+        const why = `${i + 1}/${candidates.length}번째 후보 · ${e.message} · 원인 코드 ${e.cause?.code ?? "없음"}`;
+        if (err instanceof KakaoRefusedError || ++kakaoStreak >= KAKAO_FAIL_STOP) {
+          logError(PHASE, `카카오 주소검색에서 멈춤 — ${why}`);
+          throw err;
+        }
+        kakaoHeld.push(cand.name);
+        rpt.skip();
+        log(PHASE, `  [보류·카카오] ${cand.name} — 주소검색 실패(${why}) → 다음 run 재시도`);
+        continue;
+      }
       if (!geo) {
         // 주소가 블록식이라 안 잡히면 단지명으로 — 카테고리·시도+시군구·유사도 게이트 통과분만.
         const byName = await geocodeApartmentByName(
@@ -479,11 +514,13 @@ async function main() {
 
     log(PHASE, `판정: 등록 ${kept.length} / 중복 ${dupSkipped} / 중복(이름) ${dupByName} / 보류 ${deferred} / 배치중복 ${dropped.length} / region 실패 ${regionFailed}`);
 
+    const heldNote = kakaoHeld.length > 0 ? ` · 카카오 보류 ${kakaoHeld.length}곳(다음 주 다시): ${kakaoHeld.join(", ")}` : "";
+
     if (dryRun) {
       for (const c of kept.slice(0, 15)) {
         log(PHASE, `  [DRY-RUN 등록 예정] ${c.id} ${c.name} (${c.region} ${c.gu ?? "-"}) 회차분=${c.unsold ?? "-"} 공고=${c._recruitDate} 좌표=${c.lat != null ? "O" : "X"}`);
       }
-      log(PHASE, `\n=== DRY-RUN 요약: 등록 예정 ${kept.length}건 (DB 쓰기 0) ===`);
+      log(PHASE, `\n=== DRY-RUN 요약: 등록 예정 ${kept.length}건 (DB 쓰기 0) ===${heldNote}`);
       rpt.success(kept.length);
       const result = rpt.summary();
       await recordCollectorRun(PHASE, result);
@@ -498,7 +535,7 @@ async function main() {
     }
 
     const result = rpt.summary();
-    log(PHASE, "\n=== 완료 ===");
+    log(PHASE, `\n=== 완료 ===${heldNote}`);
     await recordCollectorRun(PHASE, result);
     if (result.fail > 0) shouldExit1 = true;
   } finally {

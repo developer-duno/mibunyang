@@ -53,6 +53,8 @@ const DAILY_LIMIT = parseInt(process.env.DAILY_LIMIT ?? "1000", 10);
 // GH 러너(해외 IP) 가 api.childcare.go.kr(평문 HTTP) 에 막히면 호출마다 ~30s×3 재시도로 매달려
 // timeout 으로 잘렸다(세션 398 raw 로그: 세종 fetch failed 연쇄, KOSIS 6/9 사고와 같은 꼴).
 const GLOBAL_DEAD_CIRCUIT = parseInt(process.env.GLOBAL_DEAD_CIRCUIT ?? "5", 10);
+// 저장이 재시도 뒤에도 연속으로 이 수만큼 안 되면 DB 쪽 장애로 보고 회차를 멈춘다(2u 세션570).
+const SAVE_FAIL_CIRCUIT = 5;
 
 /**
  * cpmsapi030 응답 XML 의 결과코드가 "오늘 더 호출 불가"(쿼터 초과 INFO-300 / 키 만료 INFO-400)
@@ -415,12 +417,12 @@ export function processRegion({ facilities, xml }) {
 }
 
 /**
- * @typedef {{ attempted: number, processed: number, zeroRegions: number, failedRegions: number, updateFails: number, consecutiveNetFails: number, stopReason: string | null }} RunCounters
+ * @typedef {{ attempted: number, processed: number, zeroRegions: number, failedRegions: number, updateFails: number, consecutiveUpdateFails: number, consecutiveNetFails: number, stopReason: string | null }} RunCounters
  */
 
 /** @returns {RunCounters} */
 export function initRunCounters() {
-  return { attempted: 0, processed: 0, zeroRegions: 0, failedRegions: 0, updateFails: 0, consecutiveNetFails: 0, stopReason: null };
+  return { attempted: 0, processed: 0, zeroRegions: 0, failedRegions: 0, updateFails: 0, consecutiveUpdateFails: 0, consecutiveNetFails: 0, stopReason: null };
 }
 
 /**
@@ -429,9 +431,10 @@ export function initRunCounters() {
  * - fetched: 응답 받음 → 시도+1 · 응답+1 · 연속 네트워크 실패 0 · zero 면 0건+1
  * - quota: INFO-300/400 → 시도+1 · 전역 종료
  * - fetchFail: 호출 실패 → 시도+1 · 실패+1 · 네트워크 실패면 연속+1(임계 도달 = 전역 종료), 아니면 연속 0
- * - updateFail: UPDATE 실패 → +1 (시도는 fetched 에서 이미 셈)
+ * - updateFail: UPDATE 실패 → +1 (시도는 fetched 에서 이미 셈) · 연속 SAVE_FAIL_CIRCUIT 곳이면 전역 종료
+ * - updated: UPDATE 성공 → 연속 저장 실패 0
  * @param {RunCounters} c
- * @param {{ type: "fetched", zero: boolean } | { type: "quota", code: string } | { type: "fetchFail", network: boolean } | { type: "updateFail" }} ev
+ * @param {{ type: "fetched", zero: boolean } | { type: "quota", code: string } | { type: "fetchFail", network: boolean } | { type: "updateFail" } | { type: "updated" }} ev
  * @param {number} [circuit] 연속 네트워크 실패 임계(기본 GLOBAL_DEAD_CIRCUIT)
  * @returns {RunCounters}
  */
@@ -460,13 +463,24 @@ export function advanceRunCounters(c, ev, circuit = GLOBAL_DEAD_CIRCUIT) {
             : c.stopReason,
       };
     }
-    case "updateFail":
-      return { ...c, updateFails: c.updateFails + 1 };
+    case "updateFail": {
+      const consecutiveUpdateFails = c.consecutiveUpdateFails + 1;
+      return {
+        ...c,
+        updateFails: c.updateFails + 1,
+        consecutiveUpdateFails,
+        stopReason: consecutiveUpdateFails >= SAVE_FAIL_CIRCUIT ? `연속 저장 실패 ${consecutiveUpdateFails} 시군구 전역 종료` : c.stopReason,
+      };
+    }
+    case "updated":
+      return { ...c, consecutiveUpdateFails: 0 };
   }
 }
 
 /** 저장이 순간 오류로 실패했을 때 다시 하기 전 기다림 — 처음 포함 3번(sync-naver-complex READ_RETRY_WAITS_MS 와 같은 값). */
 const SAVE_RETRY_WAITS_MS = [2_000, 5_000];
+/** 저장 한 번의 시간 제한 — 없으면 node 기본 5분이라 DB 가 매달리는 날 재시도까지 한 곳에 15분이 걸린다. */
+const SAVE_TIMEOUT_MS = 60_000;
 
 /**
  * 오류문의 첫 줄만(200자) — 게이트웨이 오류는 HTML 한 장이 통째로 message 에 온다.
@@ -489,19 +503,19 @@ export function isMomentarySaveFailure({ error, status }) {
 }
 
 /**
- * 시군구 하나의 childcare 저장 — 순간 오류일 때만 2초·5초 쉬고 다시(2026-12-22 합천군 한 곳의 HTML 오류로 회차가
+ * 시군구 하나의 childcare 저장 — 순간 오류일 때만 2초·5초 쉬고 다시(2026-12-22 합천군 한 곳의 521 HTML 오류로 회차가
  * failure 가 됐다 · 2u 세션570). 같은 id 에 같은 값을 통째로 쓰므로 앞 시도가 실은 저장됐어도 되풀이가 안전하다.
  * @param {any} sb
  * @param {number} id
  * @param {unknown} childcare
  * @param {string} label 로그용 시군구 이름
- * @returns {Promise<{ message?: string, code?: string } | null>} 끝내 실패면 마지막 오류, 저장됐으면 null
+ * @returns {Promise<{ error: { message?: string, code?: string } | null, status: number }>} 마지막 응답(저장됐으면 error 가 null · 응답이 없었으면 status 0)
  */
 export async function saveChildcare(sb, id, childcare, label) {
   for (let i = 0; ; i++) {
-    const res = await sb.from("regions").update({ childcare }).eq("id", id);
-    if (i >= SAVE_RETRY_WAITS_MS.length || !isMomentarySaveFailure(res)) return res.error;
-    log("update", `${label}: 저장 순간 오류(${i + 1}번째) — ${SAVE_RETRY_WAITS_MS[i] / 1000}초 뒤 다시: ${firstLine(res.error.message)}`);
+    const res = await sb.from("regions").update({ childcare }).eq("id", id).abortSignal(AbortSignal.timeout(SAVE_TIMEOUT_MS));
+    if (i >= SAVE_RETRY_WAITS_MS.length || !isMomentarySaveFailure(res)) return res;
+    log("update", `${label}: 저장 순간 오류(${i + 1}번째 · 상태 ${res.status}) — ${SAVE_RETRY_WAITS_MS[i] / 1000}초 뒤 다시: ${firstLine(res.error.message)}`);
     await sleep(SAVE_RETRY_WAITS_MS[i]);
   }
 }
@@ -613,12 +627,17 @@ export async function main() {
     }
 
     // 최신행 id 로만 UPDATE (옛 행 0)
-    const updErr = await saveChildcare(sb, r.id, { ...r.childcare, facilities: out.merged }, `${r.region} ${r.gu}`);
+    const { error: updErr, status } = await saveChildcare(sb, r.id, { ...r.childcare, facilities: out.merged }, `${r.region} ${r.gu}`);
     if (updErr) {
-      logError("update", `${r.region} ${r.gu}: ${firstLine(updErr.message)}`);
+      logError("update", `${r.region} ${r.gu}: (상태 ${status}) ${firstLine(updErr.message)}`);
       c = advanceRunCounters(c, { type: "updateFail" });
       rpt.fail(1);
+      if (c.stopReason) {
+        logError("circuit", `${c.stopReason} — DB 저장이 계속 안 됨, 다음 회차 재시도`);
+        break;
+      }
     } else {
+      c = advanceRunCounters(c, { type: "updated" });
       updatedRegions++;
       rpt.success(1);
       log("update", `${tag} (${c.processed}/${DAILY_LIMIT})`);
