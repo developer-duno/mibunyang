@@ -42,7 +42,7 @@ import {
   loadEnv, getSupabase, log, logError, sleep, createReporter,
   selectAll, upsertBatch, stringSimilarity, haversineMeters,
   recordApiQuota, recordCollectorRun,
-  REGION_MAP, VALID_REGIONS, GU_LAWD_MAP, normalizeGu, resolveBuilderForWrite, resolveRegionName,
+  REGION_MAP, VALID_REGIONS, GU_LAWD_MAP, normalizeGu, resolveBuilderForWrite, resolveRegionName, fetchWithRetry,
 } from "./_shared.mjs";
 import { normName } from "./collect-applyhome-detail.mjs";
 import {
@@ -242,16 +242,26 @@ export function filterCandidates(rows, rosterIds, since) {
  * 지번 없는 표기가 흔한데, 그런 질의에 카카오는 `address_type: REGION`(동/구 **중심점**)을 준다.
  * 그건 그 단지 좌표가 아니라 자리표시인데 저장되는 순간 `reverse-geocode.mjs` 가 지번·도로명까지
  * 갖춘 가짜 주소로 세탁한다(세션539~540: 314곳 발견 → 209곳 정정). 정밀하지 않으면 **정직한 null**.
+ *
+ * 받기는 공용 `fetchWithRetry`(3번) — 2026-12-21 회차가 한 건의 10초 시간 초과로 통째로 멈췄다(2u 세션570).
+ * `signal` 을 넘기지 않는 이유는 `_kakao-poi.mjs fetchKakaoKeywordDocs` 와 같다(재시도끼리 공유돼 죽는다).
+ * - 4xx = 카카오가 답했다 → null(못 찾음 · 옛 동작 그대로)
+ * - 응답 없음·429·5xx 가 재시도 뒤에도 남으면 → **던진다**. null 로 접으면 비슷한 이름이 없는 후보가 좌표 없이
+ *   INSERT 되고, 한번 로스터에 들면 중복 판정을 다시 받지 않는다. 던지면 아무것도 안 넣고(INSERT 는 맨 끝)
+ *   다음 주에 다시 한다. 첫 소진에서 멈추므로 카카오가 종일 안 돼도 회차가 늘어지지 않는다(시간 초과 3번 ≈ 95초).
  * @param {string} query
  * @returns {Promise<{lat: number, lng: number} | null>}
  */
 async function kakaoSearch(query) {
   const url = `https://dapi.kakao.com/v2/local/search/address.json?query=${encodeURIComponent(query)}&size=1`;
-  const res = await fetch(url, {
-    headers: { Authorization: `KakaoAK ${KAKAO_KEY}` },
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!res.ok) return null;
+  /** @type {Response} */
+  let res;
+  try {
+    res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` } });
+  } catch (err) {
+    if (err instanceof Error && /^HTTP 4\d\d$/.test(err.message)) return null;
+    throw err;
+  }
   const data = await res.json();
   const doc = data.documents?.[0];
   if (!isPreciseGeocode(doc, query)) return null;

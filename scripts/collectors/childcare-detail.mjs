@@ -42,6 +42,7 @@
 import { loadEnv, getSupabase, log, logError, createReporter, fetchWithRetry, recordApiQuota, recordCollectorRun, sleep, selectAll, GU_LAWD_MAP } from "./_shared.mjs";
 import { extractTag, pickLatestPerKey } from "./childcare-info.mjs";
 import { JEJU_ARCODE_MAP } from "./childcare-info-jeju.mjs";
+import { isNoAnswer, isStatementTimeout } from "./sync-naver-complex.mjs";
 
 loadEnv();
 
@@ -464,7 +465,48 @@ export function advanceRunCounters(c, ev, circuit = GLOBAL_DEAD_CIRCUIT) {
   }
 }
 
-async function main() {
+/** 저장이 순간 오류로 실패했을 때 다시 하기 전 기다림 — 처음 포함 3번(sync-naver-complex READ_RETRY_WAITS_MS 와 같은 값). */
+const SAVE_RETRY_WAITS_MS = [2_000, 5_000];
+
+/**
+ * 오류문의 첫 줄만(200자) — 게이트웨이 오류는 HTML 한 장이 통째로 message 에 온다.
+ * @param {string | null | undefined} message
+ * @returns {string}
+ */
+export function firstLine(message) {
+  return String(message ?? "").trim().split(/\r?\n/)[0].slice(0, 200);
+}
+
+/**
+ * 조금 뒤 다시 하면 될 저장 실패인가 — 응답 없음 · DB 시간 초과 · 게이트웨이 오류(502 이상, 또는 DB 코드 없는 500).
+ * 권한·스키마·값 오류는 PostgREST 가 4xx 나 「500 + DB 코드」로 답하므로 거짓(다시 해도 같다).
+ * @param {{ error: { message?: string, code?: string } | null, status: number }} res
+ * @returns {boolean}
+ */
+export function isMomentarySaveFailure({ error, status }) {
+  if (!error) return false;
+  return isNoAnswer(error) || isStatementTimeout(error) || status >= 502 || (status === 500 && !error.code);
+}
+
+/**
+ * 시군구 하나의 childcare 저장 — 순간 오류일 때만 2초·5초 쉬고 다시(2026-12-22 합천군 한 곳의 HTML 오류로 회차가
+ * failure 가 됐다 · 2u 세션570). 같은 id 에 같은 값을 통째로 쓰므로 앞 시도가 실은 저장됐어도 되풀이가 안전하다.
+ * @param {any} sb
+ * @param {number} id
+ * @param {unknown} childcare
+ * @param {string} label 로그용 시군구 이름
+ * @returns {Promise<{ message?: string, code?: string } | null>} 끝내 실패면 마지막 오류, 저장됐으면 null
+ */
+export async function saveChildcare(sb, id, childcare, label) {
+  for (let i = 0; ; i++) {
+    const res = await sb.from("regions").update({ childcare }).eq("id", id);
+    if (i >= SAVE_RETRY_WAITS_MS.length || !isMomentarySaveFailure(res)) return res.error;
+    log("update", `${label}: 저장 순간 오류(${i + 1}번째) — ${SAVE_RETRY_WAITS_MS[i] / 1000}초 뒤 다시: ${firstLine(res.error.message)}`);
+    await sleep(SAVE_RETRY_WAITS_MS[i]);
+  }
+}
+
+export async function main() {
   if (!API_KEY) {
     logError("init", "CHILDCARE_BASIC_API_KEY 환경변수 필요");
     process.exit(1);
@@ -571,12 +613,9 @@ async function main() {
     }
 
     // 최신행 id 로만 UPDATE (옛 행 0)
-    const { error: updErr } = await sb
-      .from("regions")
-      .update({ childcare: { ...r.childcare, facilities: out.merged } })
-      .eq("id", r.id);
+    const updErr = await saveChildcare(sb, r.id, { ...r.childcare, facilities: out.merged }, `${r.region} ${r.gu}`);
     if (updErr) {
-      logError("update", `${r.region} ${r.gu}: ${updErr.message}`);
+      logError("update", `${r.region} ${r.gu}: ${firstLine(updErr.message)}`);
       c = advanceRunCounters(c, { type: "updateFail" });
       rpt.fail(1);
     } else {
