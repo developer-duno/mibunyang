@@ -1,0 +1,157 @@
+// @ts-check
+/**
+ * collect-applyhome-seed.mjs main 끝까지 — 카카오 주소검색 실패가 「좌표 없는 INSERT」 로 새지 않는지(2u 세션570).
+ * 진짜 kakaoSearch·fetchWithRetry·중복 판정을 태우고, 밖은 가짜 fetch · 가짜 시계 · 가짜 DB 다(외부 호출·쓰기·기다림 0).
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+const h = vi.hoisted(() => ({
+  /** @type {any[]} */ inserted: [],
+  /** @type {any[]} */ runs: [],
+}));
+
+vi.stubEnv("MOLIT_KEY", "test-key");
+vi.stubEnv("KAKAO_KEY", "test-key");
+vi.mock("./_shared.mjs", async (importOriginal) => {
+  const orig = /** @type {Record<string, unknown>} */ (await importOriginal());
+  return {
+    ...orig,
+    loadEnv: () => {},
+    getSupabase: () => ({}),
+    selectAll: async () => [],
+    upsertBatch: async (/** @type {string} */ _t, /** @type {any[]} */ rows) => { h.inserted.push(...rows); return rows.length; },
+    recordApiQuota: async () => {},
+    recordCollectorRun: async (/** @type {string} */ _p, /** @type {any} */ run) => { h.runs.push(run); },
+  };
+});
+
+const { main } = await import("./collect-applyhome-seed.mjs");
+
+// 이름이 서로 닮지 않아야 배치 중복으로 접히지 않는다
+const NAMES = ["가온누리", "푸른솔", "한빛마을", "별내리", "동산채", "서해숲"];
+const rows = NAMES.map((name, i) => ({
+  HOUSE_MANAGE_NO: 2026900000 + i, HOUSE_NM: name, HSSPLY_ADRES: `부산광역시 해운대구 중동 ${1001 + i}번지`,
+  RCRIT_PBLANC_DE: "2026-12-01", SUBSCRPT_AREA_CODE: "200", TOT_SUPLY_HSHLDCO: 10,
+}));
+const json = (/** @type {unknown} */ body, status = 200) => new Response(JSON.stringify(body), { status });
+const timeout = () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); };
+
+/** @type {string[]} */
+let logs = [];
+/** @type {string[]} */
+let errors = [];
+/** @type {number[]} 카카오 주소검색을 받은 후보 번호(1부터) */
+let asked = [];
+
+/**
+ * main 을 끝까지 돌린다. 키워드 검색은 늘 정상 0건.
+ * @param {(n: number) => Response | null} address 후보 번호(1부터) → 카카오 주소검색 답 · null = 정상 1건
+ * @param {any[]} [list]
+ * @returns {Promise<string>} "끝" 또는 "던짐: 문구"
+ */
+async function run(address, list = rows) {
+  vi.stubGlobal("fetch", async (/** @type {string} */ u) => {
+    const url = new URL(u);
+    if (url.hostname === "api.odcloud.kr") return json({ data: list, totalCount: list.length });
+    if (url.pathname.endsWith("/keyword.json")) return json({ documents: [] });
+    if (!url.pathname.endsWith("/address.json")) throw new Error(`예상 밖 호출 ${url}`);
+    const lot = Number(/(\d+)번지/.exec(url.searchParams.get("query") ?? "")?.[1]);
+    asked.push(lot - 1000);
+    return address(lot - 1000)
+      ?? json({ documents: [{ address_type: "REGION_ADDR", address_name: `부산 해운대구 중동 ${lot}`, y: String(35 + lot / 1e4), x: "129.16" }] });
+  });
+  const done = main().then(() => "끝", (/** @type {Error} */ e) => `던짐: ${e.message}`);
+  await vi.runAllTimersAsync();
+  return done;
+}
+const insertedNames = () => h.inserted.map((r) => r.name).sort();
+const without = (/** @type {number[]} */ ...ns) => NAMES.filter((_, i) => !ns.includes(i + 1)).sort();
+
+beforeEach(() => {
+  h.inserted = []; h.runs = []; logs = []; errors = []; asked = [];
+  vi.useFakeTimers();
+  vi.spyOn(process, "exit").mockImplementation(/** @type {any} */ (() => undefined));
+  vi.spyOn(console, "log").mockImplementation((m) => { logs.push(String(m)); });
+  vi.spyOn(console, "error").mockImplementation((m) => { errors.push(String(m)); });
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe("씨앗 main — 카카오 주소검색 실패", () => {
+  it("전부 정상이면 여섯 곳 다 좌표와 함께 들어가고 보류 글이 없다", async () => {
+    expect(await run(() => null)).toBe("끝");
+    expect(insertedNames()).toEqual(without());
+    expect(h.inserted.every((r) => r.lat != null && r.lng != null)).toBe(true);
+    expect(logs.join("\n")).not.toContain("카카오 보류");
+  });
+
+  it.each([
+    ["500", () => json({}, 500)],
+    ["502", () => json({}, 502)],
+    ["응답 없음", timeout],
+  ])("★ 한 주소만 계속 %s → 그 후보만 보류하고 나머지는 들어간다", async (_name, bad) => {
+    expect(await run((n) => (n === 3 ? bad() : null))).toBe("끝");
+    expect(insertedNames()).toEqual(without(3));
+    expect(h.inserted.every((r) => r.lat != null)).toBe(true); // 좌표 없는 INSERT 0
+    expect(logs.join("\n")).toContain(`[보류·카카오] ${NAMES[2]}`);
+    expect(logs.filter((l) => l.includes("=== 완료 ==="))).toEqual([expect.stringContaining(`카카오 보류 1곳(다음 주 다시): ${NAMES[2]}`)]);
+    expect(h.runs[0]).toMatchObject({ status: "success", ok: 5, skip: 1, fail: 0 });
+  });
+
+  it("★ 연속 3곳이면 던져 멈춘다 — 앞에서 받은 후보도 넣지 않고, 뒤 후보는 부르지 않는다", async () => {
+    expect(await run((n) => (n >= 2 ? json({}, 502) : null))).toBe("던짐: HTTP 502");
+    expect(h.inserted).toEqual([]);
+    expect(Math.max(...asked)).toBe(4);
+  });
+
+  it("★ 보류·멈춤 로그에 몇 번째 후보인지와 원인 코드가 남고, 열쇠는 안 찍힌다", async () => {
+    const cut = (/** @type {string} */ code) => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("x"), { code }) }); };
+    expect(await run((n) => (n === 2 ? cut("ECONNRESET") : n === 3 ? timeout() : n === 4 ? cut("ETIMEDOUT") : null))).toBe("던짐: fetch failed");
+    const held = logs.filter((l) => l.includes("[보류·카카오]"));
+    expect(held).toEqual([
+      expect.stringContaining("2/6번째 후보 · fetch failed · 원인 코드 ECONNRESET"),
+      expect.stringContaining("3/6번째 후보 · The operation was aborted due to timeout · 원인 코드 없음"),
+    ]);
+    expect(errors.join("\n")).toContain("카카오 주소검색에서 멈춤 — 4/6번째 후보 · fetch failed · 원인 코드 ETIMEDOUT");
+    expect([...logs, ...errors].join("\n")).not.toMatch(/test-key|KakaoAK/);
+  });
+
+  it("★ 띄엄띄엄 3곳은 연속이 아니다 — 셋 다 보류하고 끝까지 간다", async () => {
+    expect(await run((n) => ([1, 2, 4].includes(n) ? json({}, 502) : null))).toBe("끝");
+    expect(insertedNames()).toEqual(without(1, 2, 4));
+    expect(logs.join("\n")).toContain("카카오 보류 3곳");
+  });
+
+  it("★ 주소 없는 후보는 카카오를 안 불렀으니 연속을 끊지 않는다", async () => {
+    const list = rows.map((r, i) => (i === 2 ? { ...r, HSSPLY_ADRES: "" } : r));
+    expect(await run(() => json({}, 502), list)).toBe("던짐: HTTP 502");
+    expect(Math.max(...asked)).toBe(4);
+  });
+
+  it.each([
+    ["401", () => json({}, 401), "거절 (HTTP 401)"],
+    ["403", () => json({}, 403), "거절 (HTTP 403)"],
+    ["한도 초과", () => json({ code: -10, msg: "API limit has been exceeded." }, 400), "한도 초과 (code -10)"],
+  ])("★ %s 이면 첫 후보에서 멈춘다 — 좌표 없이 success 로 끝나지 않는다", async (_name, bad, msg) => {
+    expect(await run(() => bad())).toContain(msg);
+    expect(h.inserted).toEqual([]);
+    expect(h.runs).toEqual([]);
+    expect(new Set(asked)).toEqual(new Set([1]));
+  });
+
+  it("그 밖의 4xx(404)는 옛 동작 그대로 — 못 찾음으로 보고 끝까지 간다", async () => {
+    expect(await run((n) => (n === 3 ? json({}, 404) : null))).toBe("끝");
+    expect(insertedNames()).toEqual(without());
+    expect(logs.join("\n")).not.toContain("카카오 보류");
+  });
+
+  it("dry-run 요약에도 보류 수를 적는다", async () => {
+    process.argv.push("--dry-run");
+    try {
+      expect(await run((n) => (n === 3 ? json({}, 502) : null))).toBe("끝");
+    } finally {
+      process.argv.pop();
+    }
+    expect(h.inserted).toEqual([]);
+    expect(logs.filter((l) => l.includes("DRY-RUN 요약"))).toEqual([expect.stringContaining("카카오 보류 1곳")]);
+  });
+});

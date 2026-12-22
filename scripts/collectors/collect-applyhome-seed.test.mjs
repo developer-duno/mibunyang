@@ -372,7 +372,7 @@ describe("geocodeAddr", () => {
 });
 
 // ── 카카오 주소검색 받기 (기본 search = kakaoSearch · 2u 세션570) ──
-// 2026-12-21 회차: 후보 195건 가운데 한 건이 10초를 넘겨 씨앗이 exit 1 → 경쟁률 단계까지 건너뛰었다.
+// 2026-12-21 회차: 두 시도 모두 후보 195건의 첫 호출부터 10초를 넘겨 씨앗이 exit 1 → 경쟁률 단계까지 건너뛰었다.
 describe("geocodeAddr 기본 받기 — 한 번 튕김은 버티고, 끝내 안 되면 던진다", () => {
   const ADDR = "부산광역시 해운대구 중동 1615번지";
   const HIT = { documents: [{ address_type: "REGION_ADDR", address_name: "부산 해운대구 중동 1615", y: "35.16", x: "129.16" }] };
@@ -382,13 +382,14 @@ describe("geocodeAddr 기본 받기 — 한 번 튕김은 버티고, 끝내 안 
 
   /**
    * 가짜 fetch — 차례대로 답하고, 다 쓰면 마지막 답을 되풀이한다. Error 면 던진다.
-   * @param {Array<Error | number | object>} replies 숫자 = 그 상태 코드의 빈 응답 · 객체 = 200 JSON
+   * @param {Array<Error | number | object>} replies 숫자 = 그 상태 코드의 빈 응답 · Response = 그 복사본 · 그 밖의 객체 = 200 JSON
    */
   function stubFetch(replies) {
     vi.stubGlobal("fetch", async (/** @type {string} */ _url, /** @type {RequestInit} */ init) => {
       const r = replies[Math.min(calls.length, replies.length - 1)];
       calls.push(init);
       if (r instanceof Error) throw r;
+      if (r instanceof Response) return r.clone();
       return typeof r === "number" ? new Response("", { status: r }) : new Response(JSON.stringify(r));
     });
   }
@@ -432,17 +433,41 @@ describe("geocodeAddr 기본 받기 — 한 번 튕김은 버티고, 끝내 안 
     expect(await run()).toMatch(/^던짐: /);
   });
 
-  it.each([400, 401, 404])("%i 는 카카오가 답한 실패 → 옛 동작 그대로 null", async (status) => {
+  it.each([400, 404])("%i 는 카카오가 답한 실패 → 옛 동작 그대로 null", async (status) => {
     stubFetch([status]);
+    expect(await run()).toBe(null);
+  });
+
+  it.each([401, 403])("★ %i(열쇠·권한)은 못 찾음이 아니다 → 던진다", async (status) => {
+    stubFetch([status]);
+    expect(await run()).toBe(`던짐: 카카오 주소검색 거절 (HTTP ${status}) — 열쇠·권한 확인`);
+  });
+
+  it("★ 400 + 본문 code -10(한도 초과)은 못 찾음이 아니다 → 던진다", async () => {
+    stubFetch([new Response(JSON.stringify({ code: -10, msg: "API limit has been exceeded." }), { status: 400 })]);
+    expect(await run()).toBe("던짐: 카카오 주소검색 한도 초과 (code -10)");
+  });
+
+  it.each([
+    ["503 으로 바뀌면", 503, "던짐: HTTP 503 (400 본문 확인 중)"],
+    ["시간 초과면", timeout(), "던짐: The operation was aborted due to timeout"],
+  ])("★ 400 의 본문을 보러 다시 받은 답이 %s 못 찾음으로 접지 않고 던진다", async (_name, again, msg) => {
+    stubFetch([400, 400, 400, again]);
+    expect(await run()).toBe(msg);
+    expect(calls.length).toBe(4); // 둘째 주소로 넘어가지 않았다
+  });
+
+  it("400 이어도 다른 code(-2 잘못된 인자)는 null", async () => {
+    stubFetch([new Response(JSON.stringify({ code: -2, msg: "query parameter required" }), { status: 400 })]);
     expect(await run()).toBe(null);
   });
 });
 
 // ── 워크플로 — 씨앗이 실패해도 경쟁률은 돈다 (2u 세션570) ──
 describe("collect-applyhome.yml 단계 조건", () => {
-  const steps = readFileSync(fileURLToPath(new URL("../../.github/workflows/collect-applyhome.yml", import.meta.url)), "utf8")
-    .split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join("\n")
-    .split(/\n {6}- /).slice(1);
+  const YML = readFileSync(fileURLToPath(new URL("../../.github/workflows/collect-applyhome.yml", import.meta.url)), "utf8")
+    .split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join("\n");
+  const steps = YML.split(/\n {6}- /).slice(1);
   const at = (/** @type {string} */ text) => steps.findIndex((s) => s.includes(text));
   const seed = at("collect-applyhome-seed.mjs");
   const rate = at("collect-applyhome.mjs");
@@ -460,6 +485,13 @@ describe("collect-applyhome.yml 단계 조건", () => {
     }
     expect(rate).toBeGreaterThan(seed);
     for (const i of [...before, seed]) expect(steps[i]).not.toMatch(/^ {8}if:/m);
+  });
+
+  it("★ 씨앗 단계에 시간 한도가 있고, 그 뒤로 준비 1분 + 경쟁률 7분이 남는다(평소 경쟁률 4~6분)", () => {
+    const job = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(YML)?.[1]);
+    const step = Number(/^ {8}timeout-minutes: (\d+)$/m.exec(steps[seed])?.[1]);
+    expect(step).toBeGreaterThanOrEqual(5); // 평소 약 2분 + 재시도 소진 여유
+    expect(job - step).toBeGreaterThanOrEqual(8);
   });
 
   it("★ 씨앗 실패를 가리지 않는다 — continue-on-error 가 없어 회차가 빨강으로 남는다", () => {

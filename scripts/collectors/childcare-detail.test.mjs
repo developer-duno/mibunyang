@@ -478,7 +478,7 @@ describe("planRegion · processRegion — 시군구 하나 처리(main 은 결�
 describe("advanceRunCounters — 반복 한 바퀴 셈 갱신(main 은 이 결과로만 셈) · 세션611", () => {
   it("처음 셈은 전부 0 · 전역 종료 없음", () => {
     expect(initRunCounters()).toEqual({
-      attempted: 0, processed: 0, zeroRegions: 0, failedRegions: 0, updateFails: 0, consecutiveNetFails: 0, stopReason: null,
+      attempted: 0, processed: 0, zeroRegions: 0, failedRegions: 0, updateFails: 0, consecutiveUpdateFails: 0, consecutiveNetFails: 0, stopReason: null,
     });
   });
   it("응답 받음 → 시도+1 · 응답+1 · 0건 아님", () => {
@@ -520,6 +520,15 @@ describe("advanceRunCounters — 반복 한 바퀴 셈 갱신(main 은 이 결�
   it("UPDATE 실패 → +1 (시도는 다시 세지 않는다)", () => {
     const c = advanceRunCounters(advanceRunCounters(initRunCounters(), { type: "fetched", zero: false }), { type: "updateFail" });
     expect(c).toMatchObject({ attempted: 1, updateFails: 1 });
+  });
+  it("저장 실패가 연속 5곳이면 전역 종료, 사이에 한 곳이라도 저장되면 연속은 0 부터 (2u 세션570)", () => {
+    const fail = /** @type {const} */ ({ type: "updateFail" });
+    let c = initRunCounters();
+    for (let i = 0; i < 4; i++) c = advanceRunCounters(c, fail);
+    expect(c.stopReason).toBeNull();
+    const reset = advanceRunCounters(advanceRunCounters(c, { type: "updated" }), fail);
+    expect(reset).toMatchObject({ updateFails: 5, consecutiveUpdateFails: 1, stopReason: null });
+    expect(advanceRunCounters(c, fail).stopReason).toBe("연속 저장 실패 5 시군구 전역 종료");
   });
   it("셈 결과를 decideRunStatus 에 넘기면 판정이 이어진다 — 네트워크 전역 종료 = failure", () => {
     let c = initRunCounters();
