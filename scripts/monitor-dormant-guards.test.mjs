@@ -353,6 +353,14 @@ describe("새 종류 4개는 텔레그램 제목·그림·조치를 갖는다", 
     expect(t).not.toContain("undefined");
     expect(t).toContain("[조치]");
   });
+
+  // 2u 세션570: 교통·편의시설은 집 PC 러너가 돈다 — 옛 GitHub 로그 안내로 되돌아가거나 회차가 통째로 빠진 날의 길이 없어지면 빨강.
+  it("kakao-cycle-null 조치 = 집 PC 러너 로그 + 회차가 아예 없던 날은 --date= 보충", () => {
+    const t = formatIssue(/** @type {any} */ ({ kind: "kakao-cycle-null", collector: "c", detail: "d" }));
+    expect(t).toContain("집 PC 러너 로그(kosis-local.log)의 그 회차 infra-kakao(「교통 값 없음」이면 transport-tago)");
+    expect(t).toContain("node scripts/kosis-local-runner.mjs --date=YYYY-MM-DD(빠진 화·금 날짜");
+    expect(t).not.toContain("collect-naver-listings-incremental");
+  });
 });
 
 describe("main 배선 — ㉗·㉘·㉙ 를 daily 에서 부른다", () => {

@@ -7,7 +7,7 @@
  *       getAcademicYear, fetchNeisClassInfo,
  *       fetchStudentBulk, enrichWithStudents, calcDensityBonus
  */
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,7 +31,7 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
 // KAKAO_KEY 설정 — 모듈 로드 시 process.exit 방지
 process.env.KAKAO_KEY = "test-key";
 
-const { calcRawScore, calcScore, rescaleSchoolScore, RESCALE_ANCHORS_MIRROR, GRADE_TIERS_MIRROR, GRADE_FALLBACK_MIRROR, gradeFromScore, isSchoolPlace, calcQualityBonus, normalizeSchoolName, fetchNeisSchoolInfo, enrichWithNeis, getAcademicYear, fetchNeisClassInfo, fetchStudentBulk, enrichWithStudents, calcDensityBonus, buildEnrichedIds, STALE_DAYS_FOR_SKIP, parseIdsArg, selectTargetsByIds, shouldRefuseLocalWriteWithoutSchoolInfo, selectProcessList, searchKakao, KAKAO_MAX_PAGES } = await import("./schools-neis.mjs");
+const { calcRawScore, calcScore, rescaleSchoolScore, RESCALE_ANCHORS_MIRROR, GRADE_TIERS_MIRROR, GRADE_FALLBACK_MIRROR, gradeFromScore, isSchoolPlace, calcQualityBonus, normalizeSchoolName, fetchNeisSchoolInfo, enrichWithNeis, getAcademicYear, fetchNeisClassInfo, fetchStudentBulk, enrichWithStudents, calcDensityBonus, buildEnrichedIds, STALE_DAYS_FOR_SKIP, parseIdsArg, selectTargetsByIds, shouldRefuseLocalWriteWithoutSchoolInfo, selectProcessList, searchKakao, KAKAO_MAX_PAGES, handleMainFailure } = await import("./schools-neis.mjs");
 const sharedMock = await import("./_shared.mjs");
 
 // 소스를 직접 읽어 배선(어느 쿼리로 훑는지)을 검사한다 — transit-match.test.mjs 답습 패턴.
@@ -1324,6 +1324,41 @@ describe("main 실패 집계 배선 (세션548)", () => {
 });
 
 // ── 2u 세션552: 카카오 연결 차단기 — main 을 가짜 DB·가짜 카카오·가짜 NEIS 로 끝까지 돌린다 ──────────
+describe("handleMainFailure — 예외로 죽어도 실패 1행 기록 뒤 exit 1 (2u 세션570)", () => {
+  /** @type {import('vitest').MockInstance} */ let exitSpy;
+  const rec = /** @type {import('vitest').Mock} */ (/** @type {unknown} */ (sharedMock.recordCollectorRun));
+  const argv = process.argv;
+  beforeEach(() => {
+    rec.mockReset();
+    exitSpy = vi.spyOn(process, "exit").mockImplementation(/** @type {any} */ (() => undefined));
+  });
+  afterEach(() => { exitSpy.mockRestore(); process.argv = argv; });
+
+  it("collector_runs 에 failure 1행(PHASE schools · 오류 문구)을 남기고, 그 **뒤** exit(1)", async () => {
+    await handleMainFailure(new Error("apartments 조회 실패"));
+    expect(rec).toHaveBeenCalledTimes(1);
+    expect(rec).toHaveBeenCalledWith("schools", { ok: 0, fail: 1, skip: 0, errorMessage: "apartments 조회 실패" });
+    expect(exitSpy).toHaveBeenCalledTimes(1);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(rec.mock.invocationCallOrder[0]).toBeLessThan(exitSpy.mock.invocationCallOrder[0]);
+  });
+  it("기록이 던져도 삼키고 exit(1) · Error 가 아닌 값도 문구로", async () => {
+    rec.mockRejectedValueOnce(new Error("db down"));
+    await expect(handleMainFailure("문자열 오류")).resolves.toBeUndefined();
+    expect(rec).toHaveBeenCalledWith("schools", { ok: 0, fail: 1, skip: 0, errorMessage: "문자열 오류" });
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+  it("--rescale-only 는 기록하지 않고 exit(1)만 (그 모드는 collector_runs 를 안 쓴다)", async () => {
+    process.argv = [...argv, "--rescale-only"];
+    await handleMainFailure(new Error("schools 조회 실패"));
+    expect(rec).not.toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+  it("main().catch 는 handleMainFailure 로 넘긴다(배선)", () => {
+    expect(COLLECTOR_SRC).toMatch(/^if \(isCLI\) main\(\)\.catch\(handleMainFailure\);\r?$/m);
+  });
+});
+
 describe("카카오 연결 차단기 — main (2u 세션552)", () => {
   const originalArgv = process.argv;
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); process.argv = originalArgv; });
