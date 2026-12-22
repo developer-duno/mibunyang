@@ -42,11 +42,11 @@ import {
   loadEnv, getSupabase, log, logError, sleep, createReporter,
   selectAll, upsertBatch, stringSimilarity, haversineMeters,
   recordApiQuota, recordCollectorRun,
-  REGION_MAP, VALID_REGIONS, GU_LAWD_MAP, normalizeGu, resolveBuilderForWrite, resolveRegionName, fetchWithRetry,
+  REGION_MAP, VALID_REGIONS, GU_LAWD_MAP, normalizeGu, resolveBuilderForWrite, resolveRegionName, fetchWithRetry, takeOdcloudPage,
 } from "./_shared.mjs";
 import { normName } from "./collect-applyhome-detail.mjs";
 import {
-  geocodeApartmentByName, fetchKakaoKeywordDocs, isPreciseGeocode, phaseConsistent, blockConflict,
+  geocodeApartmentByName, fetchKakaoKeywordDocs, KAKAO_KEYWORD_URL, isPreciseGeocode, phaseConsistent, blockConflict,
 } from "./_kakao-poi.mjs";
 
 loadEnv();
@@ -72,8 +72,10 @@ const NAME_ONLY_SKIP_SIM = 0.95;
 const DEFAULT_SINCE = "2026-03-14";
 // RCRIT_PBLANC_DE 파싱 실패 비율 가드 (applyhome-detail noDateRatio 답습 — API 형식 변경 감지)
 const NO_DATE_ABORT_RATIO = 0.5;
-// 카카오 주소검색이 재시도 뒤에도 안 되는 후보가 연속 이만큼이면 카카오 쪽 장애로 보고 회차를 멈춘다(2u 세션570)
+// 카카오 주소·이름검색이 재시도 뒤에도 안 되는 후보가 연속 이만큼이면 카카오 쪽 장애로 보고 회차를 멈춘다(2u 세션570)
 const KAKAO_FAIL_STOP = 3;
+// 보류가 전체 후보의 이 비율을 넘으면 회차 failure — 띄엄띄엄 실패는 연속에 안 걸려 193곳 중 129곳이 보류돼도 초록이었다
+const KAKAO_HELD_FAIL_RATIO = 0.1;
 
 /**
  * @typedef {{ HOUSE_MANAGE_NO?: string | number; HOUSE_NM?: string; HSSPLY_ADRES?: string | null;
@@ -239,6 +241,43 @@ export function filterCandidates(rows, rosterIds, since) {
 /** 카카오가 열쇠·권한·한도로 거절했다 — 다음 후보도 똑같이 거절되므로 그 자리에서 회차를 멈춘다. */
 class KakaoRefusedError extends Error {}
 
+/**
+ * 카카오 받기 실패(`fetchWithRetry` 가 던진 오류)가 **거절**이면 `KakaoRefusedError` 를 던진다. 거절이 아니면 그냥 돌아온다.
+ * 거절 = 401·403(열쇠·권한) · 400 + 본문 `code: -10`(한도 초과).
+ * 돌려주는 값 true = 400 + `code: -2`(인자 값이 잘못됨 = 그 검색어만의 문제). 400 의 다른 코드는 그 검색어 탓이 아니다
+ * (-1 내부 오류 · -7 점검 — developers.kakao.com/docs/ko/rest-api/error-code, 2026-12-23 확인).
+ * @param {unknown} err
+ * @param {string} url 400 의 본문을 다시 받아 볼 주소
+ * @param {string} label 주소검색 | 이름검색
+ * @returns {Promise<boolean>}
+ */
+async function throwIfRefused(err, url, label) {
+  const msg = err instanceof Error ? err.message : "";
+  if (msg === "HTTP 401" || msg === "HTTP 403") throw new KakaoRefusedError(`카카오 ${label} 거절 (${msg}) — 열쇠·권한 확인`);
+  if (msg !== "HTTP 400") return false;
+  // fetchWithRetry 는 4xx 의 본문을 버린다 — 한도 초과(-10)인지 보려고 한 번만 더 받는다.
+  const again = await fetch(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` }, signal: AbortSignal.timeout(10000) });
+  if (again.status !== 400) throw new Error(`HTTP ${again.status} (400 본문 확인 중)`); // 그 사이 답이 바뀌었다 — 못 찾음으로 단정하지 않는다
+  const body = await again.text();
+  if (/"code"\s*:\s*-10\b/.test(body)) throw new KakaoRefusedError(`카카오 ${label} 한도 초과 (code -10)`);
+  return /"code"\s*:\s*-2\b/.test(body);
+}
+
+/**
+ * 카카오 **이름검색** — `[]` 는 카카오가 200 으로 답한 0건뿐이다. 받기 실패는 전부 던진다(2u 세션570).
+ * 옛 `?? []` 는 이름검색만 막혀도 주소로 못 찾은 후보를 전부 좌표 없이 등록하고 success 로 끝냈다.
+ * @param {string} q
+ * @returns {Promise<any[]>}
+ */
+async function kakaoNameDocs(q) {
+  /** @type {unknown} */
+  let failure;
+  const docs = await fetchKakaoKeywordDocs(q, KAKAO_KEY, { onFail: (err) => { failure = err; } });
+  if (docs) return docs;
+  await throwIfRefused(failure, `${KAKAO_KEYWORD_URL}?query=${encodeURIComponent(q)}&size=15`, "이름검색");
+  throw failure;
+}
+
 // ── Kakao 지오코딩 (주소검색 전용 — 키워드는 게이트를 거쳐 별도로 한다) ──
 /**
  * 카카오 **주소검색**(address.json) 한 건. 키워드 검색은 여기 없다 — `_kakao-poi.mjs` 가 게이트를 걸어 한다.
@@ -253,33 +292,25 @@ class KakaoRefusedError extends Error {}
  * `signal` 을 넘기지 않는 이유는 `_kakao-poi.mjs fetchKakaoKeywordDocs` 와 같다(재시도끼리 공유돼 죽는다).
  * **null = 「못 찾음」뿐이다.** 받지 못한 것을 null 로 접으면 비슷한 이름이 없는 후보가 좌표 없이 INSERT 되고,
  * 한번 로스터에 들면 중복 판정을 다시 받지 않는다.
- * - 401·403(열쇠·권한) · 400 + 본문 `code: -10`(한도 초과) → `KakaoRefusedError` (회차를 바로 멈춘다)
- * - 응답 없음·429·5xx 가 재시도 뒤에도 남음 → 그 오류를 던진다 (main 이 그 후보만 보류, 연속이면 멈춤)
- * - 그 밖의 4xx = 카카오가 답했다 → null(옛 동작 그대로)
+ * - 거절(`throwIfRefused` — 401·403 · 한도 초과) → `KakaoRefusedError` (회차를 바로 멈춘다)
+ * - 400 + `code: -2`(이 주소 글자를 카카오가 못 받음) → null — 이름검색으로 넘어간다
+ * - 그 밖의 받기 실패(응답 없음·404·429·5xx·다른 400) · `documents` 배열이 없는 200 → 던진다 (main 이 그 후보만 보류, 연속이면 멈춤)
  * @param {string} query
  * @returns {Promise<{lat: number, lng: number} | null>}
  */
 async function kakaoSearch(query) {
   const url = `https://dapi.kakao.com/v2/local/search/address.json?query=${encodeURIComponent(query)}&size=1`;
-  const headers = { Authorization: `KakaoAK ${KAKAO_KEY}` };
   /** @type {Response} */
   let res;
   try {
-    res = await fetchWithRetry(url, { headers });
+    res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` } });
   } catch (err) {
-    const status = err instanceof Error ? /^HTTP (4\d\d)$/.exec(err.message)?.[1] : undefined;
-    if (!status) throw err;
-    if (status === "401" || status === "403") throw new KakaoRefusedError(`카카오 주소검색 거절 (HTTP ${status}) — 열쇠·권한 확인`);
-    if (status === "400") {
-      // fetchWithRetry 는 4xx 의 본문을 버린다 — 한도 초과(-10)인지 보려고 한 번만 더 받는다.
-      const again = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
-      if (again.status !== 400) throw new Error(`HTTP ${again.status} (400 본문 확인 중)`); // 그 사이 답이 바뀌었다 — 못 찾음으로 단정하지 않는다
-      if (/"code"\s*:\s*-10\b/.test(await again.text())) throw new KakaoRefusedError("카카오 주소검색 한도 초과 (code -10)");
-    }
-    return null;
+    if (await throwIfRefused(err, url, "주소검색")) return null;
+    throw err;
   }
   const data = await res.json();
-  const doc = data.documents?.[0];
+  if (!Array.isArray(data?.documents)) throw new Error("응답에 documents 배열이 없음"); // 이름검색(fetchKakaoKeywordDocs)과 같은 확인
+  const doc = data.documents[0];
   if (!isPreciseGeocode(doc, query)) return null;
   const lat = parseFloat(doc.y);
   const lng = parseFloat(doc.x);
@@ -383,7 +414,7 @@ export function dedupeWithinBatch(cands) {
 
 // ── 전 페이지 fetch (collect-applyhome-detail.mjs fetchAllPages 답습) ──
 /** @returns {Promise<RemndrRow[]>} */
-async function fetchRemndrList() {
+export async function fetchRemndrList() {
   /** @type {RemndrRow[]} */
   const all = [];
   let page = 1;
@@ -393,10 +424,10 @@ async function fetchRemndrList() {
     apiCalls++;
     if (!res.ok) throw new Error(`HTTP ${res.status} (getRemndrLttotPblancDetail)`);
     const json = /** @type {{ data?: RemndrRow[]; totalCount?: number }} */ (await res.json());
-    const data = json.data || [];
+    const { data, done } = takeOdcloudPage(json, all.length, "getRemndrLttotPblancDetail");
     all.push(...data);
     log(PHASE, `  page ${page}: ${data.length}건 (누적 ${all.length}/${json.totalCount})`);
-    if (all.length >= (json.totalCount || 0) || data.length < 1000) break;
+    if (done) break;
     page++;
   }
   return all;
@@ -453,32 +484,31 @@ export async function main() {
       let geo;
       try {
         geo = await geocodeAddr(cand.address);
-        if (cand.address) kakaoStreak = 0; // 주소가 없으면 카카오를 부르지 않았다 — 연속을 끊지 않는다
+        if (!geo) {
+          // 주소가 블록식이라 안 잡히면 단지명으로 — 카테고리·시도+시군구·유사도 게이트 통과분만.
+          const byName = await geocodeApartmentByName(
+            { name: cand.name, sido: cand.region, gu: cand.gu },
+            { fetchDocs: kakaoNameDocs },
+          );
+          if (byName) {
+            geo = { lat: byName.lat, lng: byName.lng };
+            log(PHASE, `  [키워드 ${byName.tier}] ${cand.name} → ${byName.placeName}`);
+          }
+        }
+        // 이름검색까지 끝난 뒤에만 연속을 끊는다(주소만 되고 이름검색이 계속 막히는 날) · 주소가 없으면 주소검색을 안 불렀으니 끊지 않는다
+        if (cand.address) kakaoStreak = 0;
       } catch (err) {
         // 「fetch failed」 만으로는 길이 막혔는지 끊겼는지 모른다 — 몇 번째에서 어떤 원인 코드(ETIMEDOUT·ECONNRESET 등)였는지 남긴다
         const e = /** @type {{ message?: string, cause?: { code?: string } }} */ (err);
         const why = `${i + 1}/${candidates.length}번째 후보 · ${e.message} · 원인 코드 ${e.cause?.code ?? "없음"}`;
         if (err instanceof KakaoRefusedError || ++kakaoStreak >= KAKAO_FAIL_STOP) {
-          logError(PHASE, `카카오 주소검색에서 멈춤 — ${why}`);
+          logError(PHASE, `카카오 검색에서 멈춤 — ${why}`);
           throw err;
         }
         kakaoHeld.push(cand.name);
         rpt.skip();
-        log(PHASE, `  [보류·카카오] ${cand.name} — 주소검색 실패(${why}) → 다음 run 재시도`);
+        log(PHASE, `  [보류·카카오] ${cand.name} — 검색 실패(${why}) → 다음 run 재시도`);
         continue;
-      }
-      if (!geo) {
-        // 주소가 블록식이라 안 잡히면 단지명으로 — 카테고리·시도+시군구·유사도 게이트 통과분만.
-        const byName = await geocodeApartmentByName(
-          { name: cand.name, sido: cand.region, gu: cand.gu },
-          // `?? []` = 받기 실패(null)를 옛 동작대로 "못 찾음"으로 접는다 — 세션548 에 헬퍼가
-          // null/[] 를 가르게 바뀌었지만 이 수집기의 동작(좌표 없이 중복 판정)은 그대로 둔다.
-          { fetchDocs: async (q) => (await fetchKakaoKeywordDocs(q, KAKAO_KEY)) ?? [] },
-        );
-        if (byName) {
-          geo = { lat: byName.lat, lng: byName.lng };
-          log(PHASE, `  [키워드 ${byName.tier}] ${cand.name} → ${byName.placeName}`);
-        }
       }
       if (geo) { cand.lat = geo.lat; cand.lng = geo.lng; }
       await sleep(200);
@@ -536,8 +566,14 @@ export async function main() {
 
     const result = rpt.summary();
     log(PHASE, `\n=== 완료 ===${heldNote}`);
-    await recordCollectorRun(PHASE, result);
-    if (result.fail > 0) shouldExit1 = true;
+    // 보류가 있으면 초록으로 묻히지 않게 — 조금이면 경고 단계(아침 브리핑 ⚠️ 줄 · geocode-missing 과 같은 길), 많으면 failure.
+    // failure 에는 `WARN_STEPS:` 를 붙이지 않는다 — 브리핑은 success 행만 읽고, 관리자 화면은 빨강 옆에 「경고 단계」라고 약하게 적는다.
+    const heldTooMany = kakaoHeld.length > candidates.length * KAKAO_HELD_FAIL_RATIO;
+    const runRow = result.status !== "success" || kakaoHeld.length === 0 ? result
+      : heldTooMany ? { ...result, status: "failure", errorMessage: `카카오 검색 실패로 보류 ${kakaoHeld.length}/${candidates.length}곳 (10% 초과)` }
+        : { ...result, errorMessage: `WARN_STEPS: kakao-held-${kakaoHeld.length}` };
+    await recordCollectorRun(PHASE, runRow);
+    if (result.fail > 0 || runRow.status === "failure") shouldExit1 = true;
   } finally {
     if (!dryRun && apiCalls > 0) {
       await recordApiQuota(PHASE, "MOLIT_KEY", apiCalls);

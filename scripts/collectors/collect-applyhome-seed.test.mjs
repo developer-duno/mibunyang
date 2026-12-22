@@ -433,8 +433,20 @@ describe("geocodeAddr 기본 받기 — 한 번 튕김은 버티고, 끝내 안 
     expect(await run()).toMatch(/^던짐: /);
   });
 
-  it.each([400, 404])("%i 는 카카오가 답한 실패 → 옛 동작 그대로 null", async (status) => {
-    stubFetch([status]);
+  it.each([
+    ["404", 404, "HTTP 404"],
+    ["400 + 코드 없음", 400, "HTTP 400"],
+    ["400 + code -1(카카오 내부 오류)", new Response(JSON.stringify({ code: -1 }), { status: 400 }), "HTTP 400"],
+    ["400 + code -7(점검)", new Response(JSON.stringify({ code: -7 }), { status: 400 }), "HTTP 400"],
+    ["200 인데 documents 가 없음", {}, "응답에 documents 배열이 없음"],
+    ["200 인데 documents 가 배열이 아님", { documents: null }, "응답에 documents 배열이 없음"],
+  ])("★ %s 은 못 찾음이 아니다 → 던진다", async (_name, reply, msg) => {
+    stubFetch([reply]);
+    expect(await run()).toBe(`던짐: ${msg}`);
+  });
+
+  it("200 + 빈 documents 만 진짜 못 찾음이다 → null", async () => {
+    stubFetch([{ documents: [] }]);
     expect(await run()).toBe(null);
   });
 
@@ -450,6 +462,8 @@ describe("geocodeAddr 기본 받기 — 한 번 튕김은 버티고, 끝내 안 
 
   it.each([
     ["503 으로 바뀌면", 503, "던짐: HTTP 503 (400 본문 확인 중)"],
+    ["429 로 바뀌면", 429, "던짐: HTTP 429 (400 본문 확인 중)"],
+    ["401 로 바뀌면", 401, "던짐: HTTP 401 (400 본문 확인 중)"],
     ["시간 초과면", timeout(), "던짐: The operation was aborted due to timeout"],
   ])("★ 400 의 본문을 보러 다시 받은 답이 %s 못 찾음으로 접지 않고 던진다", async (_name, again, msg) => {
     stubFetch([400, 400, 400, again]);
@@ -559,11 +573,11 @@ describe("지오코딩 배선 — 주소는 주소검색, 키워드는 게이트
     expect(SRC).toMatch(/geocodeApartmentByName\(\s*\{ name: cand\.name, sido: cand\.region, gu: cand\.gu \}/);
   });
 
-  // 세션548: 헬퍼가 받기 실패를 null 로 주고 geocodeApartmentByName 이 null 에 던지게 바뀌었다.
-  // 이 수집기는 옛 동작(실패 = 못 찾음, 좌표 없이 진행)을 지키려고 `?? []` 로 접는다 — 빠지면
-  // 카카오 한 번 실패가 후보 처리 루프 밖으로 던져져 회차가 통째로 죽는다.
-  it("★ 키워드 받기 실패(null)를 `?? []` 로 접어 옛 동작을 지킨다 (세션548)", () => {
-    expect(SRC).toMatch(/fetchDocs: async \(q\) => \(await fetchKakaoKeywordDocs\(q, KAKAO_KEY\)\) \?\? \[\]/);
+  // 세션548 에는 `?? []` 로 접어 옛 동작(실패 = 못 찾음, 좌표 없이 등록)을 지켰다. 2u 세션570 에 뒤집었다 —
+  // 이름검색만 막힌 날 전부 좌표 없이 등록되고 success 였다. 동작 시험은 collect-applyhome-seed-main.test.mjs.
+  it("★ 이름검색 받기 실패를 `?? []` 로 접지 않는다 (2u 세션570)", () => {
+    expect(SRC).toContain("{ fetchDocs: kakaoNameDocs }");
+    expect(SRC).not.toMatch(/await fetchKakaoKeywordDocs\([^\n]*\?\? \[\]/);
   });
 
   it("★ geocodeAddr 의 무검증 키워드 폴백이 부활하지 않았다", () => {

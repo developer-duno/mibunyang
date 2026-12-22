@@ -48,7 +48,7 @@ import {
 } from "./_shared.mjs";
 
 const PHASE = "kakao-poi";
-const KAKAO_KEYWORD_URL = "https://dapi.kakao.com/v2/local/search/keyword.json";
+export const KAKAO_KEYWORD_URL = "https://dapi.kakao.com/v2/local/search/keyword.json";
 /** 시도 자체가 시(市)라 `gu` 가 없는 곳 — 시도 게이트만으로 시군구 게이트를 거친 것과 같다. */
 const NO_GU_SIDO = new Set(["세종"]);
 // 두 시도가 한 이름을 쓰는 **통합 시도** 판정은 `_shared.mjs` 의 `MERGED_SIDO_RE` 가 정본이다.
@@ -454,8 +454,8 @@ export function isPreciseGeocode(doc, query) {
  * `[]` 는 카카오가 정상으로 답한 0건뿐이다(`transport-tago.mjs` 꼴 — null = 실패 / [] = 성공 0건).
  * 세션548: 옛 코드는 실패도 `[]` 로 줘서 카카오 장애·429 소진이 "게이트 통과 후보 없음 = 미확정"
  * 으로 보였고, 전량 장애여도 geocode-missing 이 failed 0·exit 0 으로 끝났다
- * (`unordered-pagination-loses-rows.md` §3 조용한 폴백 금지). 실패를 "못 찾음"으로 다루던 옛
- * 동작을 지키는 호출자는 `?? []` 로 직접 접는다(collect-applyhome-seed).
+ * (`unordered-pagination-loses-rows.md` §3 조용한 폴백 금지). 부르는 쪽에서 `?? []` 로 접지 않는다 —
+ * 마지막으로 접던 collect-applyhome-seed 도 2u 세션570 에 실패를 가르게 바꿨다.
  *
  * `size` 기본 15 인 이유: 1위만 받으면 구청 같은 대표 장소가 그대로 채택된다(이 모듈이 막으려는
  * 바로 그 사고). 여러 개를 받아 게이트로 거른다. 카카오 `size` 허용 범위는 1~15 라 그 밖의

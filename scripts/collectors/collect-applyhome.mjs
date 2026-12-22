@@ -26,7 +26,7 @@
  *   MOLIT_KEY (data.go.kr 통합 키 — odcloud.kr 호환)
  *   SUPABASE_URL, SUPABASE_SERVICE_KEY
  */
-import { loadEnv, getSupabase, log, logError, createReporter, selectAll, upsertBatch, recordApiQuota, recordCollectorRun, today } from "./_shared.mjs";
+import { loadEnv, getSupabase, log, logError, createReporter, selectAll, upsertBatch, recordApiQuota, recordCollectorRun, today, takeOdcloudPage } from "./_shared.mjs";
 import { writeFileSync } from "node:fs";
 
 loadEnv();
@@ -111,7 +111,7 @@ export function parseApplyhomeExpectZero(argv) {
 
 // ── API 페이지네이션 (odcloud: page/perPage) ─────────────────
 /** @returns {Promise<ApplyHomeRow[]>} */
-async function fetchAllPages() {
+export async function fetchAllPages() {
   /** @type {ApplyHomeRow[]} */
   const allRows = [];
   let page = 1;
@@ -129,12 +129,12 @@ async function fetchAllPages() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const json = /** @type {{ data?: ApplyHomeRow[]; totalCount?: number }} */ (await res.json());
-    const data = json.data || [];
+    const { data, done } = takeOdcloudPage(json, allRows.length, "getRemndrLttotPblancCmpet");
     allRows.push(...data);
 
     log(PHASE, `  page ${page}: ${data.length}건 (누적 ${allRows.length}/${json.totalCount})`);
 
-    if (allRows.length >= (json.totalCount || 0) || data.length < 1000) break;
+    if (done) break;
     page++;
   }
 
