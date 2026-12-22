@@ -33,10 +33,16 @@ const WELCOME = [
   "meta-webindexer",
 ];
 
-/** @returns {{ groups: Map<string, string[]>, unknown: string[] }} 로봇 이름(소문자) → 규칙("allow /") */
+/**
+ * @param {string} text
+ * @returns {{ groups: Map<string, string[]>, unknown: string[] }} 로봇 이름(소문자) → 규칙("allow /")
+ */
 function parseRobots(text) {
+  /** @type {Map<string, string[]>} */
   const groups = new Map();
+  /** @type {string[]} */
   const unknown = [];
+  /** @type {string[]} */
   let agents = [];
   let inRules = false;
   for (const raw of text.split(/\r?\n/)) {
@@ -57,11 +63,15 @@ function parseRobots(text) {
       continue;
     }
     inRules = true;
-    for (const a of agents) groups.get(a).push(`${key} ${m[2]}`);
+    for (const a of agents) groups.get(a)?.push(`${key} ${m[2]}`);
   }
   return { groups, unknown };
 }
 
+/**
+ * @param {{ groups: Map<string, string[]> }} parsed
+ * @param {string} bot
+ */
 const rulesFor = ({ groups }, bot) => groups.get(bot.toLowerCase()) ?? groups.get("*");
 
 describe("robots.txt", () => {
