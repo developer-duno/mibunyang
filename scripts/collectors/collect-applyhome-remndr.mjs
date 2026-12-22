@@ -29,6 +29,7 @@
 import {
   loadEnv, getSupabase, log, logError, createReporter,
   selectAll, upsertBatch, recordApiQuota, recordCollectorRun,
+  takeOdcloudPage,
 } from "./_shared.mjs";
 
 loadEnv();
@@ -250,7 +251,7 @@ export function findKeyCollisions(newRows, existing) {
  * @param {{ interrupted: () => boolean }} rpt  페이지 루프도 SIGTERM 에 끊긴다 (긴 루프는 여기다)
  * @returns {Promise<Record<string, unknown>[]>}
  */
-async function fetchAllPages(base, op, rpt) {
+export async function fetchAllPages(base, op, rpt) {
   /** @type {Record<string, unknown>[]} */
   const all = [];
   let page = 1;
@@ -261,10 +262,10 @@ async function fetchAllPages(base, op, rpt) {
     apiCalls++;
     if (!res.ok) throw new Error(`HTTP ${res.status} (${op})`);
     const json = /** @type {{ data?: Record<string, unknown>[]; totalCount?: number }} */ (await res.json());
-    const data = json.data || [];
+    const { data, done } = takeOdcloudPage(json, all.length, op);
     all.push(...data);
     log(PHASE, `  ${op} page ${page}: ${data.length}건 (누적 ${all.length}/${json.totalCount})`);
-    if (all.length >= (json.totalCount || 0) || data.length < 1000) break;
+    if (done) break;
     page++;
   }
   return all;

@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * 청약홈 전수 목록 받기 — 덜 받은 채 success 로 끝나지 않는지(2u 세션570).
- * 씨앗·상세·경쟁률 세 수집기의 진짜 받기 함수를 가짜 fetch 로 돌린다(외부 호출 0).
+ * 씨앗·상세·경쟁률·잔여세대 네 수집기의 진짜 받기 함수를 가짜 fetch 로 돌린다(외부 호출 0).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
@@ -13,6 +13,7 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
 const { fetchRemndrList } = await import("./collect-applyhome-seed.mjs");
 const detail = await import("./collect-applyhome-detail.mjs");
 const rate = await import("./collect-applyhome.mjs");
+const remndr = await import("./collect-applyhome-remndr.mjs");
 
 /** @type {string[]} 부른 page 번호 */
 let pages = [];
@@ -39,6 +40,7 @@ describe.each([
   ["씨앗", () => fetchRemndrList()],
   ["상세·평형", () => detail.fetchAllPages("getAPTLttotPblancMdl")],
   ["경쟁률", () => rate.fetchAllPages()],
+  ["잔여세대 평형·취소후재공급", () => remndr.fetchAllPages("https://odcloud.test", "getRemndrLttotPblancMdl", { interrupted: () => false })],
 ])("%s 목록 받기", (_name, fetchAll) => {
   it("정상 두 쪽 → 예전과 같이 차례대로 전부", async () => {
     serve({ data: list(1000), totalCount: 1787 }, { data: list(787, 1000), totalCount: 1787 });
