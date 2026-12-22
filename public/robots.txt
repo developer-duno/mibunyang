@@ -1,8 +1,22 @@
+# 검색 로봇·AI 검색 로봇은 전부 허용, 학습용·광고 조사용 로봇만 막는다 — 2026-12-22 사장님 결정
+# (방문 통계 7일치 5만 1천 건 가운데 약 1만 6천 건이 AhrefsBot 하나였다 · 되돌리기 = 아래 묶음 지우기)
 User-agent: *
 Allow: /
 
 # 네이버 검색 로봇 (구글 Googlebot 과 별개)
 User-agent: Yeti
 Allow: /
+
+# AI 학습용
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: meta-externalagent
+User-agent: CCBot
+User-agent: Bytespider
+# 광고·링크 조사용
+User-agent: AhrefsBot
+User-agent: SemrushBot
+User-agent: SERankingBacklinksBot
+Disallow: /
 
 Sitemap: https://www.xn--hg3bi2ac4o1ig57cnoa.com/sitemap.xml
