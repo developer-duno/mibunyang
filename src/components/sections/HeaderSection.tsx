@@ -140,6 +140,7 @@ export const HeaderSection = memo(function HeaderSection({
   consentMarketing,
   consentSubmitting,
   onToggleMarketingConsent,
+  onLeaveClick,
   demoteTitle,
 }: HeaderSectionProps) {
   // 단지 주소 직접 진입 중엔 h1 을 같은 style 의 div 로 — 겉모양은 그대로(style 에 margin·fontSize·fontWeight 다 있음, 세션641)
@@ -291,6 +292,7 @@ export const HeaderSection = memo(function HeaderSection({
             consentMarketing={consentMarketing}
             consentSubmitting={consentSubmitting}
             onToggleMarketingConsent={onToggleMarketingConsent}
+            onLeaveClick={onLeaveClick}
           />
         )}
       </>
@@ -378,6 +380,7 @@ export const HeaderSection = memo(function HeaderSection({
           consentMarketing={consentMarketing}
           consentSubmitting={consentSubmitting}
           onToggleMarketingConsent={onToggleMarketingConsent}
+          onLeaveClick={onLeaveClick}
         />
       )}
     </div>

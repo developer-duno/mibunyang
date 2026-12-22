@@ -120,26 +120,35 @@ export function useAuth(showToast: ShowToast) {
         })
         .then(async (data) => {
           if (cancelled || !data) return;
+          // 기다리는 사이 탈퇴·로그아웃·재발급으로 토큰이 바뀌었으면 옛 토큰의 답은 버린다
+          if (localStorage.getItem(TOKEN_KEY) !== token) return;
           if (!data.ok) {
             // access token 만료 → refresh token으로 자동 갱신 시도
             const rt = localStorage.getItem("refreshToken");
             if (rt) {
+              let rd = null;
               try {
                 const rr = await fetch("/api/auth/verify", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ action: "refresh", refreshToken: rt }),
                 });
-                const rd = await rr.json();
-                if (rd.ok) {
-                  localStorage.setItem(TOKEN_KEY, rd.token);
-                  localStorage.setItem("refreshToken", rd.refreshToken);
-                  if (rd.role) localStorage.setItem("userRole", rd.role);
-                  setAuthUser(rd.user);
-                  return; // 갱신 성공 — 로그아웃 안 함
-                }
+                rd = await rr.json();
               } catch {
                 /* refresh 실패 → 아래 로그아웃 */
+              }
+              // 재발급을 기다리는 사이에도 같다 — 탈퇴로 지운 토큰을 다시 저장하거나 탈퇴 알림을 덮지 않는다
+              const current = localStorage.getItem(TOKEN_KEY);
+              if (current !== token) {
+                if (!current) setLoggedIn(false); // 다른 탭에서 로그아웃 — 이 탭의 표시도 맞춘다
+                return;
+              }
+              if (rd?.ok) {
+                localStorage.setItem(TOKEN_KEY, rd.token);
+                localStorage.setItem("refreshToken", rd.refreshToken);
+                if (rd.role) localStorage.setItem("userRole", rd.role);
+                setAuthUser(rd.user);
+                return; // 갱신 성공 — 로그아웃 안 함
               }
             }
             setLoggedIn(false);

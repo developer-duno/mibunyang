@@ -129,6 +129,19 @@ describe('admin/review handler', () => {
     expect(res.status).toHaveBeenCalledWith(500);
   });
 
+  // 읽은 뒤 회원 탈퇴가 기록을 지운 경우 (2u 세션571)
+  it("기록이 그사이 지워졌으면 되살리지 않고 새 모음에서만 빼고 404를 반환한다", async () => {
+    mockKv.get.mockResolvedValue({ email: 'user@test.com', status: 'pending' });
+    mockKv.set.mockResolvedValueOnce(null);
+    const res = makeRes();
+    await handler(makeReq({ email: 'user@test.com', action: 'approve' }), res);
+    expect(mockKv.set).toHaveBeenCalledWith('user:user@test.com', expect.anything(), { xx: true });
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(mockKv.srem).toHaveBeenLastCalledWith('users:approved', 'user@test.com');
+    // 옛 모음에 다시 넣으면 지운 회원의 이메일이 되살아난다
+    expect(mockKv.sadd).not.toHaveBeenCalledWith('users:pending', 'user@test.com');
+  });
+
   // 정상: approved → suspended (force-logout)
   it('approved 사용자를 force-logout하면 suspended로 전환한다', async () => {
     mockKv.get.mockResolvedValue({ email: 'user@test.com', status: 'approved' });

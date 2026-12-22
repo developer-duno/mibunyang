@@ -100,7 +100,7 @@ describe("auth/kakao-consent handler", () => {
     await handler({ method: "POST", body: { token, consent: true }, headers: {} }, res);
     expect(mockKv.set).toHaveBeenCalledWith("user:kakao@test.com", expect.objectContaining({
       consentMarketing: true,
-    }));
+    }), { xx: true });
     expect(mockKv.sadd).toHaveBeenCalledWith("users:consent_marketing", "kakao@test.com");
     expect(res.json).toHaveBeenCalledWith({ ok: true });
   });
@@ -112,7 +112,7 @@ describe("auth/kakao-consent handler", () => {
     await handler({ method: "POST", body: { token, consent: false }, headers: {} }, res);
     expect(mockKv.set).toHaveBeenCalledWith("user:kakao@test.com", expect.objectContaining({
       consentMarketing: false,
-    }));
+    }), { xx: true });
     expect(mockKv.srem).toHaveBeenCalledWith("users:consent_marketing", "kakao@test.com");
     expect(mockKv.sadd).not.toHaveBeenCalled();
   });

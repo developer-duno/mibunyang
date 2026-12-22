@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { trackEvent } from "@/lib/analytics";
-import { TOKEN_KEY } from "@/lib/authToken";
+import { TOKEN_KEY, clearAuthTokens } from "@/lib/authToken";
 import type { UseKakaoAuthReturn } from "@/types/hooks";
 import type { AdminMode } from "@/types/admin";
 import type { AuthUser } from "./useAuth";
@@ -44,7 +44,16 @@ export function useKakaoCallbackEffect({
   useEffect(() => {
     if (tab !== "kakaoCallback") return;
     kakao.handleKakaoCallback().then((result) => {
-      if (result?.ok) {
+      if (result?.ok && result.left) {
+        // 회원 탈퇴 끝 — 이 기기의 로그인 정보·동의 상태를 지운다
+        clearAuthTokens();
+        localStorage.removeItem("refreshToken");
+        auth.setLoggedIn(false);
+        auth.setAuthUser(null);
+        onConsentLoaded?.(null);
+        setTab("list");
+        showToast("탈퇴가 끝났습니다");
+      } else if (result?.ok) {
         if (result.token) localStorage.setItem(TOKEN_KEY, result.token);
         if (result.refreshToken) localStorage.setItem("refreshToken", result.refreshToken);
         const role = result.role || "user";

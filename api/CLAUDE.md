@@ -126,6 +126,7 @@ export default withHandler({
 - 로그아웃: 서버 토큰 무효화 + 프론트 sessionStorage 삭제
 - 카카오 신규 사용자: role:"user", status:"approved" (승인 불필요)
 - 카카오 KV: `user:{email}` + `kakao:{kakaoId}→email` 역참조 (TTL 90일)
+- 회원 탈퇴 `POST /api/auth/kakao-leave`(2u 세션571): 카카오를 `prompt=login` 으로 한 번 더 거쳐 받은 인가 코드 + 지금 토큰 → 기록의 `kakaoId` 와 같을 때만 ① `v1/user/unlink` → ② `user:`·`kakao:`·`users:*` 5집합 삭제(MULTI · 상태 4집합을 훑어 같은 `kakaoId` 의 옛 이메일 기록까지 — 단 막힌(정지·거절·대기) 기록·관리자 이메일은 남기고, 역참조가 그것을 가리키면 역참조도 남김) → 토큰 무효. ①이 실패하면 삭제 0. 코드 교환·주소 검증은 `api/_lib/kakaoOAuth.ts` 를 로그인과 같이 쓴다. ⚠️ `user:{email}` 에 새 칸·새 집합을 만들면 여기 삭제 목록도 같이 고치고, 이미 있는 회원의 `user:` 저장은 `{ xx: true }`(있을 때만 쓰기)로 — 겹친 탈퇴가 지운 기록을 되살리지 않게
 - 카카오 탭 라우팅: role="admin"→admin, 그 외 전부 일반 손님(home/list — 레거시 expert record 도 user 정규화, 세션 405)
 
 ## 비로그인 블라인드 정책

@@ -411,3 +411,188 @@ describe("useKakaoAuth", () => {
     });
   });
 });
+
+// 회원 탈퇴 (2u 세션571) — 탈퇴 표시(kakao_oauth_leave)는 state 와 짝이고 1회용이다
+describe("useKakaoAuth — 회원 탈퇴", () => {
+  function stubLocation() {
+    const location = { origin: "https://site.test", pathname: "/", search: "", href: "" };
+    vi.stubGlobal("location", location);
+    return location;
+  }
+
+  it("같은 되돌아오는 주소 + prompt=login 으로 보내고 표시를 state 와 같은 값으로 남긴다", async () => {
+    const { result } = await renderKakaoHook();
+    const location = stubLocation();
+    act(() => result.current.initKakaoLeave());
+
+    const url = new URL(location.href);
+    expect(url.origin + url.pathname).toBe("https://kauth.kakao.com/oauth/authorize");
+    expect(url.searchParams.get("prompt")).toBe("login");
+    expect(url.searchParams.get("redirect_uri")).toBe("https://site.test/oauth/kakao/callback");
+    expect(url.searchParams.get("state")).toMatch(/^[0-9a-f]{32}$/);
+    expect(sessionStorage.getItem("kakao_oauth_state")).toBe(url.searchParams.get("state"));
+    expect(sessionStorage.getItem("kakao_oauth_leave")).toBe(url.searchParams.get("state"));
+    expect(result.current.kakaoLoading).toBe(true);
+  });
+
+  it("표시를 못 남기는 브라우저면 카카오로 보내지 않고 알린다", async () => {
+    const { result, showToast } = await renderKakaoHook();
+    const location = stubLocation();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    act(() => result.current.initKakaoLeave());
+    expect(location.href).toBe("");
+    expect(result.current.kakaoLoading).toBe(false);
+    expect(showToast).toHaveBeenCalledWith("이 브라우저에서는 탈퇴할 수 없어요. 다른 브라우저에서 다시 해 주세요.");
+  });
+
+  it("돌아오면 탈퇴 주소로 두 토큰과 함께 보내고 표시를 지운다", async () => {
+    const { result } = await renderKakaoHook();
+    localStorage.setItem("authToken", "acc");
+    localStorage.setItem("refreshToken", "ref");
+    sessionStorage.setItem("kakao_oauth_state", "s1");
+    sessionStorage.setItem("kakao_oauth_leave", "s1");
+    setCallbackUrl("code=auth-code&state=s1");
+
+    let response;
+    await act(async () => {
+      response = await result.current.handleKakaoCallback();
+    });
+
+    expect(response).toEqual({ ok: true, left: true });
+    const [url, init] = /** @type {any} */ (fetch).mock.calls[0];
+    expect(url).toBe("/api/auth/kakao-leave");
+    expect(JSON.parse(init.body)).toEqual({
+      code: "auth-code",
+      redirect_uri: `${window.location.origin}/oauth/kakao/callback`,
+      token: "acc",
+      refreshToken: "ref",
+    });
+    expect(sessionStorage.getItem("kakao_oauth_leave")).toBeNull();
+    localStorage.clear();
+  });
+
+  it("카카오에서 취소하면 서버를 부르지 않고 표시를 지운다", async () => {
+    const { result, showToast } = await renderKakaoHook();
+    sessionStorage.setItem("kakao_oauth_state", "s1");
+    sessionStorage.setItem("kakao_oauth_leave", "s1");
+    setCallbackUrl("error=access_denied&error_description=User%20denied%20access&state=s1");
+    await act(async () => {
+      await result.current.handleKakaoCallback();
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith("탈퇴를 취소했습니다");
+    expect(sessionStorage.getItem("kakao_oauth_leave")).toBeNull();
+  });
+
+  it("서버가 이유 없이 실패하면 탈퇴 실패 글을 낸다", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 500, json: async () => ({ ok: false }) }));
+    const { result, showToast } = await renderKakaoHook();
+    localStorage.setItem("authToken", "acc");
+    sessionStorage.setItem("kakao_oauth_state", "s1");
+    sessionStorage.setItem("kakao_oauth_leave", "s1");
+    setCallbackUrl("code=auth-code&state=s1");
+    await act(async () => {
+      await result.current.handleKakaoCallback();
+    });
+    expect(showToast).toHaveBeenCalledWith("탈퇴하지 못했어요. 잠시 후 다시 눌러 주세요.");
+    localStorage.clear();
+  });
+
+  it("탈퇴 답이 20초 넘게 없으면 끊고 탈퇴용 글을 낸다", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          (_url, /** @type {RequestInit} */ opts) =>
+            new Promise((_resolve, reject) => {
+              opts.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+            })
+        )
+      );
+      const { result, showToast } = await renderKakaoHook();
+      localStorage.setItem("authToken", "acc");
+      sessionStorage.setItem("kakao_oauth_state", "s1");
+      sessionStorage.setItem("kakao_oauth_leave", "s1");
+      setCallbackUrl("code=auth-code&state=s1");
+      await act(async () => {
+        const pending = result.current.handleKakaoCallback();
+        await vi.advanceTimersByTimeAsync(20_000);
+        await pending;
+      });
+      expect(showToast).toHaveBeenCalledWith("탈퇴 응답이 늦어요. 잠시 후 다시 눌러 주세요.");
+    } finally {
+      vi.useRealTimers();
+      localStorage.clear();
+    }
+  });
+
+  it("카카오에서 그냥 돌아와 표시가 남아도 다음 로그인은 로그인이다 (로그인 시작 때 지운다)", async () => {
+    const { result } = await renderKakaoHook();
+    sessionStorage.setItem("kakao_oauth_leave", "old");
+    stubLocation();
+    act(() => result.current.initKakaoLogin(null));
+    expect(sessionStorage.getItem("kakao_oauth_leave")).toBeNull();
+  });
+
+  it("state 가 다른 남은 표시는 탈퇴로 치지 않는다 — 로그인 주소로 가고 토큰을 싣지 않는다", async () => {
+    const { result } = await renderKakaoHook();
+    localStorage.setItem("authToken", "acc");
+    sessionStorage.setItem("kakao_oauth_state", "new");
+    sessionStorage.setItem("kakao_oauth_leave", "old");
+    setCallbackUrl("code=auth-code&state=new");
+    await act(async () => {
+      await result.current.handleKakaoCallback();
+    });
+    const [url, init] = /** @type {any} */ (fetch).mock.calls[0];
+    expect(url).toBe("/api/auth/kakao");
+    expect(JSON.parse(init.body)).not.toHaveProperty("token");
+    expect(sessionStorage.getItem("kakao_oauth_leave")).toBeNull();
+    localStorage.clear();
+  });
+
+  it("돌아왔는데 로그인 토큰이 없으면(다른 탭에서 로그아웃) 서버를 부르지 않고 다시 로그인하라고 알린다", async () => {
+    const { result, showToast } = await renderKakaoHook();
+    localStorage.removeItem("authToken");
+    sessionStorage.setItem("kakao_oauth_state", "s1");
+    sessionStorage.setItem("kakao_oauth_leave", "s1");
+    setCallbackUrl("code=auth-code&state=s1");
+    /** @type {any} */
+    let response;
+    await act(async () => {
+      response = await result.current.handleKakaoCallback();
+    });
+    const msg = "로그인이 만료되었습니다. 다시 로그인한 뒤 탈퇴해 주세요.";
+    expect(fetch).not.toHaveBeenCalled();
+    expect(response).toEqual({ ok: false, error: msg });
+    expect(showToast).toHaveBeenCalledWith(msg);
+    expect(result.current.kakaoLoading).toBe(false);
+    expect(sessionStorage.getItem("kakao_oauth_leave")).toBeNull();
+  });
+
+  it("서버가 거절하면 그 이유를 알리고 left 없이 실패를 돌려준다", async () => {
+    localStorage.setItem("authToken", "acc");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        status: 403,
+        json: async () => ({ ok: false, error: "로그인한 계정과 다른 카카오 계정입니다" }),
+      })
+    );
+    const { result, showToast } = await renderKakaoHook();
+    sessionStorage.setItem("kakao_oauth_state", "s1");
+    sessionStorage.setItem("kakao_oauth_leave", "s1");
+    setCallbackUrl("code=auth-code&state=s1");
+    /** @type {any} */
+    let response;
+    await act(async () => {
+      response = await result.current.handleKakaoCallback();
+    });
+    expect(response.ok).toBe(false);
+    expect(response.left).toBeUndefined();
+    expect(showToast).toHaveBeenCalledWith("로그인한 계정과 다른 카카오 계정입니다");
+    localStorage.clear();
+  });
+});

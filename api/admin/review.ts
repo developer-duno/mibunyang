@@ -32,15 +32,21 @@ async function reviewOne(emailRaw: string, action: string, note?: string) {
     throw setErr;
   }
 
-  // 집합 성공 후 해시 업데이트
+  // 집합 성공 후 해시 업데이트. xx = 있을 때만 쓰기 — 위에서 읽은 뒤 회원 탈퇴가 지운 기록을 되살리지 않는다
+  let saved: unknown;
   try {
-    await kv.set(key, updatedUser);
+    saved = await kv.set(key, updatedUser, { xx: true });
   } catch (hashErr) {
     try {
       await kv.srem(`users:${newStatus}`, emailNorm);
       if (oldStatus !== newStatus) await kv.sadd(`users:${oldStatus}`, emailNorm);
     } catch { /* best-effort */ }
     throw hashErr;
+  }
+  if (!saved) {
+    // 지운 회원이므로 옛 집합에는 다시 넣지 않는다
+    await kv.srem(`users:${newStatus}`, emailNorm);
+    return { email: emailNorm, ok: false, error: "사용자를 찾을 수 없습니다" };
   }
 
   return { email: emailNorm, ok: true };
