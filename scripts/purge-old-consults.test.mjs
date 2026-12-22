@@ -4,7 +4,7 @@
  * 보존기간 경과 상담 파기 — 경과 행만 삭제 / 미경과 보존 / 0행 안전 / dry-run / cutoff 계산
  */
 import { describe, it, expect, vi } from "vitest";
-import { purgeOldConsults, purgeOldFeedback, purgeAll, cutoffIso, RETENTION_DAYS } from "./purge-old-consults.mjs";
+import { purgeOldConsults, purgeOldFeedback, purgeOptedOutSubscribers, purgeAll, cutoffIso, RETENTION_DAYS } from "./purge-old-consults.mjs";
 
 /**
  * mock supabase — select(count,head)+lt = count 반환, delete()+lt = error 반환.
@@ -119,13 +119,31 @@ describe("purgeOldFeedback", () => {
   });
 });
 
+describe("purgeOptedOutSubscribers", () => {
+  it("subscribers 에서 opt_out_at 이 지금보다 앞선 행만 지운다 (보존기간을 넘겨받아도 0일)", async () => {
+    const { sb, from, selectLt, deleteLt } = makeSb({ count: 2 });
+    const now = new Date("2026-12-22T19:00:00.000Z");
+    const r = await purgeOptedOutSubscribers(sb, { now, retentionDays: 365 });
+    expect(r).toMatchObject({ matched: 2, deleted: 2, dryRun: false });
+    expect(new Set(from.mock.calls.map((c) => c[0]))).toEqual(new Set(["subscribers"]));
+    expect(selectLt).toHaveBeenCalledWith("opt_out_at", "2026-12-22T19:00:00.000Z");
+    expect(deleteLt).toHaveBeenCalledWith("opt_out_at", "2026-12-22T19:00:00.000Z");
+  });
+
+  it("dry-run 이면 지우지 않는다", async () => {
+    const { sb, del } = makeSb({ count: 2 });
+    expect((await purgeOptedOutSubscribers(sb, { dryRun: true })).deleted).toBe(0);
+    expect(del).not.toHaveBeenCalled();
+  });
+});
+
 describe("purgeAll", () => {
-  it("상담·의견 둘 다 파기하고 삭제 수를 합산한다 (같은 PHASE 한 행)", async () => {
+  it("상담·의견·수신거부를 다 파기하고 삭제 수를 합산한다 (같은 PHASE 한 행)", async () => {
     const { sb, from } = makeSb({ count: 3 });
     const r = await purgeAll(sb);
-    expect(r.deleted).toBe(6);
+    expect(r.deleted).toBe(9);
     expect(r.errors).toEqual([]);
-    expect(from.mock.calls.map((c) => c[0])).toEqual(["consults", "consults", "site_feedback", "site_feedback"]);
+    expect(from.mock.calls.map((c) => c[0])).toEqual(["consults", "consults", "site_feedback", "site_feedback", "subscribers", "subscribers"]);
   });
 
   it("한쪽이 실패해도 다른 쪽은 파기하고, 실패는 errors 로 돌려준다", async () => {
@@ -137,7 +155,7 @@ describe("purgeAll", () => {
       delete: () => ({ lt: deleteLt }),
     }));
     const r = await purgeAll(/** @type {any} */ ({ from }));
-    expect(r.deleted).toBe(2);
+    expect(r.deleted).toBe(4);
     expect(r.errors).toHaveLength(1);
     expect(r.errors[0]).toMatch(/^consults: count 실패/);
   });

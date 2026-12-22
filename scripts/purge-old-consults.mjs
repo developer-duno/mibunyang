@@ -7,6 +7,9 @@
  * 세션574: 손님 의견(site_feedback.created_at)도 같은 1년 보존으로 함께 파기 — 폼 동의 문구 "1년 뒤 자동 삭제".
  *   같은 PHASE(purge-consults) 한 행에 두 표의 삭제 수를 합산한다(감시 ② 멱등 집합 그대로, yml 변경 0).
  *
+ * 2u 세션570: 분양 알림(subscribers)은 기간이 아니라 **수신거부한 행**(opt_out_at)을 다음 회차에 바로 지운다 —
+ *   privacy.html 3항 "거부하거나 요청하면 지체 없이 삭제". 발송 기록(notification_logs)은 FK CASCADE 로 같이 지워진다.
+ *
  * - 보존기간: RETENTION_DAYS = 365 (1년). 부동산 상담은 시세·분양 일정에 민감해
  *   1년 지나면 재활용 가치 거의 없음 + 개인정보 최소화 원칙/PIPA 정합.
  * - --dry-run: 삭제 대상 건수만 출력, 실제 DELETE 안 함 (첫 배포 실증용).
@@ -94,7 +97,18 @@ export async function purgeOldFeedback(sb, opts = {}) {
 }
 
 /**
- * 상담·의견을 차례로 파기한다. 한쪽이 실패해도 다른 쪽은 계속한다(서로 다른 표).
+ * 수신거부한 분양 알림 신청 파기 — 거부 시각이 지금보다 앞선 행 전부.
+ * opt_out_at 이 비어 있는(받고 있는) 행은 SQL 의 NULL 비교라 걸리지 않는다.
+ * @param {import("@supabase/supabase-js").SupabaseClient} sb
+ * @param {PurgeOpts} [opts]
+ * @returns {Promise<PurgeResult>}
+ */
+export async function purgeOptedOutSubscribers(sb, opts = {}) {
+  return purgeExpired(sb, { table: "subscribers", column: "opt_out_at", label: "분양 알림 수신거부" }, { ...opts, retentionDays: 0 });
+}
+
+/**
+ * 상담·의견·수신거부를 차례로 파기한다. 한쪽이 실패해도 다른 쪽은 계속한다(서로 다른 표).
  * @param {import("@supabase/supabase-js").SupabaseClient} sb
  * @param {PurgeOpts} [opts]
  * @returns {Promise<{ deleted: number, errors: string[] }>}
@@ -104,6 +118,7 @@ export async function purgeAll(sb, opts = {}) {
   const jobs = [
     ["consults", purgeOldConsults],
     ["site_feedback", purgeOldFeedback],
+    ["subscribers", purgeOptedOutSubscribers],
   ];
   let deleted = 0;
   /** @type {string[]} */
