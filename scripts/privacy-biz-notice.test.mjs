@@ -38,8 +38,8 @@ describe("privacy.html — 업체 문의 고지", () => {
     expect(privacyHtml).toContain("국외 이전");
   });
 
-  it("시행일이 2026년 9월 26일로 갱신되어 있다", () => {
-    expect(privacyHtml).toContain("시행일: 2026년 9월 26일");
+  it("시행일이 2026년 12월 22일로 갱신되어 있다", () => {
+    expect(privacyHtml).toContain("시행일: 2026년 12월 22일");
   });
 });
 
