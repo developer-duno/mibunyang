@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
 import App from "@/App";
+import { stripUrlBeforeSend } from "@/lib/analytics";
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -59,8 +60,8 @@ ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>
     <ErrorBoundary>
       <App />
-      <Analytics />
-      <SpeedInsights />
+      <Analytics beforeSend={stripUrlBeforeSend} />
+      <SpeedInsights beforeSend={stripUrlBeforeSend} />
     </ErrorBoundary>
   </React.StrictMode>
 );
