@@ -728,6 +728,23 @@ export function shouldRefuseLocalWriteWithoutSchoolInfo({ dryRun, rescaleOnly, h
 /** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 회차를 멈춘다(2u 세션552 · 한 곳씩 부르므로 5곳 ≈ 3분). */
 const KAKAO_CONN_FAIL_LIMIT = 5;
 
+/**
+ * main 이 던진 오류(단지·학교 표 읽기 실패 등 시작도 못 한 회차) 처리 — infra-kakao.mjs handleMainFailure 와 같은 꼴(2u 세션570).
+ * collector_runs 에 failure 1행을 남긴 **뒤** exit 1 → 감시 ⑬ 이 다음 날 잡는다. 정기 회차의 yml 단계는 continue-on-error 라
+ * 이 행이 없으면 워크플로는 초록이고 14일 뒤 ⑤-b 가 울 때까지 아무도 모른다.
+ * `--rescale-only` 는 남기지 않는다(그 모드는 성공해도 기록하지 않는다 — rescaleOnly 주석). dry-run 은 recordCollectorRun 이 건너뛴다.
+ * @param {unknown} err
+ */
+export async function handleMainFailure(err) {
+  const msg = err instanceof Error ? err.message : String(err);
+  logError(PHASE, msg);
+  if (!process.argv.includes("--rescale-only")) {
+    try { await recordCollectorRun(PHASE, { ok: 0, fail: 1, skip: 0, errorMessage: msg }); }
+    catch (e) { logError(PHASE, `실패 기록도 실패: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  process.exit(1);
+}
+
 // export = 시험이 가짜 Supabase·카카오로 차단기·집계를 재기 위해서(2u 세션552). CLI 진입은 아래 isCLI.
 export async function main() {
   const dryRun = process.argv.includes("--dry-run");
@@ -931,4 +948,4 @@ export async function main() {
 
 const argv1 = process.argv[1];
 const isCLI = argv1 && import.meta.url.endsWith(argv1.replace(/\\/g, "/").split("/").pop() ?? "");
-if (isCLI) main().catch(err => { logError(PHASE, err instanceof Error ? err.message : String(err)); process.exit(1); });
+if (isCLI) main().catch(handleMainFailure);

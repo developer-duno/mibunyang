@@ -10,10 +10,11 @@
  * ⚠️ 날짜는 `new Date(y, m-1, d)` 로컬 생성자로 만든다 — "2026-10-10" 문자열은 UTC 자정으로
  * 파싱돼 러너 타임존에 따라 날짜·요일이 밀릴 수 있고, 이 매핑은 KST 로컬 날짜 기준이다.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -29,8 +30,11 @@ import {
   datesToProcess,
   daysBetween,
   describeEntry,
+  entriesDueOn,
   isCatchupStale,
+  missedDates,
   planEntryRun,
+  planRun,
   readLastProcessed,
   writeLastProcessed,
   ymd,
@@ -625,12 +629,13 @@ describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
     for (const e of DAY_TABLE.filter((x) => x.timeoutMin === undefined)) expect(spawnOptionsFor(e), e.script).toEqual({ stdio: "inherit" });
   });
 
-  // 진짜 자식 프로세스로 잰다 — 가짜 수집기(3초 잠듦)를 0.3초 상한으로 돌리면 Node 가 끊고(ETIMEDOUT) 러너는 실패로 센다.
+  // 진짜 자식 프로세스로 잰다 — 가짜 수집기(30초 잠듦)를 0.3초 상한으로 돌리면 Node 가 끊고(ETIMEDOUT) 러너는 실패로 센다.
+  //   PC 가 바쁘면 프로세스 띄우기만 몇 초라 시험 한도 90초(기본 5초에서 두 번 헛빨강 — 2u 세션570). 뜻(다 기다리지 않고 끊는다)은 그대로.
   it("시간 초과 = 실패 (가짜 수집기 · 카카오 호출 0) · 정상 종료·exit 3 판정은 옛 그대로", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "kosis-timeout-"));
     try {
       const slow = path.join(dir, "slow.mjs");
-      writeFileSync(slow, "setTimeout(() => process.exit(0), 3000);\n", "utf8");
+      writeFileSync(slow, "setTimeout(() => process.exit(0), 30000);\n", "utf8");
       const quick = path.join(dir, "quick.mjs");
       writeFileSync(quick, "process.exit(0);\n", "utf8");
       const bad = path.join(dir, "bad.mjs");
@@ -638,7 +643,7 @@ describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
       const tiny = { dow: 2, script: "slow.mjs", timeoutMin: 0.005 }; // 0.3초
       const t0 = Date.now();
       const res = spawnSync(process.execPath, [slow], spawnOptionsFor(tiny));
-      expect(Date.now() - t0, "상한에서 끊겨야 한다(3초를 다 기다리면 상한이 안 걸린 것)").toBeLessThan(2500);
+      expect(Date.now() - t0, "상한에서 끊겨야 한다(30초를 다 기다리면 상한이 안 걸린 것)").toBeLessThan(25_000);
       const v = judgeSpawnResult(res, tiny.timeoutMin);
       expect(v.failed).toBe(true);
       expect(v.detail).toContain("시간 상한 0.005분 초과로 끊음");
@@ -648,7 +653,7 @@ describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 90_000);
 
   it("main 배선 — 항목별 옵션으로 spawn 하고, 판정이 실패면 실패 목록에 넣는다(알림·마지막 처리일 기록은 루프 뒤)", () => {
     const src = readFileSync(new URL("./kosis-local-runner.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -722,6 +727,149 @@ describe("datesToProcess — 놓친 날 보충", () => {
       "2026-08-16", "2026-08-17", "2026-08-18", "2026-08-21",
     ]);
   });
+});
+
+// ── 놓친 화·금 보충 (2u 세션570) — 교통·편의시설은 이 러너가 유일한 예약 실행이라 가운데 날이 버려지면 아무 데서도 안 돈다 ──
+describe("planRun — 놓친 화·금의 교통·편의시설만 한 번 보충", () => {
+  const names = (/** @type {ReturnType<typeof planRun>} */ p) => p.days.map((d) => [d.date, d.entries.map((e) => e.script)]);
+  const plus = (/** @type {Date} */ base, /** @type {number} */ n) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
+  const isTueFri = (/** @type {Date} */ x) => x.getDay() === 2 || x.getDay() === 5;
+
+  it("보충 대상 = 표시 칸이 달린 교통·편의시설 네 줄뿐 (다른 수집기는 한 번에 하루치 그대로)", () => {
+    expect(DAY_TABLE.filter((e) => e.catchupAnyMissed !== undefined).map((e) => `${e.dow}:${e.script}:${e.catchupAnyMissed}`)).toEqual(
+      [2, 5].flatMap((dow) => TUE_FRI.map((s) => `${dow}:${s}:true`)),
+    );
+  });
+
+  it("검사 재현 — 12-20 까지 처리하고 12-23(수)에 켜지면 버려지는 12-22(화)의 둘만 오늘 맨 뒤에 붙는다", () => {
+    const p = planRun("2026-12-20", at(2026, 12, 23));
+    expect(names(p)).toEqual([
+      ["2026-12-21", ["lhzone-status.mjs", ...DAILY]],
+      ["2026-12-23", [...DAILY, ...TUE_FRI]], // 화요일의 SGIS 는 안 붙는다
+    ]);
+    expect(p.makeup).toEqual(TUE_FRI.map((script) => ({ date: "2026-12-22", script })));
+    // 인자·시간 상한 칸은 표의 것 그대로
+    expect(p.days[1].entries.slice(-2)).toEqual(DAY_TABLE.filter((e) => e.dow === 2 && TUE_FRI.includes(e.script)));
+  });
+
+  it("보충 하루가 이미 화요일이면 그날 자리에서만 돈다 · 보충 화 + 오늘 금이면 금요일 한 번만", () => {
+    const wed = planRun("2026-12-21", at(2026, 12, 23));
+    expect(names(wed)).toEqual([
+      ["2026-12-22", ["sgis-map-emd.mjs", ...DAILY, ...TUE_FRI]],
+      ["2026-12-23", DAILY],
+    ]);
+    expect(wed.makeup).toEqual([]);
+    const fri = planRun("2026-12-21", at(2026, 12, 25));
+    expect(names(fri)).toEqual([
+      ["2026-12-22", ["sgis-map-emd.mjs", ...DAILY]],
+      ["2026-12-25", [...DAILY, ...TUE_FRI]],
+    ]);
+    expect(fri.makeup).toEqual([]);
+  });
+
+  it("평상시·첫 실행·깨진 상태·같은 날·미래 날짜 = 오늘 표 그대로 (보충 없음)", () => {
+    for (const today of [at(2026, 12, 22), at(2026, 12, 23)]) {
+      const yesterday = ymd(plus(today, -1));
+      for (const last of [yesterday, null, undefined, "", "망가짐", "2026/12/01", ymd(today), "2027-03-01"]) {
+        expect(planRun(last, today), `${last} → ${ymd(today)}`).toEqual({ days: [{ date: ymd(today), entries: entriesDueOn(today) }], makeup: [] });
+      }
+    }
+  });
+
+  // 꺼진 날 수 × 마지막 처리 요일 전수 — 기대값은 달력(화·금)으로 따로 센다.
+  it("꺼진 날 0~14일 × 시작일 92일(요일 7 · 월말·연말 포함): 화·금이 끼면 정확히 한 번 · 아니면 0번 · 다른 수집기는 옛 규칙 그대로", () => {
+    let withTueFri = 0;
+    for (let s = 0; s < 92; s++) {
+      const last = plus(at(2026, 11, 1), s);
+      for (let off = 0; off <= 14; off++) {
+        const today = plus(last, off + 1);
+        const p = planRun(ymd(last), today);
+        const label = `마지막 ${ymd(last)} · 꺼진 ${off}일 · 오늘 ${ymd(today)}`;
+        const all = p.days.flatMap((d) => d.entries.map((e) => e.script));
+        const passed = Array.from({ length: off + 1 }, (_, i) => plus(last, i + 1));
+        const want = passed.some(isTueFri) ? 1 : 0;
+        withTueFri += want;
+        for (const script of TUE_FRI) expect(all.filter((x) => x === script).length, `${label} · ${script}`).toBe(want);
+        // 다른 수집기 = datesToProcess 두 날의 표 그대로(더해지지도 빠지지도 않는다)
+        const oldRule = datesToProcess(ymd(last), today).flatMap((d) => collectorsDueOn(new Date(`${d}T00:00:00`)));
+        expect(all.filter((x) => !TUE_FRI.includes(x)), label).toEqual(oldRule.filter((x) => !TUE_FRI.includes(x)));
+        // 교통 → 편의시설 순서로 그날 맨 뒤
+        for (const d of p.days) {
+          const day = d.entries.map((e) => e.script);
+          if (day.includes(TUE_FRI[0])) expect(day.slice(-2), label).toEqual(TUE_FRI);
+        }
+      }
+    }
+    expect(withTueFri).toBeGreaterThan(1000); // 표본이 비어 조용히 초록이 되지 않게
+  });
+
+  it("missedDates — 마지막 처리일과 오늘 사이만(둘 다 뺌)", () => {
+    expect(missedDates("2026-12-20", at(2026, 12, 23))).toEqual(["2026-12-21", "2026-12-22"]);
+    expect(missedDates("2026-12-22", at(2026, 12, 23))).toEqual([]);
+    expect(missedDates(null, at(2026, 12, 23))).toEqual([]);
+  });
+
+  // main 이 이 계획대로 실제로 부르는지 — 러너 파일을 임시 폴더로 베끼고 spawnSync·_shared·텔레그램·fetch 를 전부 가짜로 바꿔 돌린다
+  //   (진짜 수집기·상태 파일·네트워크에 닿지 않는다 · 수집기마다 프로세스를 띄우면 PC 가 바쁠 때 1분을 넘겨 가짜는 적기만 한다). 오늘 = 2026-12-23(수) 고정.
+  /** @param {string | null} lastProcessed @param {string[]} [args] */
+  const runCopy = (lastProcessed, args = []) => {
+    const root = mkdtempSync(path.join(tmpdir(), "kosis-main-"));
+    try {
+      const scripts = path.join(root, "scripts");
+      const collectors = path.join(scripts, "collectors");
+      mkdirSync(collectors, { recursive: true });
+      const src = readFileSync(new URL("./kosis-local-runner.mjs", import.meta.url), "utf8");
+      const copy = src.replace('from "node:child_process"', 'from "./fake-child.mjs"');
+      expect(copy, "spawnSync 를 가짜로 못 바꿨으면 돌리지 않는다").not.toBe(src);
+      writeFileSync(path.join(scripts, "kosis-local-runner.mjs"), copy, "utf8");
+      writeFileSync(path.join(scripts, "notify-telegram.mjs"), "export const sendTelegram = async () => ({ sent: true });\n", "utf8");
+      writeFileSync(path.join(collectors, "_shared.mjs"), "export const loadEnv = () => {};\nexport const log = (_p, m) => console.log(m);\nexport const logError = log;\n", "utf8");
+      const ran = path.join(root, "ran.txt");
+      writeFileSync(
+        path.join(scripts, "fake-child.mjs"),
+        `import { appendFileSync } from "node:fs";\nimport path from "node:path";\nexport const spawnSync = (_exe, [file, ...args]) => { appendFileSync(${JSON.stringify(ran)}, [path.basename(file), ...args].join(" ") + "\\n"); return { status: 0 }; };\n`,
+        "utf8",
+      );
+      const preload = path.join(root, "preload.mjs");
+      writeFileSync(
+        preload,
+        `const Real = Date;\nglobalThis.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(2026, 11, 23, 5, 30); } };\nglobalThis.fetch = async () => { throw new Error("시험 — 네트워크 없음"); };\n`,
+        "utf8",
+      );
+      const state = path.join(root, ".kosis-local-runner-state.json");
+      if (lastProcessed) writeFileSync(state, JSON.stringify({ lastProcessed }), "utf8");
+      const res = spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, path.join(scripts, "kosis-local-runner.mjs"), ...args], { encoding: "utf8" });
+      return {
+        status: res.status,
+        out: res.stdout,
+        ran: existsSync(ran) ? readFileSync(ran, "utf8").trim().split("\n") : [],
+        last: readLastProcessed(state),
+      };
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const DAILY_RAN = ["collect-air-quality.mjs --station-only", "air-annual-attach.mjs --apply"];
+  const TUE_FRI_RAN = ["transport-tago.mjs --budget-min=30", "infra-kakao.mjs"];
+
+  it("main 을 실제로 돌리면(전부 가짜) 놓친 화요일의 둘을 한 번 부르고 로그에 남기며, 처리일은 오늘", () => {
+    const r = runCopy("2026-12-20");
+    expect(r.ran, r.out).toEqual(["lhzone-status.mjs", ...DAILY_RAN, ...DAILY_RAN, ...TUE_FRI_RAN]);
+    expect(r.out).toContain("놓친 화·금 따로 보충(이번 회차에 한 번): transport-tago.mjs(2026-12-22), infra-kakao.mjs(2026-12-22)");
+    expect(r.status).toBe(0);
+    expect(r.last).toBe("2026-12-23");
+  }, 90_000);
+
+  it("--no-catchup·--date= 는 그날만 · --dry-run 은 둘을 부르지 않고 처리일도 안 바꾼다", () => {
+    const noCatchup = runCopy("2026-12-20", ["--no-catchup"]);
+    expect(noCatchup.ran, noCatchup.out).toEqual(DAILY_RAN);
+    const forced = runCopy("2026-12-20", ["--date=2026-12-24"]);
+    expect(forced.ran, forced.out).toEqual(DAILY_RAN);
+    expect(forced.last).toBe("2026-12-20");
+    const dry = runCopy("2026-12-20", ["--dry-run"]);
+    expect(dry.ran.filter((l) => /transport|infra/.test(l)), dry.out).toEqual([]);
+    expect(dry.last).toBe("2026-12-20");
+  }, 90_000);
 });
 
 describe("ymd · daysBetween · isCatchupStale", () => {
@@ -851,7 +999,7 @@ describe("GitHub 예약 워크플로 꺼짐 감시 — 세션716 M1", () => {
     const mainSrc = src.slice(src.indexOf("async function main()"));
     const callIdx = mainSrc.search(/\n\s*if \(!dryRun && !dateArg\) await runGithubWorkflowWatch\(\);/);
     expect(callIdx).toBeGreaterThan(0);
-    expect(callIdx).toBeLessThan(mainSrc.indexOf("for (const targetStr of targets)"));
+    expect(callIdx).toBeLessThan(mainSrc.indexOf("for (const { date: targetStr, entries: dueEntries } of days)"));
   });
 });
 

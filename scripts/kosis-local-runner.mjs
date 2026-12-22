@@ -45,7 +45,9 @@
  * 14일분만 돌렸다. 그 결과 `avg-income` 이 **39일** 밀린 채 monitor ⑤ 가 잡을 때까지 잠복했다.
  * → `.kosis-local-runner-state.json` 에 마지막 처리일을 남기고, 다음 실행에서 빠진 날을 메운다.
  * ⚠️ **한 번에 하루치만** 메운다(`MAX_CATCHUP_PER_RUN`). 5일치를 한꺼번에 돌리면 maintenance
- * 같은 대용량 수집기가 data.go.kr 일일 10,000 한도를 그 자리에서 넘긴다 — 매일 하루씩 따라잡는다.
+ * 같은 대용량 수집기가 data.go.kr 일일 10,000 한도를 그 자리에서 넘긴다. 이틀 이상 놓치면 **가장 오래된 하루 + 오늘**만
+ * 돌고 처리일을 오늘로 적으므로 **가운데 날은 버려진다**(다음 날 이어서 메우지 않는다 — `--date=` 로 손 보충).
+ * 예외 = 교통·편의시설(`catchupAnyMissed`): 놓친 날에 화·금이 끼어 있으면 그 회차에 한 번 돌린다(`planRun` · 2u 세션570).
  *
  * 실패 처리: 하나라도 exit!=0 이면 텔레그램 best-effort 알림 + exit 1 (silent fail 금지).
  * 수집기 자체가 collector_runs 를 기록하므로 모니터의 데이터0건·외부API stale 감시 유지.
@@ -71,7 +73,7 @@ const STATE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "..",
 /**
  * 한 번 실행에서 메울 수 있는 **놓친 날의 최대 개수**.
  * 1 인 이유 = 쿼터. 15~19일 maintenance 는 회차당 약 3,600 회를 쓰는데 5일치를 한꺼번에 돌리면
- * data.go.kr 일일 10,000 한도를 그 자리에서 넘긴다. 매일 하루씩 따라잡으면 며칠 걸려도 안전하다.
+ * data.go.kr 일일 10,000 한도를 그 자리에서 넘긴다. 나머지 놓친 날은 메우지 않고 버린다(처리일이 오늘로 넘어간다).
  */
 const MAX_CATCHUP_PER_RUN = 1;
 
@@ -81,6 +83,32 @@ const CATCHUP_STALE_WARN_DAYS = 10;
 /** `Date` → KST 기준 `"YYYY-MM-DD"`. `toISOString()` 은 UTC 라 05:30 실행 시 전일이 된다. */
 export function ymd(/** @type {Date} */ date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * 마지막 처리일과 오늘 **사이**의 놓친 날 전부(둘 다 뺌) — 오래된 것부터.
+ * 상태 파일이 없거나(첫 실행) 형식이 깨졌거나 미래·같은 날이면 빈 목록.
+ * @param {string | null | undefined} lastProcessed `"YYYY-MM-DD"` 또는 없음
+ * @param {Date} today
+ * @returns {string[]}
+ */
+export function missedDates(lastProcessed, today) {
+  const todayStr = ymd(today);
+  if (!lastProcessed || !/^\d{4}-\d{2}-\d{2}$/.test(lastProcessed)) return [];
+
+  const cur = new Date(`${lastProcessed}T00:00:00`);
+  if (Number.isNaN(cur.getTime())) return [];
+
+  /** @type {string[]} */
+  const missed = [];
+  cur.setDate(cur.getDate() + 1);
+  // 오늘 **전날**까지가 놓친 날 — 오늘은 부르는 쪽이 따로 붙인다(중복 방지).
+  while (ymd(cur) < todayStr) {
+    missed.push(ymd(cur));
+    cur.setDate(cur.getDate() + 1);
+    if (missed.length > 400) break; // 상태 파일이 망가져도 무한 루프는 없다
+  }
+  return missed;
 }
 
 /**
@@ -96,22 +124,7 @@ export function ymd(/** @type {Date} */ date) {
  * @returns {string[]} 처리할 날짜 — 항상 마지막 원소가 오늘
  */
 export function datesToProcess(lastProcessed, today, maxCatchup = MAX_CATCHUP_PER_RUN) {
-  const todayStr = ymd(today);
-  if (!lastProcessed || !/^\d{4}-\d{2}-\d{2}$/.test(lastProcessed)) return [todayStr];
-
-  const cur = new Date(`${lastProcessed}T00:00:00`);
-  if (Number.isNaN(cur.getTime())) return [todayStr];
-
-  /** @type {string[]} */
-  const missed = [];
-  cur.setDate(cur.getDate() + 1);
-  // 오늘 **전날**까지가 놓친 날 — 오늘은 아래에서 따로 붙인다(중복 방지).
-  while (ymd(cur) < todayStr) {
-    missed.push(ymd(cur));
-    cur.setDate(cur.getDate() + 1);
-    if (missed.length > 400) break; // 상태 파일이 망가져도 무한 루프는 없다
-  }
-  return [...missed.slice(0, Math.max(0, maxCatchup)), todayStr];
+  return [...missedDates(lastProcessed, today).slice(0, Math.max(0, maxCatchup)), ymd(today)];
 }
 
 /** `"YYYY-MM-DD"` 두 날 사이 일수. 상태 파일이 깨졌으면 0(=경고 안 함). */
@@ -179,13 +192,15 @@ const KAKAO_DRY_RUN_WHY = "수집기 --dry-run 도 카카오를 실제로 부름
  *   noDryRunWhy      건너뜀 로그의 사유 글(없으면 govlist 사유 — 「수집기가 --dry-run 미지원」 · 2u 세션570)
  *   timeoutMin       있으면 수집기를 이 분이 지나면 강제로 끊고 **실패**로 센다(`spawnOptionsFor`·`judgeSpawnResult` · 2u 세션570).
  *                    없으면 옛 동작 그대로(상한 없음)
+ *   catchupAnyMissed true 면 놓친 날이 며칠이든 그 사이에 이 항목의 날이 있었으면 이번 회차에 **한 번** 돌린다
+ *                    (`planRun` · 2u 세션570). 없으면 「가장 오래된 하루」만 메우는 규칙 그대로 — data.go.kr 일일 한도를 쓰는 항목엔 달지 않는다
  *   (세션603: 쓰는 항목이 없어진 요일 게이트 skipIfDow·onlyIfPrevDayDow 는 코드째 삭제)
  *
  * ⚠️ **GH cron 을 이식할 땐 UTC→KST(+9h) 로 날짜·요일을 다시 계산한다.** 러너는 KST 05:30 에
  * 도는데 이 표도 KST 기준이라, cron 의 숫자를 그대로 베끼면 하루/한 요일이 밀린다.
  * 실례(세션519): `0 22 16 * *`(UTC 16일 22시)는 **KST 17일** 07시고,
  * `0 15 * * 1`(UTC 월 15시)은 **KST 화요일** 00시다.
- * @type {Array<{ day?: number, dow?: number, daily?: boolean, script: string, months?: number[], args?: string[], noDryRun?: boolean, noDryRunWhy?: string, timeoutMin?: number }>}
+ * @type {Array<{ day?: number, dow?: number, daily?: boolean, script: string, months?: number[], args?: string[], noDryRun?: boolean, noDryRunWhy?: string, timeoutMin?: number, catchupAnyMissed?: boolean }>}
  */
 export const DAY_TABLE = [
   { day: 2, script: "collect-housing-supply-ratio.mjs" },
@@ -319,10 +334,12 @@ export const DAY_TABLE = [
   //   오래 내는 날 수 시간 걸린다(검사 rv1 p2: 503 지연 277분 · 429 480분). 끊긴 수집기는 실패로 세어 알림·마지막 처리일까지 간다.
   //   하루 최악 합 = 관리비 40(예산) + 대기질 2종 ≈5(추정) + SGIS ≈5(화 · 추정) + 교통 35(예산 30 + 마무리 5) + 편의시설 20(800곳 정상 7~10분 × 2)
   //   = 105분 ≤ 110 < 러너 한도 120분. 놓친 날 보충으로 두 날을 같이 도는 회차는 이 합을 넘을 수 있다(원래 구조).
-  { dow: 2, script: "transport-tago.mjs", args: ["--budget-min=30"], timeoutMin: 35, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY },
-  { dow: 2, script: "infra-kakao.mjs", timeoutMin: 20, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY },
-  { dow: 5, script: "transport-tago.mjs", args: ["--budget-min=30"], timeoutMin: 35, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY },
-  { dow: 5, script: "infra-kakao.mjs", timeoutMin: 20, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY },
+  //   `catchupAnyMissed` = 여기가 유일한 예약 실행이라, 집 PC 가 이틀 이상 꺼져 화·금이 버려지는 날(가운데 날)이면 다음 회차가 한 번 메운다.
+  //   두 수집기는 돌 때마다 빈 단지·오래된 단지를 스스로 고르므로 며칠을 놓쳐도 한 번이면 된다(날짜마다 다른 몫이 아니다).
+  { dow: 2, script: "transport-tago.mjs", args: ["--budget-min=30"], timeoutMin: 35, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY, catchupAnyMissed: true },
+  { dow: 2, script: "infra-kakao.mjs", timeoutMin: 20, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY, catchupAnyMissed: true },
+  { dow: 5, script: "transport-tago.mjs", args: ["--budget-min=30"], timeoutMin: 35, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY, catchupAnyMissed: true },
+  { dow: 5, script: "infra-kakao.mjs", timeoutMin: 20, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY, catchupAnyMissed: true },
 ];
 
 /**
@@ -350,6 +367,41 @@ export function entriesDueOn(date) {
  */
 export function collectorsDueOn(date) {
   return entriesDueOn(date).map((e) => e.script);
+}
+
+/**
+ * 이번 회차에 무엇을 돌릴지 — 날짜별 항목(오래된 날부터 · 마지막이 오늘). 순수 함수(날짜·상태를 밖에서 넣는다 · 2u 세션570).
+ *
+ * 날짜는 `datesToProcess` 그대로(가장 오래된 놓친 하루 + 오늘)이고, `catchupAnyMissed` 항목만 다르다:
+ *   ① 버려지는 가운데 날에 그 항목의 날이 있었으면 **오늘 항목 맨 뒤**에 한 번 붙인다(`makeup` = 붙인 것과 그 놓친 날).
+ *   ② 보충일과 오늘에 둘 다 걸리면(예: 화요일을 메우는 금요일) 오늘 것만 남긴다 — 한 회차에 두 번 돌지 않는다.
+ * @param {string | null | undefined} lastProcessed
+ * @param {Date} today
+ * @returns {{ days: Array<{ date: string, entries: typeof DAY_TABLE }>, makeup: Array<{ date: string, script: string }> }}
+ */
+export function planRun(lastProcessed, today) {
+  const days = datesToProcess(lastProcessed, today).map((date) => ({ date, entries: entriesDueOn(new Date(`${date}T00:00:00`)) }));
+  /** 이번 회차에 이미 자리가 정해진 catchupAnyMissed 수집기 @type {Set<string>} */
+  const placed = new Set();
+  for (const day of [...days].reverse()) {
+    day.entries = day.entries.filter((e) => {
+      if (e.catchupAnyMissed !== true) return true;
+      if (placed.has(e.script)) return false;
+      placed.add(e.script);
+      return true;
+    });
+  }
+  /** @type {Array<{ date: string, script: string }>} */
+  const makeup = [];
+  for (const date of missedDates(lastProcessed, today)) {
+    for (const e of entriesDueOn(new Date(`${date}T00:00:00`))) {
+      if (e.catchupAnyMissed !== true || placed.has(e.script)) continue;
+      placed.add(e.script);
+      days[days.length - 1].entries.push(e);
+      makeup.push({ date, script: e.script });
+    }
+  }
+  return { days, makeup };
 }
 
 /** 요일 라벨 (0=일). --list 게이트 표기용. */
@@ -616,17 +668,21 @@ async function main() {
   // (세션521: 스케줄러가 놓친 발화를 뒤늦게 실행하면 러너가 "오늘" 로만 판단해 그 날을 영영 건너뛴다)
   const noCatchup = process.argv.includes("--no-catchup") || Boolean(dateArg);
   const lastProcessed = noCatchup ? null : readLastProcessed();
-  const targets = noCatchup ? [ymd(date)] : datesToProcess(lastProcessed, date);
+  const { days, makeup } = planRun(lastProcessed, date); // 상태 없음(noCatchup 포함)이면 그 날 하나
+  const targets = days.map((d) => d.date);
   const missedCount = targets.length - 1;
   if (missedCount > 0) {
     log(PHASE, `놓친 날 보충: ${targets.slice(0, -1).join(", ")} (마지막 처리 ${lastProcessed})`);
+  }
+  if (makeup.length > 0) {
+    log(PHASE, `놓친 화·금 따로 보충(이번 회차에 한 번): ${makeup.map((m) => `${m.script}(${m.date})`).join(", ")}`);
   }
   if (lastProcessed && isCatchupStale(daysBetween(lastProcessed, ymd(date)))) {
     // 조용히 몰아서 돌리지 않는다 — 쿼터도 위험하고, 이만큼 밀렸으면 원인부터 봐야 한다.
     logError(
       PHASE,
       `마지막 처리(${lastProcessed}) 이후 ${daysBetween(lastProcessed, ymd(date))}일 경과 — ` +
-        `하루에 ${MAX_CATCHUP_PER_RUN}일씩만 메웁니다. 급하면 --date=YYYY-MM-DD 로 직접 보충하세요.`,
+        `가장 오래된 ${MAX_CATCHUP_PER_RUN}일만 메우고 나머지 놓친 날은 건너뜁니다(교통·편의시설은 따로 한 번 보충). 빠진 날은 --date=YYYY-MM-DD 로 직접 보충하세요.`,
     );
   }
 
@@ -638,9 +694,7 @@ async function main() {
   /** @type {string[]} */
   const ranAll = [];
 
-  for (const targetStr of targets) {
-    const targetDate = new Date(`${targetStr}T00:00:00`);
-    const dueEntries = entriesDueOn(targetDate);
+  for (const { date: targetStr, entries: dueEntries } of days) {
     const due = dueEntries.map((e) => e.script);
     if (due.length === 0) {
       log(PHASE, `${targetStr}: due 수집기 없음`);

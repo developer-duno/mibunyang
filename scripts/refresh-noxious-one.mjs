@@ -5,12 +5,12 @@
  * ## 왜 필요한가
  *
  * 좌표를 정정하면(`fix-placeholder-addresses.mjs`) 그 단지의 파생값이 **옛 좌표 기준으로**
- * 남는다. `transport`·`schools`·`infra` 는 행을 지우면 다음 날 재수집이 메우지만
+ * 남는다. `transport`·`schools`·`infra` 는 행을 지우면 다음 화·금 재수집이 메우지만
  * (`--purge-derived`), `noxious` 는 그럴 수 없다:
  *
  * | | 재수집 주기 | 비웠을 때 화면 |
  * |---|---|---|
- * | transport·schools·infra | **매일** 05:30 | 하루만 빈칸(그래서 시간창 규칙이 있다) |
+ * | transport·schools·infra | **매주 화·금** 05:30 | 다음 화·금까지 빈칸(길면 나흘 — 그래서 시간창 규칙이 있다) |
  * | **noxious** | **월 1회**(매월 3일) | 최대 한 달, 게다가 **감점이 0 이 되어 점수가 거꾸로 부푼다** |
  *
  * `scoreLocation.ts:134` 이 `(apt.noxious as string[]) \|\| []` 로 읽어 빈 배열 = 감점 0 이다.

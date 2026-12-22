@@ -59,21 +59,18 @@ describe("수집 워크플로 cron 요일 (세션615)", () => {
 describe("교통·편의시설 = 집 PC 러너 · 학교 = GitHub (2u 세션570)", () => {
   const YML = "../.github/workflows/collect-naver-listings-incremental.yml";
 
+  /** yml 의 job 목록 — yaml 을 풀어서 본다. @param {string} text @returns {any[]} */
+  const jobsOf = (text) => Object.values(/** @type {any} */ (yaml.load(text, { schema: yaml.FAILSAFE_SCHEMA }))?.jobs ?? {});
+  /** 셸 주석 줄(#)을 뺀 `run:` 글자(없으면 빈 글자). @param {any} step @returns {string} */
+  const runOf = (step) => (typeof step?.run === "string" ? step.run : "").split("\n").filter((/** @type {string} */ l) => !/^\s*#/.test(l)).join("\n").trim();
   /**
    * yml 의 모든 단계 `run:` 글자 — yaml 을 풀어서 보므로 yml 주석은 안 걸리고, 셸 주석 줄(#)도 뺀다.
    * @param {string} text
    * @returns {string[]}
    */
-  const runTexts = (text) => {
-    /** @type {any} */
-    const doc = yaml.load(text, { schema: yaml.FAILSAFE_SCHEMA });
-    return Object.values(doc?.jobs ?? {})
-      .flatMap((/** @type {any} */ j) => (Array.isArray(j?.steps) ? j.steps : []))
-      .map((/** @type {any} */ s) => (typeof s?.run === "string" ? s.run : ""))
-      .map((/** @type {string} */ r) => r.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n"))
-      .filter((/** @type {string} */ r) => r.trim() !== "");
-  };
-  const runs = runTexts(readFileSync(fileURLToPath(new URL(YML, import.meta.url)), "utf8"));
+  const runTexts = (text) => jobsOf(text).flatMap((j) => (Array.isArray(j?.steps) ? j.steps : [])).map(runOf).filter((r) => r !== "");
+  const ymlText = readFileSync(fileURLToPath(new URL(YML, import.meta.url)), "utf8");
+  const runs = runTexts(ymlText);
   /** 이 수집기를 어디서 도나 — github = 이 yml 의 run 에 있음 · homePc = 러너 표의 요일(0=일..6=토). */
   const whereRuns = (/** @type {string} */ script) => ({
     github: runs.some((r) => r.includes(script)),
@@ -91,6 +88,31 @@ describe("교통·편의시설 = 집 PC 러너 · 학교 = GitHub (2u 세션570)
 
   it("학교는 이 yml 에 있고 러너 표엔 없다", () => {
     expect(whereRuns("schools-neis.mjs"), "학교는 집 PC 에 SCHOOLINFO_KEY 가 없어 GitHub 에서만 돈다").toEqual({ github: true, homePc: [] });
+  });
+
+  // 검사 rv-mb2 🟡3: 글자만 찾으면 `if: false`·`echo schools-neis.mjs`·`--dry-run` 으로 꺼도, `npm run`·`gh workflow run`·러너로 돌려 불러도 초록이었다.
+  //   그래서 단계 목록과 명령 글자를 통째로 고정한다 — 단계를 더하거나 명령을 바꾸는 PR 은 이 시험을 같이 고치며 「두 곳에서 도나」를 다시 본다.
+  it("이 yml 의 단계는 다섯 개뿐이고, 수집 단계는 학교 하나 · 명령 글자까지 그대로", () => {
+    const jobs = jobsOf(ymlText);
+    expect(jobs).toHaveLength(1);
+    const steps = /** @type {any[]} */ (jobs[0].steps);
+    expect(steps.map((s) => (s.uses ? String(s.uses).split("@")[0] : s.name))).toEqual([
+      "actions/checkout",
+      "actions/setup-node",
+      "Install dependencies",
+      "Validate secrets",
+      "Collect schools (incremental)",
+    ]);
+    expect(runOf(steps[2])).toBe("npm ci");
+    expect(runOf(steps[4]), "학교가 이 명령 그대로 돈다(--dry-run·echo 면 안 돈다)").toBe("node scripts/collectors/schools-neis.mjs --limit 1200");
+    expect(runOf(steps[3]), "열쇠 확인 단계는 다른 프로그램을 부르지 않는다").not.toMatch(/\b(node|npm|npx|gh|curl|bash|sh)\b/);
+  });
+
+  it("job 과 단계에 if 가 없다 — 조건으로 조용히 꺼지지 않게", () => {
+    for (const j of jobsOf(ymlText)) {
+      expect(j.if, "job").toBeUndefined();
+      for (const s of j.steps) expect(s.if, s.name ?? s.uses).toBeUndefined();
+    }
   });
 
   it("run 추출기 — yml 주석·셸 주석의 이름은 안 세고 실제 명령만 센다", () => {
