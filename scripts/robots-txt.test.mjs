@@ -77,7 +77,8 @@ const rulesFor = ({ groups }, bot) => groups.get(bot.toLowerCase()) ?? groups.ge
 describe("robots.txt", () => {
   const parsed = parseRobots(TEXT);
 
-  it("모르는 줄(오타·보이지 않는 첫 글자)이 없다", () => {
+  it("모르는 줄(오타)이 없고 보이지 않는 첫 글자(BOM)도 없다", () => {
+    expect(TEXT.charCodeAt(0)).not.toBe(0xfeff);
     expect(parsed.unknown).toEqual([]);
   });
 

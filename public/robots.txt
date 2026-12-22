@@ -1,5 +1,4 @@
-# 검색 로봇·AI 검색 로봇은 전부 허용, 학습용·광고 조사용 로봇만 막는다 — 2026-12-22 사장님 결정
-# (방문 통계 7일치 5만 1천 건 가운데 약 1만 6천 건이 AhrefsBot 하나였다 · 되돌리기 = 아래 묶음 지우기)
+# 검색 로봇과 AI 검색 로봇은 허용, AI 학습용·광고 조사용 로봇만 막는다
 User-agent: *
 Allow: /
 
@@ -7,13 +6,12 @@ Allow: /
 User-agent: Yeti
 Allow: /
 
-# AI 학습용
+# AI 학습용 5개 + 광고·링크 조사용 3개
 User-agent: GPTBot
 User-agent: ClaudeBot
 User-agent: meta-externalagent
 User-agent: CCBot
 User-agent: Bytespider
-# 광고·링크 조사용
 User-agent: AhrefsBot
 User-agent: SemrushBot
 User-agent: SERankingBacklinksBot
