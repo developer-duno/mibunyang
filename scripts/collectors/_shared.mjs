@@ -186,6 +186,27 @@ export async function upsertBatch(table, rows, conflictCol, batchSize = 500, sb 
   return inserted;
 }
 
+// ── 청약홈(odcloud) 전수 목록 한 쪽 판정 ─────────────────────
+/**
+ * 청약홈 전수 목록의 한 쪽을 받아 행과 「끝났나」를 준다. 덜 받은 채 끝나면 **던진다**.
+ * 2026-12-23 00:17 회차는 창구가 HTTP 200 + 0건(전체 0)을 줬는데 「새 공고 없음」으로 success 가 됐다 — 두 시간 전엔 1787건(2u 세션570).
+ * 과거 공고까지 다 주는 목록이라 0건은 정상일 수 없다. ⚠️ 날짜 등으로 거른 조회에는 쓰지 않는다(0건이 정상일 수 있다).
+ * @template T
+ * @param {{ data?: T[]; totalCount?: number } | null} json 응답 본문(perPage 1000)
+ * @param {number} got 앞 쪽까지 받은 수
+ * @param {string} op 오류 글에 적을 창구 이름
+ * @returns {{ data: T[]; done: boolean }}
+ */
+export function takeOdcloudPage(json, got, op) {
+  const data = json?.data;
+  if (!Array.isArray(data)) throw new Error(`청약홈 응답에 data 목록이 없음 (${op})`);
+  const sum = got + data.length;
+  const total = Number(json?.totalCount ?? NaN); // 전체 수가 없으면 다 받았는지 알 수 없다 → 아래에서 던진다
+  const done = sum >= total || data.length < 1000;
+  if (done && (sum === 0 || !(sum >= total))) throw new Error(`청약홈 응답이 모자람 — 받은 ${sum}건 / 전체 ${json?.totalCount}건 (${op})`);
+  return { data, done };
+}
+
 // ── API 호출 (재시도 포함) ──────────────────────────────────
 /**
  * 429 의 Retry-After 를 따르되 한 번에 이만큼까지만 기다린다. 여러 수집기(fetchWithRetry 를 쓰는 곳 약 30곳)가 같이 쓰는 함수라

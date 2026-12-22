@@ -42,7 +42,7 @@ import {
   loadEnv, getSupabase, log, logError, sleep, createReporter,
   selectAll, upsertBatch, stringSimilarity, haversineMeters,
   recordApiQuota, recordCollectorRun,
-  REGION_MAP, VALID_REGIONS, GU_LAWD_MAP, normalizeGu, resolveBuilderForWrite, resolveRegionName, fetchWithRetry,
+  REGION_MAP, VALID_REGIONS, GU_LAWD_MAP, normalizeGu, resolveBuilderForWrite, resolveRegionName, fetchWithRetry, takeOdcloudPage,
 } from "./_shared.mjs";
 import { normName } from "./collect-applyhome-detail.mjs";
 import {
@@ -409,7 +409,7 @@ export function dedupeWithinBatch(cands) {
 
 // ── 전 페이지 fetch (collect-applyhome-detail.mjs fetchAllPages 답습) ──
 /** @returns {Promise<RemndrRow[]>} */
-async function fetchRemndrList() {
+export async function fetchRemndrList() {
   /** @type {RemndrRow[]} */
   const all = [];
   let page = 1;
@@ -419,10 +419,10 @@ async function fetchRemndrList() {
     apiCalls++;
     if (!res.ok) throw new Error(`HTTP ${res.status} (getRemndrLttotPblancDetail)`);
     const json = /** @type {{ data?: RemndrRow[]; totalCount?: number }} */ (await res.json());
-    const data = json.data || [];
+    const { data, done } = takeOdcloudPage(json, all.length, "getRemndrLttotPblancDetail");
     all.push(...data);
     log(PHASE, `  page ${page}: ${data.length}건 (누적 ${all.length}/${json.totalCount})`);
-    if (all.length >= (json.totalCount || 0) || data.length < 1000) break;
+    if (done) break;
     page++;
   }
   return all;

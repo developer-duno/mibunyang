@@ -33,7 +33,7 @@
 import {
   loadEnv, getSupabase, log, logError, createReporter,
   selectAll, upsertBatch, stringSimilarity,
-  recordApiQuota, recordCollectorRun, REGION_MAP, MERGED_SIDO_RE, resolveRegionName, today,
+  recordApiQuota, recordCollectorRun, REGION_MAP, MERGED_SIDO_RE, resolveRegionName, today, takeOdcloudPage,
 } from "./_shared.mjs";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -104,7 +104,7 @@ const DELETE_CHUNK = 500;
  * @param {string} op
  * @returns {Promise<Record<string, unknown>[]>}
  */
-async function fetchAllPages(op) {
+export async function fetchAllPages(op) {
   /** @type {Record<string, unknown>[]} */
   const all = [];
   let page = 1;
@@ -114,10 +114,10 @@ async function fetchAllPages(op) {
     apiCalls++;
     if (!res.ok) throw new Error(`HTTP ${res.status} (${op})`);
     const json = /** @type {{ data?: Record<string, unknown>[]; totalCount?: number }} */ (await res.json());
-    const data = json.data || [];
+    const { data, done } = takeOdcloudPage(json, all.length, op);
     all.push(...data);
     log(PHASE, `  ${op} page ${page}: ${data.length}건 (누적 ${all.length}/${json.totalCount})`);
-    if (all.length >= (json.totalCount || 0) || data.length < 1000) break;
+    if (done) break;
     page++;
   }
   return all;

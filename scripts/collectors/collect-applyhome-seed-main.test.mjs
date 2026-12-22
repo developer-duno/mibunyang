@@ -93,6 +93,14 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+describe("씨앗 main — 공고 목록이 비어 옴", () => {
+  it("★ 200 + 0건이면 던진다 — success 로 기록하지 않는다", async () => {
+    expect(await run(() => null, [])).toBe("던짐: 청약홈 응답이 모자람 — 받은 0건 / 전체 0건 (getRemndrLttotPblancDetail)");
+    expect(h.runs).toEqual([]);
+    expect(h.inserted).toEqual([]);
+  });
+});
+
 describe("씨앗 main — 보류가 초록으로 묻히지 않는다", () => {
   const bad = (/** @type {number[]} */ ...ns) => (/** @type {number} */ n) => (ns.includes(n) ? json({}, 502) : null);
 
