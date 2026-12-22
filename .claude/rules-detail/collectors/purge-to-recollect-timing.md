@@ -20,6 +20,8 @@ grep -nE "cron:" .github/workflows/daily-deploy.yml
 **지우기 → 재수집 → 재생성** 순서가 되게 잡는다. 이 저장소 기준(2026-09-09 실측):
 재수집 `collect-naver-listings-incremental` = **05:30 KST 매일** / 재생성 `daily-deploy` = cron `0 18 * * *`
 (= 03:00 KST) **이지만 실제 실행은 03:04~03:10**.
+(그 뒤 바뀜: 재수집은 세션612 부터 **화·금**만, 2u 세션570 부터 교통·편의시설은 집 PC 러너 `kosis-local-runner.mjs` 화·금 05:30 —
+위 ① 명령으로는 안 나온다. `node scripts/kosis-local-runner.mjs --list` 도 본다. 학교만 GitHub 에 남았다.)
 
 ⚠️ **cron 시각을 창의 하한으로 쓰지 마라.** 큐 대기 때문에 실제 발화가 몇 분씩 뒤로 밀리고, 그
 job 이 `apartments_flat`(transport/schools/infra JOIN)을 **한 번 SELECT** 해 정적 JSON 을 만든다 —

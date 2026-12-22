@@ -1360,7 +1360,7 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
   });
 
   // 세션681: 카카오 시계 칸(infra.kakao_updated_at)과 한 쌍 — 수집기가 멈추면 ⑤-b 가 14일 안에 잡는다.
-  it("infra(infra-kakao) 는 stale 14 로 등재돼 있다 — 주 2회(화·금) Actions (세션681)", () => {
+  it("infra(infra-kakao) 는 stale 14 로 등재돼 있다 — 주 2회(화·금) 집 PC 러너 (세션681 · 2u 세션570)", () => {
     const entry = EXTERNAL_API_COLLECTORS.find((c) => c.collector === "infra");
     expect(entry, "infra 미등재 — 카카오 수집기가 멈춰도 ⑤ 가 못 본다").toBeTruthy();
     expect(entry?.stale_days).toBe(14);

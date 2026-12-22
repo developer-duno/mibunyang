@@ -310,7 +310,7 @@ const KO_FIELD = {
  * recordCollectorRun 첫 인자와 정확히 일치해야 함 — 대부분 PHASE 상수이나 일부(transport-tago 등)는
  * 리터럴을 따로 박으니 PHASE 값과 다를 수 있음. 신규/수정 시 recordCollectorRun 인자 직독 의무
  * (세션 439: "transport" 라벨 ≠ 기록명 "transport-tago" 드리프트로 ⑤ 영구 무력 사고).
- * stale_days = 해당 collector cron 주기 + 1주 여유 (일일=14, 월간=38, 분기=100). NEIS schools = incremental yml 주 2회(화·금, 세션615 #712) + 월간 collect-schools.yml 자매 = 14 (세션 339 정정, 세션 338 3주 cancelled 사고가 35일 한계 안에 묻힌 진앙 해소).
+ * stale_days = 해당 collector cron 주기 + 1주 여유 (일일=14, 월간=38, 분기=100). NEIS schools = incremental yml 주 2회(화·금, 세션615 #712) + 월간 collect-schools.yml 자매 = 14 (세션 339 정정, 세션 338 3주 cancelled 사고가 35일 한계 안에 묻힌 진앙 해소). 교통·편의시설(transport-tago·infra) = 집 PC 러너 화·금(2u 세션570, 그 전엔 같은 incremental yml) = 14.
  * ⚠️ 월간 cron 에 14 를 박으면 ⑤-b 미발화 분기가 발화일+14일부터 다음 발화까지 매일 거짓 경보 + continue 로 진짜 outage 판정까지 가림 (세션 463 정정: housing-permits·building-hub 14→38).
  * 신규 외부 API collector 추가 시 이 배열 1줄 박힘 + checkExternalApiStale 회귀 답습 의무.
  */
@@ -396,12 +396,12 @@ export const EXTERNAL_API_COLLECTORS = [
   // 4/6 단계가 같은 수집기를 돌린다. 정상 최대 간격이 4일이라 월간 38 을 쓰면 정지를 늦게 잡는다.
   // 세션612: kosis 러너 6일 항목을 빼 네이버 파이프라인(월/목, 이제 4/5 단계) 한 곳만 — 주기가 그대로라 14 유지.
   { collector: "molit-units",     stale_days: 14, owner: "MOLIT 세대수 보정 (네이버 파이프라인 월/목 — 세션612 부터 한 곳)" },
-  { collector: "transport-tago",  stale_days: 14, owner: "버스정류장 파일(data.go.kr, 세션497부터 TAGO 실시간 API 대체) + Kakao" },
+  { collector: "transport-tago",  stale_days: 14, owner: "버스정류장 파일(data.go.kr, 세션497부터 TAGO 실시간 API 대체) + Kakao (로컬 매주 화·금)" },
   { collector: "schools",         stale_days: 14, owner: "NEIS 학교정보" },
-  // 세션681: infra-kakao(PHASE "infra") — 같은 job(collect-naver-listings-incremental.yml 화·금 05:30)의 transport·schools
-  //   다음. ⑤-a(빈 성공)는 안 울린다(최신 행을 rpt.skip 으로 세어 skip 이 늘 >0) → ⑤-b(14일 미발화)만 유효.
-  //   「멈춤」은 ⑬(실패 행 — main().catch 가 failure 1행을 남김)·①·⑤-b 셋이 잡는다. 주 2회라 14 = 일일·주간 기준표.
-  { collector: "infra",           stale_days: 14, owner: "카카오 로컬 8종+지하철 (Actions 화·금 05:30 — ⑤-a 는 skip>0 이라 안 울림, ⑤-b 만)" },
+  // 세션681: infra-kakao(PHASE "infra") — 2u 세션570 부터 transport-tago 와 함께 집 PC 러너(kosis-local-runner.mjs 화·금 05:30)가
+  //   돌린다(schools 만 GitHub collect-naver-listings-incremental.yml 에 남음). 러너가 멈추면 ①은 못 본다. ⑤-a(빈 성공)는 안 울린다(최신 행을 rpt.skip 으로 세어 skip 이 늘 >0) → ⑤-b(14일 미발화)만 유효.
+  //   「멈춤」은 ⑬(실패 행 — main().catch 가 failure 1행을 남김)·러너 실패 텔레그램·⑤-b 셋이 잡는다. 주 2회라 14 = 일일·주간 기준표.
+  { collector: "infra",           stale_days: 14, owner: "카카오 로컬 8종+지하철 (로컬 매주 화·금 — ⑤-a 는 skip>0 이라 안 울림, ⑤-b 만)" },
   { collector: "applyhome-detail", stale_days: 14, owner: "청약홈 분양일정·평형 (주간 월 cron — 세션 467 주간화)" },
   // 세션 496 단계1. collect-applyhome-remndr.yml = 주간 월 13:30 KST cron → 7+7 = 14.
   //   cron 주기를 바꾸면 이 값도 함께 바꿀 것 (일일=14 / 월간=38 / 분기=100).
@@ -2366,8 +2366,8 @@ export function checkLocalFailures(rows, opts = {}) {
           : goneBlocked
           ? "있던 역·정류장이 한꺼번에 「없음」으로 바뀌어 저장을 막았습니다 — 옛 값은 그대로입니다. 로그의 「있던 것이 없음으로」 단지 몇 곳을 카카오맵에서 보고, 정말 없어졌으면 상한(transport-tago.mjs GONE_SAVE_LIMIT)을 올립니다."
           : `실패 비율 ${(ratio * 100).toFixed(1)}% (${fail}/${ok + fail}) — 성공 0건이거나 ${Math.round(ratioLimit * 100)}% 이상이면 알립니다.`,
-        // 세션696 B7(g): failure 행은 GitHub Actions 수집기(예: infra = collect-infra.yml)도 남긴다 — 로컬 러너 로그만 가리키면 엉뚱하다
-        `[조치] 로그 = 로컬 러너 수집기면 러너 로그 파일(naver-collect.log · kosis-local.log · childcare-local.log) · GitHub Actions 수집기(예: infra → collect-infra.yml)면 그 워크플로 실행 로그 / collector_runs.error_message`,
+        // 세션696 B7(g): failure 행은 GitHub Actions 수집기(예: schools = collect-naver-listings-incremental.yml)도 남긴다 — 로컬 러너 로그만 가리키면 엉뚱하다(infra 는 2u 세션570 부터 로컬)
+        `[조치] 로그 = 로컬 러너 수집기면 러너 로그 파일(naver-collect.log · kosis-local.log · childcare-local.log — 예: infra → kosis-local.log) · GitHub Actions 수집기(예: schools → collect-naver-listings-incremental.yml)면 그 워크플로 실행 로그 / collector_runs.error_message`,
       ],
       at: r.finished_at,
     });

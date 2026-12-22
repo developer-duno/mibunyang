@@ -2,7 +2,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import * as yaml from "js-yaml";
 import { PIPELINE_TOTAL_STEPS } from "./record-pipeline-run.mjs";
+import { DAY_TABLE } from "./kosis-local-runner.mjs";
 
 // run-naver-local.bat 정적 가드(세션570). Windows 예약 작업이 이 파일을 그대로 실행하므로
 // ① CRLF 가 깨지면 스케줄러 발화가 실패하고(세션400·470 재발) ② 완주 기록 호출이 빠지면
@@ -36,8 +38,8 @@ describe("run-naver-local.bat — 줄바꿈·글자", () => {
 });
 
 // 세션612·615 주기 다이어트: 두 워크플로의 요일을 글자로 고정한다(감시·문서가 이 요일을 전제).
-// incremental = 화·금 05:30 KST(월·목 러너가 만든 새 단지 다음 날 — 금요일이 빠지면 목요일 단지 교통 칸이
-//   다음 화요일까지 비어 점수가 9999 로 틀린다) · nearby = 수 05:30 KST(입력을 화요일 어린이집 러너가 채운 다음 날).
+// incremental = 화·금 05:30 KST(월·목 러너가 만든 새 단지 다음 날 — 금요일이 빠지면 목요일 단지의 학교 칸이
+//   다음 화요일까지 빈다. 교통·편의시설은 2u 세션570 부터 집 PC 러너 화·금 — 아래 묶음이 두 곳을 맞댄다) · nearby = 수 05:30 KST(입력을 화요일 어린이집 러너가 채운 다음 날).
 describe("수집 워크플로 cron 요일 (세션615)", () => {
   const cronOf = (/** @type {string} */ name) => {
     const yml = readFileSync(fileURLToPath(new URL(`../.github/workflows/${name}`, import.meta.url)), "utf8");
@@ -50,6 +52,51 @@ describe("수집 워크플로 cron 요일 (세션615)", () => {
 
   it("collect-nearby-childcare.yml = '30 20 * * 2' 하나(KST 수 05:30)", () => {
     expect(cronOf("collect-nearby-childcare.yml")).toEqual(["30 20 * * 2"]);
+  });
+});
+
+// 2u 세션570 2단계: 교통·편의시설은 집 PC 러너, 학교는 GitHub. 한쪽만 바뀌면 「아무 데서도 안 돎」이나 「두 배로 돎」이 조용히 생긴다.
+describe("교통·편의시설 = 집 PC 러너 · 학교 = GitHub (2u 세션570)", () => {
+  const YML = "../.github/workflows/collect-naver-listings-incremental.yml";
+
+  /**
+   * yml 의 모든 단계 `run:` 글자 — yaml 을 풀어서 보므로 yml 주석은 안 걸리고, 셸 주석 줄(#)도 뺀다.
+   * @param {string} text
+   * @returns {string[]}
+   */
+  const runTexts = (text) => {
+    /** @type {any} */
+    const doc = yaml.load(text, { schema: yaml.FAILSAFE_SCHEMA });
+    return Object.values(doc?.jobs ?? {})
+      .flatMap((/** @type {any} */ j) => (Array.isArray(j?.steps) ? j.steps : []))
+      .map((/** @type {any} */ s) => (typeof s?.run === "string" ? s.run : ""))
+      .map((/** @type {string} */ r) => r.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n"))
+      .filter((/** @type {string} */ r) => r.trim() !== "");
+  };
+  const runs = runTexts(readFileSync(fileURLToPath(new URL(YML, import.meta.url)), "utf8"));
+  /** 이 수집기를 어디서 도나 — github = 이 yml 의 run 에 있음 · homePc = 러너 표의 요일(0=일..6=토). */
+  const whereRuns = (/** @type {string} */ script) => ({
+    github: runs.some((r) => r.includes(script)),
+    homePc: DAY_TABLE.filter((e) => e.script === script).map((e) => e.dow),
+  });
+
+  it("교통·편의시설은 이 yml 에 없고 러너 표 화(2)·금(5)에 있다", () => {
+    for (const script of ["transport-tago.mjs", "infra-kakao.mjs"]) {
+      expect(whereRuns(script), `${script} — github 이 true 면 두 배로 돌고, homePc 에 요일이 빠지면 그날 아무 데서도 안 돈다`).toEqual({
+        github: false,
+        homePc: [2, 5],
+      });
+    }
+  });
+
+  it("학교는 이 yml 에 있고 러너 표엔 없다", () => {
+    expect(whereRuns("schools-neis.mjs"), "학교는 집 PC 에 SCHOOLINFO_KEY 가 없어 GitHub 에서만 돈다").toEqual({ github: true, homePc: [] });
+  });
+
+  it("run 추출기 — yml 주석·셸 주석의 이름은 안 세고 실제 명령만 센다", () => {
+    const sample = (/** @type {string} */ body) => `# transport-tago.mjs\njobs:\n  a:\n    steps:\n      - run: |\n${body}\n`;
+    expect(runTexts(sample("          # node x/transport-tago.mjs\n          echo hi")).join()).not.toContain("transport-tago");
+    expect(runTexts(sample("          node x/transport-tago.mjs")).join()).toContain("transport-tago");
   });
 });
 

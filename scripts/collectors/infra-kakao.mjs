@@ -83,8 +83,8 @@ export function buildFreshIds(rows, nowMs = Date.now(), days = FRESH_DAYS) {
 //   묶인다. 2026-10-31 실측 3,440행 중 3,255행이 2026-10-18T13:59:24Z — 30일 뒤 정기 회차(KST 11/20 05:30) 한 번에
 //   3,264단지 × 9콜 ≈ 29,376 카카오 콜이 몰리고, 그 뒤로도 30일마다 같은 몰림이 되풀이된다.
 // N = 800 근거(.omc/artifacts/session679/transition-b2.md ②-b):
-//   - 회차 = 화·금 KST 05:30(collect-naver-listings-incremental.yml, 주 2회) · 단지당 9콜 · 단지당 약 0.7초(동시 5,
-//     10/29 run 86단지 60초) → 800단지 ≈ 9~10분 · 7,200콜. 같은 job(240분)을 transport·schools(최근 101~140분)와 나눠 쓴다.
+//   - 회차 = 화·금 KST 05:30(집 PC 러너 kosis-local-runner.mjs — 2u 세션570, 그 전엔 GitHub incremental, 주 2회) · 단지당 9콜 ·
+//     단지당 약 0.7초(동시 5, 10/29 run 86단지 60초) → 800단지 ≈ 9~10분 · 7,200콜. 러너가 20분(표의 timeoutMin)에 끊으므로 상한을 올리면 같이 본다.
 //   - 몰림(좌표 있는 단지 전부 — 10/31 실측 3,440) → 800×4 + 240 = 5회차 ≈ 2.5주에 흩어짐(「2~3주」 · 첫 회차 11/03 화).
 //   - 평시 처리량: 30일에 회차 약 8.6번 × 800 = 약 6,880단지 — 지금 3,440단지의 두 배라 밀림이 쌓이지 않는다.
 // 고르는 순서: ① 한 번도 못 채운 행(infra 행 없음·REQUIRED_KEYS 중 빈칸) ② kakao_updated_at 오래된 순(NULL = 맨 앞) ③ id.

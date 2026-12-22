@@ -547,7 +547,7 @@ describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
     expect(collectorsDueOn(at(2026, 12, 25))).not.toContain("schools-neis.mjs");
   });
 
-  it("표에 각각 화(2)·금(5) 두 줄 · day/daily 없음 · 편의시설은 인자 없음(yml 그대로) · 둘 다 noDryRun", () => {
+  it("표에 각각 화(2)·금(5) 두 줄 · day/daily 없음 · 편의시설은 인자 없음(옛 yml 그대로) · 둘 다 noDryRun", () => {
     for (const s of [TRANSPORT, INFRA]) {
       const rows = DAY_TABLE.filter((e) => e.script === s);
       expect(rows.map((e) => e.dow), s).toEqual([2, 5]);
@@ -560,7 +560,7 @@ describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
     for (const r of DAY_TABLE.filter((e) => e.script === INFRA)) expect(r.args, INFRA).toBeUndefined();
   });
 
-  // 수집기 기본 예산 180분(transport-tago.mjs DEFAULT_BUDGET_MIN — GitHub job 240분 기준)은 러너 한도 2시간보다 길다.
+  // 수집기 기본 예산 180분(transport-tago.mjs DEFAULT_BUDGET_MIN — 옛 GitHub job 240분 기준)은 러너 한도 2시간보다 길다.
   //   인자가 빠지면 느린 날 교통 하나가 한도를 다 먹어 편의시설·실패 알림·마지막 처리일 기록이 다 안 남을 수 있다.
   it("교통 두 줄은 --budget-min=30 을 넘긴다 (러너 한도 2시간 안에서 스스로 멈춤)", () => {
     const rows = DAY_TABLE.filter((e) => e.script === TRANSPORT);

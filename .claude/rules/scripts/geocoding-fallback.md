@@ -51,8 +51,8 @@ paths:
 - **창이 03:00~05:30 → 03:20~05:00 으로 좁혀졌다(세션543 W1).** `daily-deploy.yml` cron 은 `0 18 * * *`(03:00 KST)
   이지만 **실제 실행은 03:04~03:10 KST**(최근 8회 실측 18:04:36Z~18:09:47Z)이고 그 job 이 `apartments_flat` 을
   한 번 SELECT 해 화면 JSON 을 만든다 — 03:00~03:10 에 지우면 "지하철 없음·병원 0" 이 하루 박힌다(세션542 의
-  03:10 예약은 13초 차이로 살았다). 상한도 재수집(`collect-naver-listings-incremental.yml`, 05:30 시작 시 대상
-  목록을 뜬다) 직전이면 그날 재수집을 놓친다. 창만으로는 그날 배포 완료를 보장 못 하므로 도구가 라이브
+  03:10 예약은 13초 차이로 살았다). 상한도 재수집(화·금 05:30 시작 시 대상 목록을 뜬다 — 교통·편의시설 =
+  집 PC 러너 `kosis-local-runner.mjs`(2u 세션570) · 학교 = `collect-naver-listings-incremental.yml`) 직전이면 그날 재수집을 놓친다. 창만으로는 그날 배포 완료를 보장 못 하므로 도구가 라이브
   `meta.json` 의 `fetchedAt` 이 **오늘 03:00 이후**인지 함께 확인한다(실패하면 진행 안 함 = fail-close).
 - ⚠️ **도구 인자 경로는 절대경로로 — `/tmp` 금지.** Git Bash `/tmp` = `C:\Users\<me>\AppData\Local\Temp` 인데
   node `resolve("/tmp/x")` = `F:\tmp\x` 라 **셸과 node 가 다른 폴더를 본다**. `--out` 으로 쓴 덤프를
