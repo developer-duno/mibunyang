@@ -1,8 +1,20 @@
+# 검색 로봇과 AI 검색 로봇은 허용, AI 학습용·광고 조사용 로봇만 막는다
 User-agent: *
 Allow: /
 
 # 네이버 검색 로봇 (구글 Googlebot 과 별개)
 User-agent: Yeti
 Allow: /
+
+# AI 학습용 5개 + 광고·링크 조사용 3개
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: meta-externalagent
+User-agent: CCBot
+User-agent: Bytespider
+User-agent: AhrefsBot
+User-agent: SemrushBot
+User-agent: SERankingBacklinksBot
+Disallow: /
 
 Sitemap: https://www.xn--hg3bi2ac4o1ig57cnoa.com/sitemap.xml
