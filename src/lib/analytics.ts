@@ -27,3 +27,19 @@ export function trackEvent(name: string, props?: Record<string, unknown>): void 
     console.warn("[analytics]", e);
   }
 }
+
+/**
+ * 방문 통계·속도 측정이 보내기 직전에 부르는 함수(`beforeSend`) — 주소에서 `?` 뒤와 `#` 뒤를 전부 뗀다.
+ * 손님의 예산 범위(bmin·bmax)나 카카오 로그인 일회용 코드(code)가 밖으로 나가지 않게 한다.
+ * 주소를 읽을 수 없으면 null 을 돌려줘 그 신호를 아예 보내지 않는다. 이름·칸 등 나머지는 그대로 둔다.
+ */
+export function stripUrlBeforeSend<T extends { url: string }>(event: T): T | null {
+  try {
+    const url = new URL(event.url);
+    url.search = "";
+    url.hash = "";
+    return { ...event, url: url.href };
+  } catch {
+    return null;
+  }
+}
