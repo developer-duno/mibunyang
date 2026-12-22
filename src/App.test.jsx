@@ -187,6 +187,11 @@ vi.mock("@/components/ShareSheet", () => ({
   ShareSheet: () => null,
 }));
 
+// 카카오 키는 useKakaoAuth 가 불러올 때 한 번 읽는다 → App 을 import 하기 전에 넣는다
+vi.hoisted(() => {
+  vi.stubEnv("VITE_KAKAO_REST_API_KEY", "test-rest-key");
+});
+
 import { fetchStaticApartments } from "@/services/staticDataApi";
 import App from "./App";
 
@@ -287,6 +292,107 @@ describe("App 통합 테스트", () => {
       expect(screen.getByText("카카오로 시작하기")).toBeInTheDocument();
       expect(screen.queryByText("전문가 상담 신청")).toBeNull();
       expect(screen.getByText(/테스트파크1차/)).toBeInTheDocument();
+    });
+
+    // 2u 세션571 — 도움말 창의 "회원 탈퇴" → 확인 창 → 카카오로 (배선)
+    it("로그인 손님이 '회원 탈퇴'를 누르면 확인 창이 도움말 패널 밖에 뜨고, '그대로 이용하기'로 닫힌다", async () => {
+      const user = userEvent.setup();
+      localStorage.setItem("authToken", "t");
+      mockFetch.mockResolvedValue({ data: makeTestApartments(), dataUpdatedAt: null });
+
+      render(<App />);
+      await user.click(await screen.findByLabelText("도움말"));
+      const leaveBtn = screen.getByRole("button", { name: "회원 탈퇴" });
+      expect(screen.queryByRole("dialog", { name: "회원 탈퇴 확인" })).toBeNull();
+      await user.click(leaveBtn);
+
+      const dialog = screen.getByRole("dialog", { name: "회원 탈퇴 확인" });
+      // 패널(transform)의 자손이면 화면 전체를 못 덮는다
+      for (let el = dialog.parentElement; el; el = el.parentElement) expect(el.style.transform).toBe("");
+      await user.click(screen.getByRole("button", { name: "그대로 이용하기" }));
+      expect(screen.queryByRole("dialog", { name: "회원 탈퇴 확인" })).toBeNull();
+      expect(screen.getByRole("button", { name: "회원 탈퇴" })).toBeInTheDocument();
+    });
+
+    it("확인 창의 '탈퇴하기'를 누르면 로그인이 아니라 탈퇴 길이 시작된다", async () => {
+      const user = userEvent.setup();
+      localStorage.setItem("authToken", "t");
+      mockFetch.mockResolvedValue({ data: makeTestApartments(), dataUpdatedAt: null });
+
+      render(<App />);
+      await user.click(await screen.findByLabelText("도움말"));
+      await user.click(screen.getByRole("button", { name: "회원 탈퇴" }));
+      expect(sessionStorage.getItem("kakao_oauth_leave")).toBeNull();
+      await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+
+      expect(sessionStorage.getItem("kakao_oauth_leave")).toMatch(/^[0-9a-f]{32}$/);
+      expect(sessionStorage.getItem("kakao_oauth_leave")).toBe(sessionStorage.getItem("kakao_oauth_state"));
+    });
+
+    it.each([
+      ["탈퇴 길", "s1", "탈퇴 처리 중...", "카카오 로그인 처리 중..."],
+      ["로그인 길", null, "카카오 로그인 처리 중...", "탈퇴 처리 중..."],
+      ["state 가 다른 옛 탈퇴 표시가 남은 로그인 길", "old", "카카오 로그인 처리 중...", "탈퇴 처리 중..."],
+    ])("카카오에서 돌아온 직후 글 — %s", async (_name, mark, shown, hidden) => {
+      localStorage.setItem("authToken", "t");
+      sessionStorage.setItem("kakao_oauth_state", "s1");
+      if (mark) sessionStorage.setItem("kakao_oauth_leave", mark);
+      mockFetch.mockResolvedValue({ data: makeTestApartments(), dataUpdatedAt: null });
+      vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {}))); // 서버 답이 아직 안 온 순간
+      window.history.pushState(null, "", "/oauth/kakao/callback?code=auth-code&state=s1");
+      try {
+        render(<App />);
+        expect(screen.getByText(shown)).toBeInTheDocument();
+        // 콜백이 표시를 지운 뒤 다시 그려져도 글이 바뀌지 않는다
+        await waitFor(() => expect(sessionStorage.getItem("kakao_oauth_state")).toBeNull());
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 0));
+        });
+        expect(sessionStorage.getItem("kakao_oauth_leave")).toBeNull();
+        expect(screen.getByText(shown)).toBeInTheDocument();
+        expect(screen.queryByText(hidden)).toBeNull();
+      } finally {
+        window.history.pushState(null, "", "/");
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("확인 창이 열린 채 세션이 끝난 뒤 관리자로 로그인해도 탈퇴 확인 창이 다시 뜨지 않는다", async () => {
+      const user = userEvent.setup();
+      localStorage.setItem("authToken", "t");
+      mockFetch.mockResolvedValue({ data: makeTestApartments(), dataUpdatedAt: null });
+      let alive = true;
+      /** @param {string} url */
+      const reply = (url) => {
+        if (url === "/api/auth/verify") return alive ? { ok: true, user: { email: "a@test.com" } } : { ok: false };
+        if (url === "/api/auth/login")
+          return { ok: true, token: "adm", role: "admin", user: { email: "adm@test.com" } };
+        return { ok: false };
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (/** @type {any} */ url) => ({ ok: true, status: 200, json: async () => reply(String(url)) }))
+      );
+      try {
+        render(<App />);
+        await user.click(await screen.findByLabelText("도움말"));
+        await user.click(screen.getByRole("button", { name: "회원 탈퇴" }));
+        expect(screen.getByRole("dialog", { name: "회원 탈퇴 확인" })).toBeInTheDocument();
+
+        alive = false;
+        act(() => void document.dispatchEvent(new Event("visibilitychange")));
+        await waitFor(() => expect(screen.queryByRole("dialog", { name: "회원 탈퇴 확인" })).toBeNull());
+
+        await user.click(screen.getByRole("button", { name: "관리자 로그인" }));
+        await user.type(await screen.findByPlaceholderText("이메일 입력"), "adm@test.com");
+        await user.type(screen.getByPlaceholderText("비밀번호 입력"), "pw-for-test");
+        await user.click(screen.getByRole("button", { name: "로그인" }));
+        await waitFor(() => expect(localStorage.getItem("userRole")).toBe("admin"));
+        await waitFor(() => expect(screen.queryByPlaceholderText("비밀번호 입력")).toBeNull());
+        expect(screen.queryByRole("dialog", { name: "회원 탈퇴 확인" })).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it("메뉴 '문의' 클릭 시 문의 모달이 열리고 탭은 목록 그대로다", async () => {

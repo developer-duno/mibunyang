@@ -36,6 +36,7 @@ export type InfoPageProps = {
   consentMarketing?: boolean | null; // 현재 마케팅 동의 상태 (true/false/null) — D3
   consentSubmitting?: boolean; // 동의 토글 처리 중
   onToggleMarketingConsent?: () => void; // 마케팅 동의 켜기/끄기
+  onLeaveClick?: () => void; // 회원 탈퇴 확인 창 열기 — 관리자에게는 안 보인다
 };
 export const InfoPage = memo(function InfoPage({
   isLoggedIn,
@@ -47,6 +48,7 @@ export const InfoPage = memo(function InfoPage({
   consentMarketing,
   consentSubmitting,
   onToggleMarketingConsent,
+  onLeaveClick,
 }: InfoPageProps) {
   return (
     <div style={{ padding: "0 16px", maxWidth: 640, margin: "0 auto" }}>
@@ -185,23 +187,43 @@ export const InfoPage = memo(function InfoPage({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={onLogout}
-            style={{
-              background: C.slate100,
-              border: `1px solid ${C.border}`,
-              color: C.sub,
-              fontSize: F.sm,
-              fontWeight: 600,
-              cursor: "pointer",
-              padding: "10px 16px",
-              borderRadius: 6,
-              minHeight: 40,
-            }}
-          >
-            로그아웃
-          </button>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <button
+              type="button"
+              onClick={onLogout}
+              style={{
+                background: C.slate100,
+                border: `1px solid ${C.border}`,
+                color: C.sub,
+                fontSize: F.sm,
+                fontWeight: 600,
+                cursor: "pointer",
+                padding: "10px 16px",
+                borderRadius: 6,
+                minHeight: 40,
+              }}
+            >
+              로그아웃
+            </button>
+            {!adminLoggedIn && onLeaveClick && (
+              <button
+                type="button"
+                onClick={onLeaveClick}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: C.muted,
+                  fontSize: F.xs,
+                  textDecoration: "underline",
+                  cursor: "pointer",
+                  padding: "8px 4px",
+                  minHeight: 40,
+                }}
+              >
+                회원 탈퇴
+              </button>
+            )}
+          </div>
         </div>
       )}
 

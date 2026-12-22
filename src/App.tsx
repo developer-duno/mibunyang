@@ -31,7 +31,7 @@ import { useDataPipeline, VISIBLE_PAGE_SIZE } from "@/hooks/useDataPipeline";
 import { useRegionalStats } from "@/hooks/useRegionalStats";
 import { createNearbyIndex } from "@/utils/nearbyComplexes.mjs";
 import { useAppNavigation } from "@/hooks/useAppNavigation";
-import { useKakaoAuth } from "@/hooks/useKakaoAuth";
+import { useKakaoAuth, isLeaveReturn } from "@/hooks/useKakaoAuth";
 import { useLoginGate } from "@/hooks/useLoginGate";
 import { useShareCallbacks } from "@/hooks/useShareCallbacks";
 import { useKakaoCallbackEffect } from "@/hooks/useKakaoCallbackEffect";
@@ -48,6 +48,7 @@ import { ShareSheet } from "@/components/ShareSheet";
 import { LoginPromptModal } from "@/components/LoginPromptModal";
 import { FeedbackFab } from "@/components/FeedbackFab";
 import { MarketingConsentModal } from "@/components/MarketingConsentModal";
+import { LeaveConfirmModal } from "@/components/LeaveConfirmModal";
 import { BottomNav } from "@/components/sections/BottomNav";
 import { HeaderSection } from "@/components/sections/HeaderSection";
 import { AdminLoginForm } from "@/components/sections/AdminLoginForm";
@@ -382,6 +383,13 @@ export default function App() {
     [submitConsent, consentMarketing]
   );
 
+  // ── 회원 탈퇴 확인 창 (도움말 패널의 "회원 탈퇴") ──
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const openLeave = useCallback(() => setLeaveOpen(true), []);
+  const closeLeave = useCallback(() => setLeaveOpen(false), []);
+  // 콜백이 탈퇴 표시를 바로 지우므로 첫 그리기 때 한 번만 읽어 둔다
+  const [leaveReturning] = useState(isLeaveReturn);
+
   // ── 카카오 OAuth 콜백 useEffect ──
   useKakaoCallbackEffect({
     tab,
@@ -545,6 +553,7 @@ export default function App() {
         consentMarketing={consentMarketing}
         consentSubmitting={consentSubmitting}
         onToggleMarketingConsent={toggleMarketingConsent}
+        onLeaveClick={openLeave}
         demoteTitle={directEntry}
       />
 
@@ -861,7 +870,7 @@ export default function App() {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "40dvh" }}>
           <div style={{ textAlign: "center" }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: C.text, marginBottom: 8 }}>
-              카카오 로그인 처리 중...
+              {leaveReturning ? "탈퇴 처리 중..." : "카카오 로그인 처리 중..."}
             </div>
             <div style={{ fontSize: 12, color: C.muted }}>잠시만 기다려주세요</div>
           </div>
@@ -940,6 +949,14 @@ export default function App() {
 
       {/* 마케팅 수신 동의 모달 (카카오 신규 가입 직후) */}
       <MarketingConsentModal open={consentOpen} onSubmit={submitConsent} submitting={consentSubmitting} />
+
+      {/* 회원 탈퇴 확인 — 도움말 패널은 transform 이 걸려 있어 그 안에 두면 화면 전체를 못 덮는다 */}
+      <LeaveConfirmModal
+        open={leaveOpen && isLoggedIn && !admin.adminLoggedIn}
+        onClose={closeLeave}
+        onLeave={kakao.initKakaoLeave}
+        loading={kakao.kakaoLoading}
+      />
 
       {/* 토스트 */}
       <ShareSheet

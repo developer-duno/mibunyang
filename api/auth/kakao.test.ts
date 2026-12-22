@@ -196,7 +196,7 @@ describe("auth/kakao handler", () => {
     await handler({ method: "POST", body: VALID_BODY, headers: {} }, res);
     expect(mockKv.set).toHaveBeenCalledWith("user:kakao@test.com", expect.objectContaining({
       phoneNumber: "+82 10-9999-8888",
-    }));
+    }), { xx: true });
     // 이미 동의 선택한 기존 사용자는 동의 모달 미표시
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ needsMarketingConsent: false }));
   });
@@ -255,7 +255,7 @@ describe("auth/kakao handler", () => {
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
     expect(mockKv.set).toHaveBeenCalledWith("user:kakao@test.com", expect.objectContaining({
       kakaoId: "12345",
-    }));
+    }), { xx: true });
   });
 
   it("stores kakao id lookup with a 90 day TTL", async () => {

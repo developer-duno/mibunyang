@@ -272,17 +272,19 @@ export interface KakaoCallbackResult {
   pendingTab?: string | null; // 로그인 후 복귀할 탭 (예: "map") — 세션 469 지도 복원
   needsMarketingConsent?: boolean; // 신규 가입(또는 미선택) 시 마케팅 동의 모달 표시 신호
   consentMarketing?: boolean | null; // 현재 마케팅 동의 상태 (true/false/null) — 정보 탭 토글 표시용 (D3)
+  left?: boolean; // 로그인이 아니라 회원 탈퇴가 끝났다
   error?: string;
   statusCode?: number;
 }
 
 /**
- * useKakaoAuth 반환 — App.jsx L122 분해 (4 필드).
+ * useKakaoAuth 반환 — App.jsx L122 분해 (5 필드).
  */
 export interface UseKakaoAuthReturn {
   kakaoLoading: boolean;
   kakaoError: string;
   initKakaoLogin: (_pendingDetailId?: string | null, _pendingTab?: string | null) => void;
+  initKakaoLeave: () => void;
   handleKakaoCallback: () => Promise<KakaoCallbackResult>;
 }
 

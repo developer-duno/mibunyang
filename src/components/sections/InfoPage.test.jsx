@@ -132,6 +132,25 @@ describe("InfoPage", () => {
     expect(screen.queryByRole("switch", { name: "마케팅 정보 수신 동의" })).toBeNull();
   });
 
+  // 회원 탈퇴 (2u 세션571)
+  it("로그인 손님이면 로그아웃과 같은 줄에 '회원 탈퇴'가 있고 누르면 onLeaveClick 호출", () => {
+    const onLeaveClick = vi.fn();
+    render(<InfoPage {...makeProps({ isLoggedIn: true, onLeaveClick })} />);
+    const btn = screen.getByRole("button", { name: "회원 탈퇴" });
+    expect(btn.parentElement).toBe(screen.getByRole("button", { name: "로그아웃" }).parentElement);
+    expect(parseInt(btn.style.minHeight)).toBeGreaterThanOrEqual(40);
+    fireEvent.click(btn);
+    expect(onLeaveClick).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["비로그인", { isLoggedIn: false }],
+    ["관리자", { isLoggedIn: true, adminLoggedIn: true }],
+  ])("%s 이면 '회원 탈퇴'가 안 보인다", (_name, state) => {
+    render(<InfoPage {...makeProps({ ...state, onLeaveClick: vi.fn() })} />);
+    expect(screen.queryByText("회원 탈퇴")).toBeNull();
+  });
+
   // 관리자 입구 — 작은 텍스트 링크 (관리자 유일 입구, 세션 405 결정)
   it("관리자 미로그인이면 '관리자 로그인' 링크 표시 + 클릭 시 onAdminLoginClick 호출", () => {
     const onAdminLoginClick = vi.fn();

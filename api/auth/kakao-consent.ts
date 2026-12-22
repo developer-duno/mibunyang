@@ -63,7 +63,12 @@ export default withHandler({ method: "POST", cors: {}, rateLimit: "kakao", handl
   // 집합 성공 후 해시 갱신. 해시 실패 시 집합은 이미 새 값(통계 정확), 해시만 잠시 뒤처짐 —
   // 단일 op 라 review.ts 식 반대-op 보상은 오히려 drift 를 재생산하므로 롤백 없이 그대로 throw
   // (withHandler 가 500 응답, 개별 레코드는 재요청 시 자연 치유).
-  await kv.set(`user:${email}`, user);
+  // xx = 있을 때만 쓰기 — 위에서 읽은 뒤 회원 탈퇴가 기록을 지웠으면 되살리지 않고, 방금 넣은 집합도 되돌린다.
+  const saved = await kv.set(`user:${email}`, user, { xx: true });
+  if (!saved) {
+    await kv.srem("users:consent_marketing", email);
+    return res.status(404).json({ ok: false, error: "사용자를 찾을 수 없습니다" });
+  }
 
   return res.json({ ok: true });
 }});

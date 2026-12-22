@@ -244,4 +244,38 @@ describe("useKakaoCallbackEffect", () => {
     });
     expect(onNeedsMarketingConsent).not.toHaveBeenCalled();
   });
+
+  // 회원 탈퇴 (2u 세션571)
+  function setLoggedInStorage() {
+    localStorage.setItem("authToken", "acc");
+    localStorage.setItem("refreshToken", "ref");
+    localStorage.setItem("userRole", "user");
+    localStorage.setItem("mibunyang_consent_marketing", "true");
+  }
+
+  it("탈퇴가 끝나면 로그인 정보·동의 상태를 지우고 목록 탭 + 알림", async () => {
+    setLoggedInStorage();
+    const onConsentLoaded = vi.fn();
+    const args = makeArgs({ ok: true, left: true }, { onConsentLoaded });
+    renderHook(() => useKakaoCallbackEffect(args));
+
+    await waitFor(() => expect(args.showToast).toHaveBeenCalledWith("탈퇴가 끝났습니다"));
+    expect(localStorage.length).toBe(0);
+    expect(args.auth.setLoggedIn.mock.calls).toEqual([[false]]);
+    expect(args.auth.setAuthUser).toHaveBeenCalledWith(null);
+    expect(onConsentLoaded).toHaveBeenCalledWith(null);
+    expect(args.setTab).toHaveBeenCalledWith("list");
+    expect(args.showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it("탈퇴가 실패하면 로그인 정보를 그대로 두고 목록 탭", async () => {
+    setLoggedInStorage();
+    const args = makeArgs({ ok: false, error: "x" });
+    renderHook(() => useKakaoCallbackEffect(args));
+
+    await waitFor(() => expect(args.setTab).toHaveBeenCalledWith("list"));
+    expect(localStorage.getItem("authToken")).toBe("acc");
+    expect(localStorage.getItem("refreshToken")).toBe("ref");
+    expect(args.auth.setLoggedIn).not.toHaveBeenCalled();
+  });
 });
