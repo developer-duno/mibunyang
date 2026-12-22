@@ -17,7 +17,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -40,6 +40,7 @@ jobs:
       # 신규 ah-* seeding 을 경쟁률 수집 앞에 실행 — 같은 run 에서 신규 단지가 즉시
       # 경쟁률 UPDATE + applyhome_events 적재를 받음 (세션 466, 로스터 3/14 동결 해소)
       - name: Seed new complexes (ah-*)
+        id: seed
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
@@ -51,6 +52,9 @@ jobs:
           node scripts/collectors/collect-applyhome-seed.mjs $FLAGS
 
       - name: Run collector
+        # 씨앗이 실패(exit 1)해도 경쟁률은 돈다 — 이미 있는 단지만 갱신하므로 씨앗 결과가 없어도 된다.
+        # 잡은 빨강으로 남아 씨앗 실패가 보이고, npm ci·비밀값 확인이 실패하면 씨앗이 skipped 라 여기도 안 돈다(2u 세션570)
+        if: ${{ success() || (failure() && steps.seed.outcome == 'failure') }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

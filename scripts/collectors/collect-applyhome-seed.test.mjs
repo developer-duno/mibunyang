@@ -3,7 +3,7 @@
  * collect-applyhome-seed.mjs 단위 테스트 (세션 466)
  * 대상: mapRow / filterCandidates / findDuplicate / dedupeWithinBatch / geocodeAddr
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
@@ -368,6 +368,102 @@ describe("geocodeAddr", () => {
   it("주소 null → null (검색 호출 0)", async () => {
     const search = async () => { throw new Error("호출되면 안 됨"); };
     expect(await geocodeAddr(null, search)).toBe(null);
+  });
+});
+
+// ── 카카오 주소검색 받기 (기본 search = kakaoSearch · 2u 세션570) ──
+// 2026-12-21 회차: 후보 195건 가운데 한 건이 10초를 넘겨 씨앗이 exit 1 → 경쟁률 단계까지 건너뛰었다.
+describe("geocodeAddr 기본 받기 — 한 번 튕김은 버티고, 끝내 안 되면 던진다", () => {
+  const ADDR = "부산광역시 해운대구 중동 1615번지";
+  const HIT = { documents: [{ address_type: "REGION_ADDR", address_name: "부산 해운대구 중동 1615", y: "35.16", x: "129.16" }] };
+  const timeout = () => new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  /** @type {Array<RequestInit | undefined>} */
+  let calls = [];
+
+  /**
+   * 가짜 fetch — 차례대로 답하고, 다 쓰면 마지막 답을 되풀이한다. Error 면 던진다.
+   * @param {Array<Error | number | object>} replies 숫자 = 그 상태 코드의 빈 응답 · 객체 = 200 JSON
+   */
+  function stubFetch(replies) {
+    vi.stubGlobal("fetch", async (/** @type {string} */ _url, /** @type {RequestInit} */ init) => {
+      const r = replies[Math.min(calls.length, replies.length - 1)];
+      calls.push(init);
+      if (r instanceof Error) throw r;
+      return typeof r === "number" ? new Response("", { status: r }) : new Response(JSON.stringify(r));
+    });
+  }
+
+  /** 가짜 시계를 끝까지 돌려 결과(값 또는 「던짐: 문구」)를 얻는다 — 실제 기다림 0. */
+  async function run() {
+    const done = geocodeAddr(ADDR).catch((/** @type {Error} */ e) => `던짐: ${e.message}`);
+    await vi.runAllTimersAsync();
+    return done;
+  }
+
+  beforeEach(() => { calls = []; vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it("★ 시간 초과 한 번 → 다시 받아 좌표를 준다", async () => {
+    stubFetch([timeout(), HIT]);
+    expect(await run()).toEqual({ lat: 35.16, lng: 129.16 });
+    expect(calls.length).toBe(2);
+  });
+
+  it("★ 503 한 번 → 다시 받아 좌표를 준다 (옛 코드는 곧바로 null)", async () => {
+    stubFetch([503, HIT]);
+    expect(await run()).toEqual({ lat: 35.16, lng: 129.16 });
+  });
+
+  it("★ 시도마다 새 제한 시간을 쓴다 — 끊긴 신호를 재시도끼리 나눠 쓰면 다음 시도가 바로 죽는다", async () => {
+    stubFetch([timeout(), HIT]);
+    await run();
+    expect(calls[0]?.signal).toBeInstanceOf(AbortSignal);
+    expect(calls[1]?.signal).not.toBe(calls[0]?.signal);
+  });
+
+  it("★ 끝내 응답이 없으면 null 로 접지 않고 던진다 — 접으면 좌표 없는 단지가 들어간다", async () => {
+    stubFetch([timeout()]);
+    expect(await run()).toBe("던짐: The operation was aborted due to timeout");
+    expect(calls.length).toBe(3);
+  });
+
+  it.each([429, 500, 502, 503])("★ %i 이 재시도 뒤에도 남으면 던진다", async (status) => {
+    stubFetch([status]);
+    expect(await run()).toMatch(/^던짐: /);
+  });
+
+  it.each([400, 401, 404])("%i 는 카카오가 답한 실패 → 옛 동작 그대로 null", async (status) => {
+    stubFetch([status]);
+    expect(await run()).toBe(null);
+  });
+});
+
+// ── 워크플로 — 씨앗이 실패해도 경쟁률은 돈다 (2u 세션570) ──
+describe("collect-applyhome.yml 단계 조건", () => {
+  const steps = readFileSync(fileURLToPath(new URL("../../.github/workflows/collect-applyhome.yml", import.meta.url)), "utf8")
+    .split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join("\n")
+    .split(/\n {6}- /).slice(1);
+  const at = (/** @type {string} */ text) => steps.findIndex((s) => s.includes(text));
+  const seed = at("collect-applyhome-seed.mjs");
+  const rate = at("collect-applyhome.mjs");
+
+  it("★ 경쟁률 단계는 앞이 전부 성공했거나 씨앗만 실패했을 때 돈다", () => {
+    expect(steps[seed]).toMatch(/^ {8}id: seed$/m);
+    expect(steps[rate]).toMatch(/^ {8}if: \$\{\{ success\(\) \|\| \(failure\(\) && steps\.seed\.outcome == 'failure'\) \}\}$/m);
+  });
+
+  it("★ npm ci·비밀값 확인은 씨앗보다 앞이고 조건이 없다 — 거기서 실패하면 씨앗이 skipped 라 경쟁률도 안 돈다", () => {
+    const before = [at("npm ci"), at("Validate secrets")];
+    for (const i of before) {
+      expect(i).toBeGreaterThanOrEqual(0);
+      expect(i).toBeLessThan(seed);
+    }
+    expect(rate).toBeGreaterThan(seed);
+    for (const i of [...before, seed]) expect(steps[i]).not.toMatch(/^ {8}if:/m);
+  });
+
+  it("★ 씨앗 실패를 가리지 않는다 — continue-on-error 가 없어 회차가 빨강으로 남는다", () => {
+    expect(steps.join("\n")).not.toContain("continue-on-error");
   });
 });
 
