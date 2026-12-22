@@ -38,8 +38,31 @@ describe("privacy.html — 업체 문의 고지", () => {
     expect(privacyHtml).toContain("국외 이전");
   });
 
-  it("시행일이 2026년 9월 26일로 갱신되어 있다", () => {
-    expect(privacyHtml).toContain("시행일: 2026년 9월 26일");
+  it("시행일이 2026년 12월 22일로 갱신되어 있다", () => {
+    expect(privacyHtml).toContain("시행일: 2026년 12월 22일");
+  });
+});
+
+describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
+  it("5항에 개인정보를 맡기는 국외 회사가 모두 있고, 「국외 이전은 하지 않습니다」는 없다", () => {
+    const sec5 = privacyHtml.slice(privacyHtml.indexOf("<h2>5."), privacyHtml.indexOf("<h2>6."));
+    for (const name of ["Vercel Inc.", "Upstash, Inc.", "Supabase Pte. Ltd.", "GitHub, Inc.", "Telegram Messenger Inc."]) {
+      expect(sec5, `${name} 줄이 빠졌다`).toContain(`<strong>${name}</strong>`);
+    }
+    expect(sec5).toContain("접속 IP 주소는 약 5분");
+    expect(privacyHtml).not.toContain("국외 이전은 하지 않습니다");
+  });
+
+  it("3항이 수신거부한 번호를 지운다고 약속한다 (purge-old-consults.mjs 의 purgeOptedOutSubscribers 와 짝)", () => {
+    const sec3 = privacyHtml.slice(privacyHtml.indexOf("<h2>3."), privacyHtml.indexOf("<h2>4."));
+    expect(sec3).toContain("수신을 거부하거나 파기를 요청할 때까지 보관");
+    expect(sec3).toContain("거부하거나 요청하면 지체 없이 삭제");
+  });
+
+  it("1항에 카카오 회원번호와 분양 알림의 관심 단지가 있다", () => {
+    const sec1 = privacyHtml.slice(privacyHtml.indexOf("<h2>1."), privacyHtml.indexOf("<h2>2."));
+    expect(sec1).toContain("카카오 회원번호");
+    expect(sec1).toContain("분양 알림 신청: 관심 지역·단지");
   });
 });
 
