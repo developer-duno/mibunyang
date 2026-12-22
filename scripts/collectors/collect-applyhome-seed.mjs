@@ -244,18 +244,23 @@ class KakaoRefusedError extends Error {}
 /**
  * 카카오 받기 실패(`fetchWithRetry` 가 던진 오류)가 **거절**이면 `KakaoRefusedError` 를 던진다. 거절이 아니면 그냥 돌아온다.
  * 거절 = 401·403(열쇠·권한) · 400 + 본문 `code: -10`(한도 초과).
+ * 돌려주는 값 true = 400 + `code: -2`(인자 값이 잘못됨 = 그 검색어만의 문제). 400 의 다른 코드는 그 검색어 탓이 아니다
+ * (-1 내부 오류 · -7 점검 — developers.kakao.com/docs/ko/rest-api/error-code, 2026-12-23 확인).
  * @param {unknown} err
  * @param {string} url 400 의 본문을 다시 받아 볼 주소
  * @param {string} label 주소검색 | 이름검색
+ * @returns {Promise<boolean>}
  */
 async function throwIfRefused(err, url, label) {
   const msg = err instanceof Error ? err.message : "";
   if (msg === "HTTP 401" || msg === "HTTP 403") throw new KakaoRefusedError(`카카오 ${label} 거절 (${msg}) — 열쇠·권한 확인`);
-  if (msg !== "HTTP 400") return;
+  if (msg !== "HTTP 400") return false;
   // fetchWithRetry 는 4xx 의 본문을 버린다 — 한도 초과(-10)인지 보려고 한 번만 더 받는다.
   const again = await fetch(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` }, signal: AbortSignal.timeout(10000) });
   if (again.status !== 400) throw new Error(`HTTP ${again.status} (400 본문 확인 중)`); // 그 사이 답이 바뀌었다 — 못 찾음으로 단정하지 않는다
-  if (/"code"\s*:\s*-10\b/.test(await again.text())) throw new KakaoRefusedError(`카카오 ${label} 한도 초과 (code -10)`);
+  const body = await again.text();
+  if (/"code"\s*:\s*-10\b/.test(body)) throw new KakaoRefusedError(`카카오 ${label} 한도 초과 (code -10)`);
+  return /"code"\s*:\s*-2\b/.test(body);
 }
 
 /**
@@ -288,8 +293,8 @@ async function kakaoNameDocs(q) {
  * **null = 「못 찾음」뿐이다.** 받지 못한 것을 null 로 접으면 비슷한 이름이 없는 후보가 좌표 없이 INSERT 되고,
  * 한번 로스터에 들면 중복 판정을 다시 받지 않는다.
  * - 거절(`throwIfRefused` — 401·403 · 한도 초과) → `KakaoRefusedError` (회차를 바로 멈춘다)
- * - 응답 없음·429·5xx 가 재시도 뒤에도 남음 → 그 오류를 던진다 (main 이 그 후보만 보류, 연속이면 멈춤)
- * - 그 밖의 4xx = 카카오가 답했다 → null(옛 동작 그대로)
+ * - 400 + `code: -2`(이 주소 글자를 카카오가 못 받음) → null — 이름검색으로 넘어간다
+ * - 그 밖의 받기 실패(응답 없음·404·429·5xx·다른 400) · `documents` 배열이 없는 200 → 던진다 (main 이 그 후보만 보류, 연속이면 멈춤)
  * @param {string} query
  * @returns {Promise<{lat: number, lng: number} | null>}
  */
@@ -300,12 +305,12 @@ async function kakaoSearch(query) {
   try {
     res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` } });
   } catch (err) {
-    await throwIfRefused(err, url, "주소검색");
-    if (!(err instanceof Error && /^HTTP 4\d\d$/.test(err.message))) throw err;
-    return null;
+    if (await throwIfRefused(err, url, "주소검색")) return null;
+    throw err;
   }
   const data = await res.json();
-  const doc = data.documents?.[0];
+  if (!Array.isArray(data?.documents)) throw new Error("응답에 documents 배열이 없음"); // 이름검색(fetchKakaoKeywordDocs)과 같은 확인
+  const doc = data.documents[0];
   if (!isPreciseGeocode(doc, query)) return null;
   const lat = parseFloat(doc.y);
   const lng = parseFloat(doc.x);

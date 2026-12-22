@@ -433,8 +433,20 @@ describe("geocodeAddr 기본 받기 — 한 번 튕김은 버티고, 끝내 안 
     expect(await run()).toMatch(/^던짐: /);
   });
 
-  it.each([400, 404])("%i 는 카카오가 답한 실패 → 옛 동작 그대로 null", async (status) => {
-    stubFetch([status]);
+  it.each([
+    ["404", 404, "HTTP 404"],
+    ["400 + 코드 없음", 400, "HTTP 400"],
+    ["400 + code -1(카카오 내부 오류)", new Response(JSON.stringify({ code: -1 }), { status: 400 }), "HTTP 400"],
+    ["400 + code -7(점검)", new Response(JSON.stringify({ code: -7 }), { status: 400 }), "HTTP 400"],
+    ["200 인데 documents 가 없음", {}, "응답에 documents 배열이 없음"],
+    ["200 인데 documents 가 배열이 아님", { documents: null }, "응답에 documents 배열이 없음"],
+  ])("★ %s 은 못 찾음이 아니다 → 던진다", async (_name, reply, msg) => {
+    stubFetch([reply]);
+    expect(await run()).toBe(`던짐: ${msg}`);
+  });
+
+  it("200 + 빈 documents 만 진짜 못 찾음이다 → null", async () => {
+    stubFetch([{ documents: [] }]);
     expect(await run()).toBe(null);
   });
 

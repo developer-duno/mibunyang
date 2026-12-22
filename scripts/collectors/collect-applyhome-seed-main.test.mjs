@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const h = vi.hoisted(() => ({
   /** @type {any[]} */ inserted: [],
   /** @type {any[]} */ runs: [],
+  /** @type {any[]} 이미 있는 단지 */ existing: [],
 }));
 
 vi.stubEnv("MOLIT_KEY", "test-key");
@@ -18,7 +19,7 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
     ...orig,
     loadEnv: () => {},
     getSupabase: () => ({}),
-    selectAll: async () => [],
+    selectAll: async () => h.existing,
     upsertBatch: async (/** @type {string} */ _t, /** @type {any[]} */ rows) => { h.inserted.push(...rows); return rows.length; },
     recordApiQuota: async () => {},
     recordCollectorRun: async (/** @type {string} */ _p, /** @type {any} */ run) => { h.runs.push(run); },
@@ -85,7 +86,7 @@ const insertedNames = () => h.inserted.map((r) => r.name).sort();
 const without = (/** @type {number[]} */ ...ns) => NAMES.filter((_, i) => !ns.includes(i + 1)).sort();
 
 beforeEach(() => {
-  h.inserted = []; h.runs = []; logs = []; errors = []; asked = []; named = [];
+  h.inserted = []; h.runs = []; h.existing = []; logs = []; errors = []; asked = []; named = [];
   vi.useFakeTimers();
   vi.spyOn(process, "exit").mockImplementation(/** @type {any} */ (() => undefined));
   vi.spyOn(console, "log").mockImplementation((m) => { logs.push(String(m)); });
@@ -125,6 +126,14 @@ describe("씨앗 main — 보류가 초록으로 묻히지 않는다", () => {
     expect(h.inserted).toHaveLength(17);
     expect(process.exit).toHaveBeenCalledWith(1);
   });
+
+  it("★ 비율의 분모는 전체 후보다 — 중복으로 빠진 11곳도 센다(등록 7 + 보류 2 로 나누면 22%)", async () => {
+    h.existing = rows20.slice(9).map((r, i) => ({ id: `ap-${i}`, name: r.HOUSE_NM, region: "부산", lat: 35 + (1010 + i) / 1e4, lng: 129.16 }));
+    await run(bad(3, 9), rows20);
+    expect(h.inserted).toHaveLength(7);
+    expect(h.runs[0]).toMatchObject({ status: "success", ok: 7, skip: 13, errorMessage: "WARN_STEPS: kakao-held-2" });
+    expect(process.exit).not.toHaveBeenCalled();
+  });
 });
 
 describe("씨앗 main — 카카오 이름검색 실패(주소로는 못 찾은 후보)", () => {
@@ -152,6 +161,8 @@ describe("씨앗 main — 카카오 이름검색 실패(주소로는 못 찾은 
   it.each([
     ["503", () => json({}, 503)],
     ["404", () => json({}, 404)],
+    ["400(-2)", () => json({ code: -2, msg: "wrong query" }, 400)],
+    ["200 인데 documents 없음", () => json({})],
     ["응답 없음", timeout],
   ])("★ 한 후보의 이름검색만 %s → 그 후보만 보류, 좌표 없는 등록 0", async (_name, bad) => {
     expect(await run((n) => (n === 3 ? none() : null), rows, bad)).toBe("끝");
@@ -179,6 +190,9 @@ describe("씨앗 main — 카카오 주소검색 실패", () => {
   it.each([
     ["500", () => json({}, 500)],
     ["502", () => json({}, 502)],
+    ["404", () => json({}, 404)],
+    ["400(-7 점검)", () => json({ code: -7 }, 400)],
+    ["200 인데 documents 없음", () => json({})],
     ["응답 없음", timeout],
   ])("★ 한 주소만 계속 %s → 그 후보만 보류하고 나머지는 들어간다", async (_name, bad) => {
     expect(await run((n) => (n === 3 ? bad() : null))).toBe("끝");
@@ -230,8 +244,9 @@ describe("씨앗 main — 카카오 주소검색 실패", () => {
     expect(new Set(asked)).toEqual(new Set([1]));
   });
 
-  it("그 밖의 4xx(404)는 옛 동작 그대로 — 못 찾음으로 보고 끝까지 간다", async () => {
-    expect(await run((n) => (n === 3 ? json({}, 404) : null))).toBe("끝");
+  it("400(-2)은 그 주소 글자만의 문제 — 못 찾음으로 보고 이름검색으로 넘어간다", async () => {
+    expect(await run((n) => (n === 3 ? json({ code: -2, msg: "wrong query" }, 400) : null))).toBe("끝");
+    expect(named.length).toBeGreaterThan(0);
     expect(insertedNames()).toEqual(without());
     expect(logs.join("\n")).not.toContain("카카오 보류");
   });
