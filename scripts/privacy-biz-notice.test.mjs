@@ -38,8 +38,8 @@ describe("privacy.html — 업체 문의 고지", () => {
     expect(privacyHtml).toContain("국외 이전");
   });
 
-  it("시행일이 2026년 12월 22일로 갱신되어 있다", () => {
-    expect(privacyHtml).toContain("시행일: 2026년 12월 22일");
+  it("시행일이 2026년 12월 23일로 갱신되어 있다", () => {
+    expect(privacyHtml).toContain("시행일: 2026년 12월 23일");
   });
 });
 
@@ -64,6 +64,23 @@ describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
     expect(sec1).toContain("카카오 회원번호");
     expect(sec1).toContain("분양 알림 신청: 관심 지역·단지");
   });
+});
+
+describe("카카오 가입 — 전화번호 필수 (2u 세션571 · 카카오 심사 = 화면·방침·신청의 필수/선택이 같아야 함)", () => {
+  it("방침 1항 표에서 전화번호는 필수 줄에만 있다", () => {
+    const rows = [...privacyHtml.matchAll(/<tr><td>(필수|선택)<\/td><td>([^<]*카카오계정[^<]*)<\/td>/g)];
+    expect(rows.map((r) => [r[1], r[2]])).toEqual([["필수", "닉네임, 카카오계정(이메일, 전화번호)"]]);
+  });
+
+  it.each(["src/components/LoginPromptModal.tsx", "src/components/sections/InfoPage.tsx"])(
+    "%s 의 가입 안내가 방침과 같다",
+    (file) => {
+      const src = readFileSync(`${REPO_ROOT}/${file}`, "utf8").replace(/\s+/g, " ");
+      expect(src).toContain("닉네임·이메일·전화번호(필수), 프로필 사진(선택)을 수집합니다");
+      expect(src).toContain("광고 문자는 따로 동의하신 분께만 보냅니다");
+      expect(src).not.toContain("동의하지 않아도 이용할 수 있어요");
+    }
+  );
 });
 
 describe("useBizInquiry.ts — 동의 문구", () => {
