@@ -184,9 +184,12 @@ describe("⑬ 알림 형태·dedup", () => {
   it("텔레그램 문구 — 제목·조치가 있고 undefined 가 없다", () => {
     const text = formatIssue(issue);
     expect(text).toContain("🛑 <b>수집기 실패(로컬·Actions)</b>");
-    // 세션696 맹점 🟠: Actions 수집기(infra 등) 실패에도 맞는 안내 — 로컬 러너 로그만 가리키면 빨강
+    // 세션696 맹점 🟠: Actions 수집기(schools 등) 실패에도 맞는 안내 — 로컬 러너 로그만 가리키면 빨강
+    //   2u 세션570: infra 는 집 PC 러너로 옮겨 kosis-local.log 를 가리킨다 — 옛 collect-infra.yml 안내면 빨강
     //   (상세 줄에도 「GitHub Actions 수집기」가 있어 그 낱말로는 못 지킨다 — 안내 문구에만 있는 글자로)
-    expect(text).toContain("collect-infra.yml 실행 로그");
+    expect(text).toContain("schools → collect-naver-listings-incremental.yml 실행 로그");
+    expect(text).toContain("infra → kosis-local.log");
+    expect(text).not.toContain("collect-infra.yml");
     expect(text).toContain("kosis-unsold");
     expect(text).toContain("[조치]");
     expect(text).not.toContain("undefined");

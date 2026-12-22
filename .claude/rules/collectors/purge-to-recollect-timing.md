@@ -8,7 +8,7 @@
 
 ## 규칙
 
-1. **지우기 전에 두 시각을 확인** — 그 파생 행을 다시 채우는 수집기의 cron 과 화면을 재생성하는 워크플로(`daily-deploy.yml`)의 cron. 순서는 **지우기 → 재수집 → 재생성**. 기준: 재수집 `collect-naver-listings-incremental` = 05:30 KST 매일 / 재생성 `daily-deploy` = cron 03:00 KST 이지만 실제 실행 03:04~03:10.
+1. **지우기 전에 두 시각을 확인** — 그 파생 행을 다시 채우는 수집기의 cron 과 화면을 재생성하는 워크플로(`daily-deploy.yml`)의 cron. 순서는 **지우기 → 재수집 → 재생성**. 기준: 재수집 = **화·금** 05:30 KST(교통·편의시설 = 집 PC 러너 `kosis-local-runner.mjs`, 2u 세션570 · 학교 = `collect-naver-listings-incremental` — 다른 요일에 지우면 다음 화·금까지 비고, 집 PC 가 꺼진 날은 더 늦어진다) / 재생성 `daily-deploy` = cron 03:00 KST 이지만 실제 실행 03:04~03:10.
    - **cron 시각을 창의 하한으로 쓰지 마라.** 창 = **KST 03:20 ~ 05:00**. 그 밖에 지우면 최대 하루 동안 "없음"이 화면에 박힌다.
    - **창만으로는 부족 — 라이브 `meta.json` 의 `fetchedAt` 이 오늘(KST) 03:00 이후인지** 함께 본다. 못 읽으면 "확인 못 했다"이므로 진행하지 않는다(fail-close).
    - `fix-placeholder-addresses.mjs` 는 `inSafeWindow()` + `assertDeploySnapshotToday()` 로 구현, 세 purge 경로(`--apply`·`--ids-file`·`--apply-from`)가 같은 한 자리를 지난다. 강행은 `--force-timing`.

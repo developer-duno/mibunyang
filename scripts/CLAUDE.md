@@ -28,7 +28,7 @@
 |---|---|---|
 | `run-naver-local.bat` 점수 굽기(옛 6/6) | 월·목 → **삭제**(점수는 03:00 daily-deploy 만) | `record-pipeline-run.mjs` `PIPELINE_TOTAL_STEPS` 6→5 · 손 실행 `.sh` 는 그대로 |
 | `childcare-local-runner.mjs` 3종 | 매일 → **화요일만**(`--force` 보충) | 감시 ⑤ childcare 3종 stale 14 |
-| `collect-naver-listings-incremental.yml` | 매일 → **주 2회(화·금 05:30)** — 월·목 러너가 만든 새 단지 다음 날 | schools `--limit 1200` 도 같이 |
+| `collect-naver-listings-incremental.yml` | 매일 → **주 2회(화·금 05:30)** — 월·목 러너가 만든 새 단지 다음 날 | schools `--limit 1200` 도 같이 · **2u 세션570 부터 여기는 학교만** — 교통·편의시설은 `kosis-local-runner.mjs` 화·금 05:30 |
 | `collect-nearby-childcare.yml` | 매주 수 05:30 **그대로**(세션615 — 외부 호출 0, 입력은 화요일 러너) | — |
 | `kosis-local-runner.mjs` 6일 molit-units | 삭제(네이버 러너 월·목 한 곳) | 감시 molit-units 14 그대로 |
 

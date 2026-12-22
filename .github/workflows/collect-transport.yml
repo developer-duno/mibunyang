@@ -1,9 +1,9 @@
 name: Transport Accessibility Collection
 
 on:
-  # 세션 491: 월간 schedule 삭제 (중복 실행). collect-naver-listings-incremental.yml 이 매일
-  # `node scripts/collectors/transport-tago.mjs` 를 무인자로 실행한다 — 이 파일의 schedule 발화도
-  # inputs 가 없어 $ARGS 가 빈 값이므로 완전히 동일한 명령이었다. workflow_dispatch 는 --force
+  # 세션 491: 월간 schedule 삭제 (중복 실행 — 그때는 collect-naver-listings-incremental.yml 이 같은 명령을 돌렸다).
+  # 2u 세션570 부터 정기 실행 = 집 PC 러너 `scripts/kosis-local-runner.mjs` 화·금 05:30
+  # (`transport-tago.mjs --budget-min=30`). workflow_dispatch 는 --force
   # 전체 재수집 창구라 반드시 남긴다. (구: cron '0 19 4 * *' 매월 4일 KST 04:00)
   workflow_dispatch:
     inputs:
@@ -56,8 +56,8 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           KAKAO_KEY: ${{ secrets.KAKAO_KEY }}
         run: |
-          # 세션 496: 이 job 은 timeout-minutes: 60 이라 스크립트 기본 예산(180분, 240분
-          # job 용)이 여기선 영원히 발동 못 한다 — job timeout 도달은 grace 0 즉시 SIGKILL
+          # 세션 496: 이 job 은 timeout-minutes: 60 이라 스크립트 기본 예산(180분, 옛 incremental
+          # 240분 job 기준)이 여기선 영원히 발동 못 한다 — job timeout 도달은 grace 0 즉시 SIGKILL
           # 이라 [budget] 로그도 recordCollectorRun 도 못 남기고 죽는다(graceful-shutdown-
           # coverage.md 실증 답습). 이 워크플로 전용으로 60분에 맞는 예산을 명시한다.
           ARGS="--budget-min=50"

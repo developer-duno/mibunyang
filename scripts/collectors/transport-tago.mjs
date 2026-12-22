@@ -660,11 +660,11 @@ export async function main() {
   if (doneCount > refresh.length) rpt.skip(doneCount - refresh.length);
 
   // 벽시계 예산 (세션 496): 완료 판정을 bus_routes 기준으로 바꾸면 TAGO 전면 장애 시
-  // 매 회차 전량이 대상이 될 수 있다. job timeout(240분, collect-naver-listings-incremental.yml)
-  // 은 이 스텝 뒤에 infra-kakao·schools-neis 가 이어 도는 구조라, 예산 안에서 스스로 멈춰
-  // 두 스텝에 시간을 남긴다. 이 수집기는 단지마다 즉시 upsert 하므로 budgetExceeded 로
+  // 매 회차 전량이 대상이 될 수 있다. 정기 실행(집 PC 러너 kosis-local-runner.mjs 화·금, 2u 세션570)은
+  // 러너 한도 2시간 안에서 뒤의 infra-kakao 에 시간을 남기려고 --budget-min=30 을, 손 실행 창구
+  // collect-transport.yml(60분)은 50 을 넘긴다 — 예산 안에서 스스로 멈춘다. 이 수집기는 단지마다 즉시 upsert 하므로 budgetExceeded 로
   // 끊어도 그때까지 처리분은 이미 저장돼 있다(collect-trades/collect-maintenance 선례 답습).
-  const DEFAULT_BUDGET_MIN = 180; // 240분 job timeout 대비 infra+schools 후속 스텝에 60분 여유
+  const DEFAULT_BUDGET_MIN = 180; // 인자 없이 손으로 돌릴 때만 쓰인다 — 옛 GitHub incremental(240분 job)에 맞춘 값
   const startedAt = Date.now();
   const budgetArg = process.argv.find(a => a.startsWith("--budget-min="));
   const budgetMin = budgetArg ? parseInt(budgetArg.replace("--budget-min=", ""), 10) : DEFAULT_BUDGET_MIN;

@@ -2,8 +2,9 @@
 /**
  * collect-transport.yml 의 --budget-min 회귀 가드 (세션 496).
  *
- * 사고 배경: transport-tago.mjs 의 기본 벽시계 예산(180분)은 collect-naver-listings-
- * incremental.yml(job timeout 240분)을 겨냥한 값이다. 그런데 같은 스크립트를 도는
+ * 사고 배경: transport-tago.mjs 의 기본 벽시계 예산(180분)은 그때 이 수집기를 돌리던
+ * collect-naver-listings-incremental.yml(job timeout 240분)을 겨냥한 값이다(2u 세션570 부터 정기 실행은
+ * 집 PC 러너가 --budget-min=30 으로 하고, 기본값은 인자 없이 손으로 돌릴 때만 쓰인다). 그런데 같은 스크립트를 도는
  * collect-transport.yml 의 job timeout 은 60분이라, 예산 인자를 안 넘기면 스크립트는
  * 기본값 180분으로 동작해 job timeout(60분)이 먼저 온다. job timeout 도달은
  * `.claude/rules/collectors/graceful-shutdown-coverage.md` 가 실증 박제한 대로
