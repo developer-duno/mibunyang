@@ -2,31 +2,44 @@ import { kv } from "../_lib/redis.js";
 import { withHandler } from "../_lib/handler.js";
 
 /**
- * 마케팅 수신 동의 저장
- * POST /api/auth/kakao-consent  { token: string, consent: boolean }
+ * 마케팅 수신 동의 저장 (+ 가입 직후 번호 칸)
+ * POST /api/auth/kakao-consent  { token: string, consent: boolean, phone?: string }
  * - token: 현재 로그인 중인 JWT (이메일 추출용)
  * - consent: true=동의, false=거부
+ * - phone: 번호 칸에 적은 휴대폰 번호 — KAKAO_PHONE_REQUIRED 가 켜져 있고 번호를 묻는 회원일 때만 저장
  * 개인정보보호법상 수집 시점에 동의를 받아야 하므로 별도 엔드포인트로 분리
  */
 
 import { verifyToken } from "../_lib/auth.js";
 import { isBlacklisted } from "../_lib/tokenBlacklist.js";
+import { isUserAccessDenied } from "../_lib/userAccess.js";
+import { isPhoneRequired, needsPhone } from "../_lib/phoneRequired.js";
+import { PHONE_ERROR, toKakaoPhone } from "../../src/constants/phoneNumber.js";
 
 type KakaoUser = {
   email: string;
   consentMarketing?: boolean | null;
   consentMarketingAt?: string | null;
+  status?: string;
+  phoneNumber?: string | null;
+  phoneSource?: "manual";
+  needsPhone?: boolean;
   [k: string]: unknown;
 };
 
 export default withHandler({ method: "POST", cors: {}, rateLimit: "kakao", handler: async (req, res) => {
-  const { token, consent } = (req.body ?? {}) as { token?: unknown; consent?: unknown };
+  const { token, consent, phone } = (req.body ?? {}) as { token?: unknown; consent?: unknown; phone?: unknown };
 
   if (!token || typeof token !== "string") {
     return res.status(400).json({ ok: false, error: "token이 필요합니다" });
   }
   if (typeof consent !== "boolean") {
     return res.status(400).json({ ok: false, error: "consent는 boolean이어야 합니다" });
+  }
+  const withPhone = isPhoneRequired() && phone !== undefined;
+  const phoneNumber = withPhone ? toKakaoPhone(phone) : null;
+  if (withPhone && !phoneNumber) {
+    return res.status(400).json({ ok: false, error: PHONE_ERROR });
   }
 
   // JWT에서 이메일 추출
@@ -47,6 +60,16 @@ export default withHandler({ method: "POST", cors: {}, rateLimit: "kakao", handl
   const user = (await kv.get(`user:${email}`)) as KakaoUser | null;
   if (!user) {
     return res.status(404).json({ ok: false, error: "사용자를 찾을 수 없습니다" });
+  }
+
+  if (phoneNumber) {
+    if (isUserAccessDenied(user)) return res.status(403).json({ ok: false, error: "접근 권한이 없습니다" });
+    // 이미 번호가 있거나 묻지 않은 회원이면 번호는 두고 마케팅 선택만 저장한다
+    if (needsPhone(user, email)) {
+      user.phoneNumber = phoneNumber;
+      user.phoneSource = "manual";
+      delete user.needsPhone;
+    }
   }
 
   user.consentMarketing = consent;

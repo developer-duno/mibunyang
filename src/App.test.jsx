@@ -6,7 +6,7 @@
  * 핵심 동작(렌더링, 프로필 변경, 탭 전환, 에러 표시)을 검증합니다.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, act, waitFor } from "@testing-library/react";
+import { render, screen, act, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // --- 팩토리 함수: 테스트용 아파트 데이터 ---
@@ -393,6 +393,160 @@ describe("App 통합 테스트", () => {
       } finally {
         vi.unstubAllGlobals();
       }
+    });
+
+    // 2u 세션571 — 가입 직후 번호 칸. 자동 확인(verify) 답의 needsPhone 이 창을 연다
+    describe("가입 직후 번호 칸", () => {
+      const WELCOME = { name: "휴대폰 번호 입력" };
+      /** 서버 답 — 시험마다 바꾼다 @type {Record<string, any>} */
+      let replies;
+      /** @type {any} */
+      let fetchSpy;
+      beforeEach(() => {
+        localStorage.setItem("authToken", "t");
+        mockFetch.mockResolvedValue({ data: makeTestApartments(), dataUpdatedAt: null });
+        replies = {
+          "/api/auth/verify": { ok: true, user: { email: "a@test.com", needsPhone: true } },
+          "/api/auth/logout": { ok: true },
+          "/api/auth/kakao-consent": { ok: true },
+        };
+        fetchSpy = vi.fn(async (/** @type {any} */ url) => {
+          const body = await (replies[String(url)] ?? { ok: false });
+          return { ok: true, status: 200, json: async () => body };
+        });
+        vi.stubGlobal("fetch", fetchSpy);
+      });
+      afterEach(() => {
+        window.history.pushState(null, "", "/");
+        vi.unstubAllGlobals();
+      });
+      const calls = (/** @type {string} */ path) =>
+        fetchSpy.mock.calls.filter((/** @type {any[]} */ [u]) => String(u) === path);
+      const recheck = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+      const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+
+      it("자동 확인이 「번호 필요」를 주면 환영 창이 뜨고, 주지 않으면 안 뜬다", async () => {
+        replies["/api/auth/verify"] = { ok: true, user: { email: "a@test.com" } };
+        render(<App />);
+        await flush();
+        expect(screen.queryByRole("dialog", WELCOME)).toBeNull();
+        replies["/api/auth/verify"] = { ok: true, user: { email: "a@test.com", needsPhone: true } };
+        await recheck();
+        expect(await screen.findByRole("dialog", WELCOME)).toBeInTheDocument();
+      });
+
+      it("번호를 저장하면 닫히고, 저장 전에 떠난 옛 확인 답이 늦게 와도 다시 뜨지 않는다", async () => {
+        const user = userEvent.setup();
+        render(<App />);
+        await user.type(await screen.findByLabelText("휴대폰 번호 (필수)"), "010-0000-0000");
+        await user.click(screen.getByRole("button", { name: "시작하기" }));
+        await waitFor(() => expect(screen.queryByRole("dialog", WELCOME)).toBeNull());
+        expect(JSON.parse(calls("/api/auth/kakao-consent")[0][1].body)).toEqual({
+          token: "t",
+          consent: false,
+          phone: "010-0000-0000",
+        });
+        await recheck();
+        await flush();
+        expect(screen.queryByRole("dialog", WELCOME)).toBeNull();
+      });
+
+      it("저장이 실패하면 닫지 않는다", async () => {
+        const user = userEvent.setup();
+        replies["/api/auth/kakao-consent"] = { ok: false };
+        render(<App />);
+        await user.type(await screen.findByLabelText("휴대폰 번호 (필수)"), "010-0000-0000");
+        await user.click(screen.getByRole("button", { name: "시작하기" }));
+        expect(await screen.findByRole("alert")).toHaveTextContent("저장하지 못했어요");
+        expect(screen.getByRole("dialog", WELCOME)).toBeInTheDocument();
+      });
+
+      it("로그아웃을 누르면 로그아웃되고 창이 닫힌다", async () => {
+        const user = userEvent.setup();
+        render(<App />);
+        const dialog = await screen.findByRole("dialog", WELCOME);
+        await user.click(within(dialog).getByRole("button", { name: "로그아웃" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(calls("/api/auth/logout")).toHaveLength(1);
+        expect(localStorage.getItem("authToken")).toBeNull();
+      });
+
+      it("회원 탈퇴를 누르면 확인 창이 환영 창 위에 뜨고, '그대로 이용하기'면 환영 창으로 돌아온다", async () => {
+        const user = userEvent.setup();
+        render(<App />);
+        const welcome = await screen.findByRole("dialog", WELCOME);
+        await user.type(screen.getByLabelText("휴대폰 번호 (필수)"), "010-00");
+        await user.click(within(welcome).getByRole("button", { name: "회원 탈퇴" }));
+        const leave = screen.getByRole("dialog", { name: "회원 탈퇴 확인" });
+        // 층 번호가 같으므로 뒤에 그려진 쪽이 위다
+        expect(leave.style.zIndex).toBe(welcome.style.zIndex);
+        expect(welcome.compareDocumentPosition(leave) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        await user.click(screen.getByRole("button", { name: "그대로 이용하기" }));
+        expect(screen.queryByRole("dialog", { name: "회원 탈퇴 확인" })).toBeNull();
+        expect(screen.getByRole("dialog", WELCOME)).toBeInTheDocument();
+        expect(screen.getByLabelText("휴대폰 번호 (필수)")).toHaveValue("010-00");
+        // 다시 눌러 탈퇴하면 #954 의 탈퇴 길 그대로
+        await user.click(within(welcome).getByRole("button", { name: "회원 탈퇴" }));
+        await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+        expect(sessionStorage.getItem("kakao_oauth_leave")).toMatch(/^[0-9a-f]{32}$/);
+      });
+
+      it.each([
+        ["탈퇴가 끝나면 안 뜬다", { ok: true }, false],
+        ["탈퇴가 실패하면 그때 뜬다", { ok: false, error: "탈퇴 실패" }, true],
+      ])("탈퇴로 돌아온 「탈퇴 처리 중...」 동안에는 띄우지 않는다 — %s", async (_name, answer, shownAfter) => {
+        let finish = (/** @type {any} */ _v) => {};
+        replies["/api/auth/kakao-leave"] = new Promise((r) => (finish = r));
+        sessionStorage.setItem("kakao_oauth_state", "s1");
+        sessionStorage.setItem("kakao_oauth_leave", "s1");
+        window.history.pushState(null, "", "/oauth/kakao/callback?code=auth-code&state=s1");
+        render(<App />);
+        await waitFor(() => expect(calls("/api/auth/verify").length).toBeGreaterThan(0));
+        await flush();
+        expect(screen.getByText("탈퇴 처리 중...")).toBeInTheDocument();
+        expect(screen.queryByRole("dialog")).toBeNull();
+        await act(async () => finish(answer));
+        await waitFor(() => expect(screen.queryByText("탈퇴 처리 중...")).toBeNull());
+        await flush();
+        expect(screen.queryByRole("dialog", WELCOME) !== null).toBe(shownAfter);
+      });
+
+      it("카카오에서 탈퇴를 취소하고 돌아오면 다시 뜬다", async () => {
+        sessionStorage.setItem("kakao_oauth_state", "s1");
+        sessionStorage.setItem("kakao_oauth_leave", "s1");
+        window.history.pushState(null, "", "/oauth/kakao/callback?error=access_denied&state=s1");
+        render(<App />);
+        expect(await screen.findByRole("dialog", WELCOME)).toBeInTheDocument();
+      });
+
+      it("가입 응답에 「번호 필요」가 있으면 번호 칸 창 하나만 뜨고, 로그아웃해도 옛 창이 남지 않는다", async () => {
+        const user = userEvent.setup();
+        localStorage.clear();
+        replies["/api/auth/kakao"] = {
+          ok: true,
+          token: "t2",
+          refreshToken: "r2",
+          user: { email: "a@test.com", name: "가", affiliation: "", needsPhone: true },
+          isNew: true,
+          needsMarketingConsent: true,
+          consentMarketing: null,
+        };
+        sessionStorage.setItem("kakao_oauth_state", "s1");
+        window.history.pushState(null, "", "/oauth/kakao/callback?code=auth-code&state=s1");
+        render(<App />);
+        const dialog = await screen.findByRole("dialog", WELCOME);
+        expect(screen.getAllByRole("dialog")).toHaveLength(1);
+        await user.click(within(dialog).getByRole("button", { name: "로그아웃" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      });
+
+      it("세션이 끝나면(다른 기기에서 탈퇴 등) 창도 닫힌다", async () => {
+        render(<App />);
+        await screen.findByRole("dialog", WELCOME);
+        replies["/api/auth/verify"] = { ok: false };
+        await recheck();
+        await waitFor(() => expect(screen.queryByRole("dialog", WELCOME)).toBeNull());
+      });
     });
 
     it("메뉴 '문의' 클릭 시 문의 모달이 열리고 탭은 목록 그대로다", async () => {

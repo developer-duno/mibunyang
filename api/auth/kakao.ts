@@ -3,6 +3,7 @@ import { createToken, createRefreshToken, isAdminEmail } from "../_lib/auth.js";
 import { withHandler } from "../_lib/handler.js";
 import { resolveKakaoUser } from "../_lib/kakaoOAuth.js";
 import { isUserAccessDenied } from "../_lib/userAccess.js";
+import { isPhoneRequired, needsPhone } from "../_lib/phoneRequired.js";
 
 /**
  * 카카오 OAuth 콜백 — 인가 코드 교환 + KV 사용자 조회/생성 + JWT 발급
@@ -18,6 +19,8 @@ type KakaoUser = {
   status?: string;
   profileImage?: string | null;
   phoneNumber?: string | null;       // 카카오 비즈앱 심사 완료 후 채워짐 (그 전까지 null)
+  needsPhone?: boolean;              // 가입 때 카카오가 번호를 안 줬다 → 번호 칸을 띄운다 (KAKAO_PHONE_REQUIRED)
+  phoneSource?: "manual";            // 손님이 번호 칸에 직접 적은 번호 (카카오가 준 번호에는 없다)
   consentMarketing?: boolean | null; // null=아직 선택 안 함, true=동의, false=거부
   consentMarketingAt?: string | null;
   createdAt?: string;
@@ -141,11 +144,14 @@ export default withHandler({ method: "POST", cors: {}, rateLimit: "kakao", handl
         consentMarketing: null,        // 신규: 아직 선택 안 함 → 프론트에서 팝업 표시
         consentMarketingAt: null,
         createdAt: new Date().toISOString(),
+        ...(isPhoneRequired() && !kakaoPhone && { needsPhone: true }),
       };
       await kv.set(`user:${emailNorm}`, user);
-    } else if (user && kakaoPhone && !user.phoneNumber) {
-      // 기존 사용자 전화번호 업데이트 (비즈앱 심사 후 새로 받아온 경우)
+    } else if (user && kakaoPhone && (!user.phoneNumber || user.phoneSource === "manual")) {
+      // 기존 사용자 전화번호 업데이트 (비즈앱 심사 후 새로 받아온 경우) — 손으로 적은 번호보다 카카오 번호가 이긴다
       user.phoneNumber = kakaoPhone;
+      delete user.phoneSource;
+      delete user.needsPhone;
       if (recordKey === `user:${emailNorm}`) {
         await kv.set(recordKey, user, { xx: true }); // 그사이 탈퇴한 기록을 되살리지 않는다
       } else {
@@ -184,7 +190,7 @@ export default withHandler({ method: "POST", cors: {}, rateLimit: "kakao", handl
       ok: true,
       token,
       refreshToken,
-      user: { email: emailNorm, name: user!.name, affiliation: user!.affiliation || "" },
+      user: { email: emailNorm, name: user!.name, affiliation: user!.affiliation || "", ...(needsPhone(user, emailNorm) && { needsPhone: true }) },
       ...(role !== "user" && { role }),
       isNew,                                         // 프론트에서 신규 여부 판별 (마케팅 동의 팝업)
       // 동의 미선택 = boolean 이 아닌 모든 값. 신규(null) + 레거시 사용자(필드 자체 없음 → undefined)

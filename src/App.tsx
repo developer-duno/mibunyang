@@ -387,6 +387,21 @@ export default function App() {
   const [leaveOpen, setLeaveOpen] = useState(false);
   const openLeave = useCallback(() => setLeaveOpen(true), []);
   const closeLeave = useCallback(() => setLeaveOpen(false), []);
+  // ── 가입 직후 번호 칸 — 로그인·자동 확인 답에 「번호 필요」가 실린 동안 환영 창을 띄운다 ──
+  // 로그아웃·탈퇴로 authUser 가 비면 저절로 닫힌다. 카카오에서 돌아와 처리하는 동안(로그인·탈퇴)에는 띄우지 않는다.
+  // 저장한 뒤에는 저장 전에 떠난 확인 답이 늦게 와도 다시 띄우지 않는다.
+  const [phoneSaved, setPhoneSaved] = useState(false);
+  const askPhone =
+    auth.authUser?.needsPhone === true && isLoggedIn && !admin.adminLoggedIn && !phoneSaved && tab !== "kakaoCallback";
+  const submitWelcome = useCallback(
+    async (consent: boolean, phone?: string) => {
+      const saved = await submitConsent(consent, phone);
+      if (saved && phone) setPhoneSaved(true);
+      return saved;
+    },
+    [submitConsent]
+  );
+
   // 콜백이 탈퇴 표시를 바로 지우므로 첫 그리기 때 한 번만 읽어 둔다
   const [leaveReturning] = useState(isLeaveReturn);
 
@@ -948,7 +963,15 @@ export default function App() {
       />
 
       {/* 마케팅 수신 동의 모달 (카카오 신규 가입 직후) */}
-      <MarketingConsentModal open={consentOpen} onSubmit={submitConsent} submitting={consentSubmitting} />
+      <MarketingConsentModal
+        open={consentOpen || askPhone}
+        onSubmit={submitWelcome}
+        submitting={consentSubmitting}
+        needsPhone={askPhone}
+        initialConsent={consentMarketing === true}
+        onLogout={handleLogout}
+        onLeave={openLeave}
+      />
 
       {/* 회원 탈퇴 확인 — 도움말 패널은 transform 이 걸려 있어 그 안에 두면 화면 전체를 못 덮는다 */}
       <LeaveConfirmModal

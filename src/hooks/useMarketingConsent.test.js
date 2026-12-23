@@ -54,6 +54,40 @@ describe("useMarketingConsent", () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith("마케팅 수신에 동의하셨습니다"));
   });
 
+  // 번호 칸 (2u 세션571)
+  it("번호가 있으면 같이 보내고 성공을 돌려준다", async () => {
+    localStorage.setItem("authToken", "tok-1");
+    globalThis.fetch = /** @type {any} */ (vi.fn().mockResolvedValue({ json: async () => ({ ok: true }) }));
+    const { result } = renderHook(() => useMarketingConsent(vi.fn()));
+    let ok;
+    await act(async () => {
+      ok = await result.current.submitConsent(true, "010-0000-0000");
+    });
+    expect(ok).toBe(true);
+    const body = /** @type {any} */ (globalThis.fetch).mock.calls[0][1].body;
+    expect(JSON.parse(body)).toEqual({ token: "tok-1", consent: true, phone: "010-0000-0000" });
+    expect(result.current.consentMarketing).toBe(true);
+  });
+
+  it.each([
+    ["서버가 거절", "tok-1", () => Promise.resolve({ json: async () => ({ ok: false }) })],
+    ["서버에 안 닿음", "tok-1", () => Promise.reject(new Error("net"))],
+    ["토큰이 사라짐", "", () => Promise.reject(new Error("부르면 안 된다"))],
+  ])("번호 저장 실패(%s)는 토스트 없이 실패를 돌려준다 — 안내는 창 안에서 한다", async (_name, token, reply) => {
+    if (token) localStorage.setItem("authToken", token);
+    globalThis.fetch = /** @type {any} */ (vi.fn(reply));
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useMarketingConsent(showToast));
+    let ok;
+    await act(async () => {
+      ok = await result.current.submitConsent(true, "010-0000-0000");
+    });
+    expect(ok).toBe(false);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(result.current.consentSubmitting).toBe(false);
+    expect(result.current.consentMarketing).toBeNull();
+  });
+
   it("consent=false 면 거부 토스트를 보여주고 닫는다 (D3 — 토글 피드백)", async () => {
     localStorage.setItem("authToken", "tok-1");
     globalThis.fetch = /** @type {any} */ (vi.fn().mockResolvedValue({ json: async () => ({ ok: true }) }));

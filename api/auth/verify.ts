@@ -2,6 +2,7 @@ import { kv } from "../_lib/redis.js";
 import { verifyToken, createToken, createRefreshToken, verifyRefreshToken, isAdminEmail } from "../_lib/auth.js";
 import { isBlacklisted, blacklistToken } from "../_lib/tokenBlacklist.js";
 import { isUserAccessDenied } from "../_lib/userAccess.js";
+import { needsPhone } from "../_lib/phoneRequired.js";
 import { withHandler } from "../_lib/handler.js";
 
 type UserRecord = {
@@ -9,6 +10,8 @@ type UserRecord = {
   name?: string;
   status?: string;
   role?: string;
+  needsPhone?: boolean;
+  phoneNumber?: string | null;
 };
 
 // 접근 거부 판정(user 부재 또는 rejected/pending/suspended)은 adminAuth 와 공유하는 단일 출처
@@ -53,7 +56,13 @@ async function handleRefresh(req: any, res: any) {
   );
   const newRefreshToken = createRefreshToken(payload.email);
 
-  res.json({ ok: true, token, refreshToken: newRefreshToken, user: { email: payload.email, name: user?.name }, role });
+  res.json({
+    ok: true,
+    token,
+    refreshToken: newRefreshToken,
+    user: { email: payload.email, name: user?.name, ...(needsPhone(user, payload.email) && { needsPhone: true }) },
+    role,
+  });
 }
 
 /** 기본: access token 검증 */
@@ -72,8 +81,9 @@ async function handleVerify(req: any, res: any) {
     return res.status(401).json({ ok: false, error: "로그아웃된 토큰입니다" });
   }
 
+  let user: UserRecord | null;
   try {
-    const user = (await kv.get(`user:${payload.email}`)) as UserRecord | null;
+    user = (await kv.get(`user:${payload.email}`)) as UserRecord | null;
     if (isUserAccessDenied(user)) {
       return res.status(403).json({ ok: false, reason: "revoked", error: "접근 권한이 없습니다" });
     }
@@ -83,7 +93,8 @@ async function handleVerify(req: any, res: any) {
 
   res.json({
     ok: true,
-    user: { email: payload.email, name: payload.name },
+    // 새로 고침·탈퇴하러 갔다가 돌아온 뒤에도 번호 칸을 다시 띄운다
+    user: { email: payload.email, name: payload.name, ...(needsPhone(user, payload.email) && { needsPhone: true }) },
     ...(payload.role ? { role: payload.role } : {}),
   });
 }
