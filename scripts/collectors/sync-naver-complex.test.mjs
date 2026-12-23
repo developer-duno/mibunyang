@@ -863,6 +863,15 @@ describe("readWithRetry — 응답이 안 왔을 때만 다시 읽는다", () =>
   });
 });
 
+/**
+ * 어느 시험 단지와도 안 이어지는 활성 매물 1건 — 활성 매물이 통째로 0건이면 회차가 멈추므로(2u 세션574),
+ * 「이 단지엔 매물이 없다」를 보는 시험은 빈 표 대신 이 행을 넣는다.
+ */
+const UNRELATED_ARTICLE = {
+  article_no: "0-OTHER", complex_no: "CX-OTHER", area1_m2: null, area2_m2: null, direction: null, building_name: null,
+  trade_type_name: null, floor_info: null, numeric_maintenance_cost: null, last_seen_at: null,
+};
+
 // ── 반만 읽고 쓰지 않기 — 실전 경로(main()) (세션555) ────────────────
 // 2026-12-14 회차가 아파트 재조회 자리에서 응답 없이 멈췄다. 제한만 걸면 읽은 데까지로 계산해 적은 값을 쓰므로,
 // 끝내 못 읽으면 회차를 실패로 끝내고 그 자리 뒤의 쓰기는 0 이어야 한다.
@@ -942,6 +951,10 @@ describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
     expect(new Set(db.reads.map((q) => q.name))).toEqual(
       new Set(["complexes", "heating", "complex_links", "apartments", "articles", "재조회-매물수", "complex_price_history", "재조회-naver"]));
     for (const q of [...db.reads, ...db.writes]) expect(q.signal, q.name).toBeInstanceOf(AbortSignal);
+    // 2u 세션574: 매물 확인 시각 재료 — 이 칸들을 안 읽으면 날짜가 전부 비워진다(가짜 DB 는 select 를 안 거른다)
+    const cols = (/** @type {string} */ n) => db.reads.find((q) => q.name === n).cols;
+    expect(cols("articles")).toMatch(/\blast_seen_at\b/);
+    expect(cols("재조회-매물수")).toMatch(/\bnaver_fetched_at\b/);
   });
 
   it("매물 둘째 쪽이 한 번 끊겨도 다시 읽어 매물 수가 온전하다", async () => {
@@ -966,6 +979,16 @@ describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
     const keys = ["floor_area_ratio", "naver_sell_count", "naver_nearby_median", "avg_maintenance_cost"];
     expect(keys.filter((k) => k in row)).toEqual(written);
     expect(recordCollectorRun).toHaveBeenCalledWith("sync-naver", expect.objectContaining({ status: "failure" }));
+  });
+
+  it.each([
+    ["complexes", "complexes 조회 실패: 0건"],
+    ["articles", "articles 통합 조회 실패: 활성 매물 0건"],
+  ])("%s 가 오류 없이 0건으로 읽히면 throw + failure 기록 + 쓰기 0 (전 단지 확인 시각을 지우지 않는다 — 2u 세션574)", async (name, message) => {
+    const db = makeDb((q) => (q.name === name ? { data: [], error: null } : undefined));
+    await expect(run()).rejects.toThrow(message);
+    expect(db.writes).toEqual([]);
+    expect(recordCollectorRun).toHaveBeenCalledWith("sync-naver", expect.objectContaining({ status: "failure", errorMessage: message }));
   });
 
   it("매물 첫 쪽만 읽고 둘째 쪽에서 DB 오류(칸 없음) → 다시 읽지 않고 throw · 1,000건으로 계산한 값을 쓰지 않는다", async () => {
@@ -1273,23 +1296,29 @@ describe("main() recordCollectorRun 편입", () => {
     );
   });
 
-  it("정상 종료(빈 데이터) → status=success / ok=0 / fail=0 기록", async () => {
-    // 모든 select·eq·not·order·limit 체인이 빈 배열로 resolve → 4 Phase 전부 통과, throw 없음.
+  it("정상 종료(쓸 것 없음) → status=success / ok=0 / fail=0 기록", async () => {
+    // 단지·매물은 서로 안 이어지는 1건씩(0건이면 회차가 멈춘다 — 2u 세션574), 나머지 표는 빈 배열 → 4 Phase 전부 통과, throw 없음.
     // 페이지 읽기는 전부 fetchAllPages 커서 경로(세션555 — 시간 제한·다시 읽기 때문에 selectAll 을 안 쓴다).
     // → .not() 도 체인 가능해야 한다(뒤에 .order().limit() 이 붙는다).
     const emptyResult = { data: [], error: null };
-    const emptyChain = {
-      select: () => emptyChain,
-      eq: () => emptyChain,
-      not: () => emptyChain,
-      abortSignal: () => emptyChain,
-      range: () => Promise.resolve(emptyResult),
-      order: () => emptyChain,
-      limit: () => Promise.resolve(emptyResult),
-      gt: () => Promise.resolve(emptyResult),
-      lt: () => Promise.resolve(emptyResult),
+    /** @type {Record<string, any[]>} */
+    const firstPage = { complexes: [{ complex_no: "C1", complex_name: "아무단지" }], articles: [UNRELATED_ARTICLE] };
+    const chainOf = (/** @type {string} */ table) => {
+      /** @type {any} */
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        not: () => chain,
+        abortSignal: () => chain,
+        range: () => Promise.resolve(emptyResult),
+        order: () => chain,
+        limit: () => Promise.resolve({ data: firstPage[table] ?? [], error: null }),
+        gt: () => Promise.resolve(emptyResult),
+        lt: () => Promise.resolve(emptyResult),
+      };
+      return chain;
     };
-    getMibuyangSupabase.mockReturnValue(/** @type {any} */ ({ from: () => emptyChain }));
+    getMibuyangSupabase.mockReturnValue(/** @type {any} */ ({ from: chainOf }));
 
     await main();
     expect(recordCollectorRun).toHaveBeenCalledWith(
@@ -1314,7 +1343,7 @@ describe("Phase 1 거리 게이트 — 실전 경로(main()) 회귀 가드", () 
   /**
    * 테이블별로 라우팅하는 fake Supabase. complexes/apartments 는 지정한 행을 그대로 돌려주고
    * (selectAll 커서는 1페이지 미만이면 그 즉시 종료하므로 order/limit 인자는 무시해도 무방),
-   * 그 외(articles/complex_price_history 등)는 전부 빈 배열 — Phase 2~4 가 자연히 무동작(집계가
+   * articles 는 무관한 1건(0건이면 회차가 멈춘다), 그 외(complex_price_history 등)는 빈 배열 — Phase 2~4 가 자연히 무동작(집계가
    * 비어 write 0건)이 되어 Phase 1 만 격리해서 본다. complex_links 는 range() 에서 error 를
    * 반환해 이름 유사도 폴백을 유도한다(이 레포 DB 의 실제 상태와 동일 — complex_links 미존재).
    *
@@ -1336,7 +1365,8 @@ describe("Phase 1 거리 게이트 — 실전 경로(main()) 회귀 가드", () 
     const rowsFor = (t) => {
       if (t === "complexes") return complexes;
       if (t === "apartments") return apartments;
-      return []; // articles / complex_price_history 등 — 이 테스트에선 전부 무관(Phase2~4 무동작 유도)
+      if (t === "articles") return [UNRELATED_ARTICLE];
+      return []; // complex_price_history 등 — 이 테스트에선 전부 무관(Phase2~4 무동작 유도)
     };
 
     const chain = {
@@ -1547,7 +1577,7 @@ describe("전용률 유입 게이트 + 미분양률 클램프 — 실전 경로(
    * 구분하지 않고 테이블명으로만 라우팅되므로 무관).
    * @param {{ complexes: any[]; apartments: any[]; articles?: any[] }} data
    */
-  function makeExclSb({ complexes, apartments, articles = [] }) {
+  function makeExclSb({ complexes, apartments, articles = [UNRELATED_ARTICLE] }) {
     /** @type {Array<{ id: string; row: Record<string, unknown> }>} */
     const updateCalls = [];
     /** @type {string | null} */
@@ -1730,7 +1760,7 @@ describe("세션589 짝 짓기 게이트 — Phase 1(N2)·Phase 4(N1·V6) 실전
   });
 
   /** @param {{ complexes: any[]; apartments: any[]; articles?: any[] }} data */
-  function makeSb({ complexes, apartments, articles = [] }) {
+  function makeSb({ complexes, apartments, articles = [UNRELATED_ARTICLE] }) {
     /** @type {Array<{ id: string; row: Record<string, unknown> }>} */
     const updateCalls = [];
     /** @type {string | null} */
@@ -1952,5 +1982,77 @@ describe("세션589 짝 짓기 게이트 — Phase 1(N2)·Phase 4(N1·V6) 실전
     getMibuyangSupabase.mockReturnValue(/** @type {any} */ (sb));
     await main({ now: NOW });
     expect(sellWrites(updateCalls, "apt-3")).toEqual([]);
+  });
+
+  // ── 매물 확인 시각(2u 세션574) ─────────────────────────────
+  // naver_fetched_at = 고른 단지 활성 매물의 last_seen_at 최댓값. 옛 Phase 3 은 작업 시각을 적어, 수집이 멈춘 뒤에도
+  // 화면에 매일 오늘 날짜가 찍혔다(사장님 결정 2026-12-24 「가」).
+  /** 매매 매물 — last_seen_at 을 하나씩 준다. @param {string} no @param {Array<string | null>} seen */
+  const seenSells = (no, seen) => sells(no, seen.length).map((a, i) => ({ ...a, last_seen_at: seen[i] }));
+  const dateWrites = (/** @type {Array<{ id: string; row: Record<string, unknown> }>} */ calls, /** @type {string} */ id) =>
+    calls.filter((u) => u.id === id && "naver_fetched_at" in u.row).map((u) => u.row.naver_fetched_at);
+  /** @param {any[]} complexes @param {any[]} apartments @param {any[]} articles */
+  const runDates = async (complexes, apartments, articles) => {
+    const { sb, updateCalls } = makeSb({ complexes, apartments, articles });
+    getMibuyangSupabase.mockReturnValue(/** @type {any} */ (sb));
+    await main({ now: NOW });
+    return updateCalls;
+  };
+  const D01 = "2026-12-01T03:00:00.123456+00:00";
+  const D10 = "2026-12-10T03:00:00+00:00";
+  const D14 = "2026-12-14T03:00:00.5+00:00";
+
+  it("확인 시각 ① 고른 단지 매물 last_seen_at 의 최댓값(첫 행도 끝 행도 아님 · 빈칸은 건너뜀) — 더 늦은 남의 단지 것은 안 쓴다", async () => {
+    const calls = await runDates(
+      [cpx("CX-own", "평촌롯데캐슬", 0.001, { use_approve_ymd: "20190101" }), cpx("CX-far", "평촌롯데캐슬", 0.004)],
+      [{ ...apt("apt-r", "평촌롯데캐슬", "201906"), naver_fetched_at: "2026-12-24T19:00:00+00:00" }],
+      [...seenSells("CX-own", [D01, D14, null, D10]), ...seenSells("CX-far", ["2026-12-20T03:00:00+00:00"])],
+    );
+    // Phase 3 도 이 아파트를 쓰지만(건축연도) 날짜는 Phase 2 의 한 번뿐이다
+    expect(merged(calls, "apt-r").naver_build_year).toBe(2019);
+    expect(dateWrites(calls, "apt-r")).toEqual([D14]);
+  });
+
+  it("확인 시각 ② 매물 수가 그대로여도 날짜가 다르면 쓰고, 같은 시각이면(표기만 달라도) 안 쓴다", async () => {
+    const same = { ...apt("apt-r", "평촌롯데캐슬", "201906"), naver_sell_count: 2, naver_jeonse_count: 0, naver_wolse_count: 0 };
+    const changed = await runDates([cpx("CX-own", "평촌롯데캐슬", 0.001)], [{ ...same, naver_fetched_at: D10 }], seenSells("CX-own", [D14, D01]));
+    expect(dateWrites(changed, "apt-r")).toEqual([D14]);
+    expect(sellWrites(changed, "apt-r")).toEqual([]);
+    const equal = await runDates([cpx("CX-own", "평촌롯데캐슬", 0.001)], [{ ...same, naver_fetched_at: "2026-12-14T03:00:00.500Z" }], seenSells("CX-own", [D14, D01]));
+    expect(dateWrites(equal, "apt-r")).toEqual([]);
+  });
+
+  it.each([
+    ["후보는 있으나 통과 없음(500m 밖)", [cpx("CX-far", "평촌롯데캐슬", 0.006)], seenSells("CX-far", [D14])],
+    ["후보 자체가 없음(이름이 전혀 다름)", [cpx("CX-x", "전혀다른이름", 0.001)], seenSells("CX-x", [D14])],
+    ["고른 단지의 활성 매물이 0건", [cpx("CX-own", "평촌롯데캐슬", 0.001)], [UNRELATED_ARTICLE]],
+    ["고른 단지 매물에 확인 시각이 하나도 없음", [cpx("CX-own", "평촌롯데캐슬", 0.001)], seenSells("CX-own", [null])],
+  ])("확인 시각 ③ %s → null 로 비우고, 이미 null 이면 안 쓴다", async (_label, complexes, articles) => {
+    const old = { ...apt("apt-r", "평촌롯데캐슬", "201906"), naver_sell_count: 1, naver_jeonse_count: 0, naver_wolse_count: 0 };
+    const calls = await runDates(complexes, [{ ...old, naver_fetched_at: "2026-12-24T19:00:00+00:00" }], articles);
+    expect(dateWrites(calls, "apt-r")).toEqual([null]);
+    expect(sellWrites(calls, "apt-r"), "매물 수 칸은 지우지 않는다").toEqual([]);
+    expect(dateWrites(await runDates(complexes, [{ ...old, naver_fetched_at: null }], articles), "apt-r")).toEqual([]);
+  });
+
+  it.each([
+    ["전세", { naver_jeonse_count: 3 }],
+    ["월세", { naver_wolse_count: 3 }],
+  ])("확인 시각 ④ %s 매물만 있는 단지도 그 매물의 마지막 확인 시각을 쓴다", async (trade, count) => {
+    const only = seenSells("CX-own", [D01, D14, D10]).map((a) => ({ ...a, trade_type_name: trade }));
+    const calls = await runDates([cpx("CX-own", "평촌롯데캐슬", 0.001)], [apt("apt-r", "평촌롯데캐슬", "201906")], only);
+    expect(dateWrites(calls, "apt-r")).toEqual([D14]);
+    const written = sellWrites(calls, "apt-r").map((u) => u.row);
+    expect(written).toEqual([expect.objectContaining(count)]);
+    expect(written[0]).not.toHaveProperty("naver_sell_count");
+  });
+
+  it("Phase 3 — 주변 단지 수만 있으면 여전히 건너뛰고, 다른 값이 하나라도 있으면 쓰되 작업 시각은 안 적는다", async () => {
+    const only = await runDates([cpx("C-A", "아무단지", 0.001)], [apt("apt-y", "전혀다른이름", null)], [UNRELATED_ARTICLE]);
+    expect(only.filter((u) => u.id === "apt-y")).toEqual([]);
+    const more = await runDates([cpx("C-A", "아무단지", 0.001, { use_approve_ymd: "20010101" })], [apt("apt-y", "전혀다른이름", null)], [UNRELATED_ARTICLE]);
+    const row = merged(more, "apt-y");
+    expect(row).toMatchObject({ naver_nearby_count: 1, naver_build_year: 2001 });
+    expect(row).not.toHaveProperty("naver_fetched_at");
   });
 });

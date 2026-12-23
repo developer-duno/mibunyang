@@ -7,7 +7,7 @@
 //  - 점수·등급 낱말이 섞여 들어온다 · 빈칸 글자(미수집·위치 확인 중)가 실린다.
 // 기대 글자의 출처 = 화면 부품이 그린 DOM(아래 refSections) — 손으로 적은 기대값이 아니다.
 // 픽스처 = public/data/apartments.json(2026-10-27T18:08Z) 에서 scratchpad pick.mjs 로 뽑음 — 행마다 뽑은 까닭은 보고서.
-import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from "vitest";
 import { render, cleanup, fireEvent } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import FIX from "./aptStaticBody.fixture.json";
@@ -21,7 +21,7 @@ import {
   PricePositionBox,
 } from "@/components/detail/PricePositionBox";
 import { AreaTradeTable, areaTableRows, areaTableHead } from "@/components/detail/AreaTradeTable";
-import { NaverListingLine } from "@/components/detail/NaverListingLine";
+import { NaverListingLine, NAVER_LISTING_SHOW_DAYS } from "@/components/detail/NaverListingLine";
 import { DistanceDots, fmtDist, parseKmText } from "@/components/charts/DistanceDots";
 import { SchoolInfo } from "@/components/detail/SchoolInfo";
 import { PresaleTimeline, isMoveInPast, fmtRate } from "@/components/charts/PresaleTimeline";
@@ -69,6 +69,14 @@ import { parseCompletionMonth } from "@/scoring/scorePrice";
 const APTS = FIX.data;
 /** 시험 PC 시간대(분) — 부품은 브라우저 시간대로 날짜를 그린다. 사본 기본값(KST)은 따로 시험한다. */
 const LOCAL_TZ = -new Date().getTimezoneOffset();
+/**
+ * 「지금」을 픽스처를 뽑은 이튿날로 고정한다 — 네이버 매물 수는 확인한 지 30일이 지나면 숨으므로(2u 세션574),
+ * 진짜 시각으로 돌리면 픽스처 매물 줄이 양쪽 다 비어 같음 시험이 아무것도 안 맞댄다.
+ */
+vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-28T03:00:00Z") });
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 beforeAll(() => {
   // 분양 탭 PresaleInfo 의 청약홈 공식 일정은 실행 중 조회 — 정적 장엔 없다(못 받은 상태 = 정적과 같은 조건)
@@ -181,7 +189,7 @@ function refTrade(m) {
   cleanup();
   const nl = draw(<NaverListingLine apt={m} />);
   const line = txt(nl.querySelector('[data-testid="naver-listing-line"]'));
-  if (line) out.push(line.replace(/^네이버 매물 현황 /, "네이버 매물 현황: "));
+  if (line) out.push(line.replace(/^네이버 매물 현황 /, "네이버 매물 현황: ")); // 건축연도만이면 머리 없이 그대로
   cleanup();
   return out;
 }
@@ -550,12 +558,60 @@ describe("규칙 — 점수·등급 낱말이 픽스처 전 장에 없다", () =
   });
 });
 
-describe("수집 날짜 — 기본은 KST(빌드 시간대와 무관)", () => {
-  it("19:05 UTC 수집 = KST 다음 날", () => {
+describe("매물 확인 날짜 — 기본은 KST(빌드 시간대와 무관)", () => {
+  it("19:05 UTC 확인 = KST 다음 날", () => {
     const a = { naverSellCount: 3, naverFetchedAt: "2026-10-27T19:05:00+00:00" };
-    expect(N.naverListingTextNode(a)).toBe("매매 3건 (수집 10/28)");
-    expect(N.naverListingTextNode(a, 0)).toBe("매매 3건 (수집 10/27)");
+    expect(N.naverListingTextNode(a)).toBe("네이버 매물 현황: 매매 3건 (10/28 마지막 확인)");
+    expect(N.naverListingTextNode(a, 0)).toBe("네이버 매물 현황: 매매 3건 (10/27 마지막 확인)");
     expect(N.naverListingTextNode({ naverFetchedAt: "2026-10-27T19:05:00+00:00" })).toBeNull();
+  });
+});
+
+// 2u 세션574 (사장님 결정 2026-12-24 「가. 실제 날짜 + 30일 뒤 숨김」) — 화면 부품과 정적 본문이 같은 규칙인지
+describe("네이버 매물 수 — 확인한 지 30일까지만 (화면 = 정적 본문)", () => {
+  const SEEN = "2026-12-14T03:00:00+00:00";
+  const FULL = "네이버 매물 현황: 매매 21건 · 전세 3건 (12/14 마지막 확인) · 주변 단지 평균 건축연도 2008년";
+  const YEAR = "주변 단지 평균 건축연도 2008년";
+  /** @param {Record<string, unknown>} [f] */
+  const row = (f = {}) => ({
+    ...base,
+    naverSellCount: 21,
+    naverJeonseCount: 3,
+    naverWolseCount: null,
+    naverBuildYear: 2008,
+    naverFetchedAt: SEEN,
+    ...f,
+  });
+
+  it("두 벌의 보이는 기간이 같고 30일이다", () => {
+    expect(N.NAVER_LISTING_SHOW_DAYS).toBe(30);
+    expect(NAVER_LISTING_SHOW_DAYS).toBe(N.NAVER_LISTING_SHOW_DAYS);
+  });
+
+  it.each([
+    ["확인 10일 뒤", {}, "2026-12-24T03:00:00Z", FULL],
+    ["정확히 30일", {}, "2027-01-13T03:00:00Z", FULL],
+    ["30일 + 1분", {}, "2027-01-13T03:01:00Z", YEAR],
+    ["확인 시각이 40일 미래", {}, "2026-11-04T03:00:00Z", FULL],
+    ["확인 시각 없음", { naverFetchedAt: null }, "2026-12-24T03:00:00Z", YEAR],
+    ["못 읽는 확인 시각", { naverFetchedAt: "모름" }, "2026-12-24T03:00:00Z", YEAR],
+    ["매물 수 없음", { naverSellCount: null, naverJeonseCount: null }, "2026-12-24T03:00:00Z", YEAR],
+    ["30일 지남 + 건축연도 없음", { naverBuildYear: null }, "2027-01-14T03:00:00Z", null],
+  ])("%s", (_label, f, at, want) => {
+    const now = new Date(at);
+    const m = row(f);
+    expect(N.naverListingTextNode(m, LOCAL_TZ, now)).toBe(want);
+    const el = draw(<NaverListingLine apt={/** @type {any} */ (m)} now={now} />);
+    expect(txt(el).replace(/^네이버 매물 현황 /, "네이버 매물 현황: ")).toBe(want ?? "");
+    // 정적 장 절에도 같은 줄이 실린다 — now 를 buildAptSections 가 끝까지 넘긴다
+    const trade = N.buildAptSections(m, { now, tzOffsetMin: LOCAL_TZ }).find((s) => s.title === "실거래 비교");
+    const naverLines = (trade?.lines ?? []).map((l) => l.text).filter((t) => /네이버|주변 단지 평균/.test(t));
+    expect(naverLines).toEqual(want ? [want] : []);
+  });
+
+  it("픽스처 같음 시험이 빈 비교가 아니다 — 매물 수가 보이는 단지가 있다", () => {
+    const shown = APTS.filter((a) => N.naverListingTextNode(a)?.includes("마지막 확인"));
+    expect(shown.length).toBeGreaterThan(0);
   });
 });
 
