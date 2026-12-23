@@ -27,7 +27,7 @@ const {
   SIDO_CODE, MIN_SIMILARITY, REQUEST_DELAY,
   API_LIST_BASE, API_DETAIL_BASE,
   KAPT_MIN_INTERVAL_MS, KAPT_LIST_PAGE_SIZE, KaptResultError,
-  KAPT_TRANSIENT_RETRY_DELAYS_MS, KAPT_MAX_CONSECUTIVE_FAILS, createKaptFailureGate, kaptTransientRetryCount, isTransientResultCode,
+  KAPT_TRANSIENT_RETRY_DELAYS_MS, KAPT_MAX_CONSECUTIVE_FAILS, createKaptFailureGate, kaptTransientRetryCount, isTransientResultCode, pickHouseholds,
 } = await import("./_molit-api.mjs");
 const { sleep } = /** @type {any} */ (await import("./_shared.mjs"));
 
@@ -642,6 +642,31 @@ describe("K-apt 실제 호출 간격 — 가상 시계", () => {
     expect(gaps(calls)[0]).toBeGreaterThanOrEqual(3000);
     expect(gaps(calls)[1]).toBeGreaterThanOrEqual(10000);
   });
+});
+
+// 2026-12-23: kaptdaCnt 가 겹치는 면적 구간의 합이라 부풀어 온다 — 세 수집기가 같은 규칙으로 고른다
+describe("pickHouseholds — kaptdaCnt·hoCnt 로 세대수 고르기", () => {
+  /** @type {Array<[string, any, number | null]>} */
+  const cases = [
+    ["부푼 kaptdaCnt → 작은 쪽 hoCnt (송도글로벌파크베르디움)", { kaptdaCnt: "2306.0", hoCnt: "1153" }, 1153],
+    ["hoCnt 가 더 크면 kaptdaCnt", { kaptdaCnt: "920", hoCnt: "1000" }, 920],
+    ["숫자로 와도 같다", { kaptdaCnt: 2306.0, hoCnt: 1153 }, 1153],
+    ["소수는 정수로 자른다", { kaptdaCnt: "1153.7", hoCnt: "0" }, 1153],
+    ["kaptdaCnt=0 → hoCnt", { kaptdaCnt: "0", hoCnt: "249" }, 249],
+    ["kaptdaCnt=1 은 값이 아니다 → hoCnt", { kaptdaCnt: "1", hoCnt: "249" }, 249],
+    ["hoCnt=1 은 값이 아니다 → kaptdaCnt", { kaptdaCnt: "300", hoCnt: "1" }, 300],
+    ["hoCnt 누락 → kaptdaCnt", { kaptdaCnt: "300.0" }, 300],
+    ["kaptdaCnt null → hoCnt", { kaptdaCnt: null, hoCnt: "249" }, 249],
+    ["경계 2 는 값이다", { kaptdaCnt: "2", hoCnt: "0" }, 2],
+    ["0/1 → 없음", { kaptdaCnt: "0", hoCnt: "1" }, null],
+    ["숫자가 아닌 글자·빈 글자 → 없음", { kaptdaCnt: "abc", hoCnt: "" }, null],
+    ["빈 객체 → 없음", {}, null],
+    ["null → 없음", null, null],
+    ["undefined → 없음", undefined, null],
+  ];
+  for (const [label, item, expected] of cases) {
+    it(label, () => expect(pickHouseholds(item)).toBe(expected));
+  }
 });
 
 // 세션548 재검사 R-1: 실거래 새 창구 세 자리 코드도 같은 잠깐 오류 목록으로 맞춘다

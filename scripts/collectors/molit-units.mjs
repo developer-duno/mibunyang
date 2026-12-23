@@ -4,7 +4,7 @@
  *
  * API: 국토교통부 공동주택 서비스
  *   - AptListService3 (#15057332): 시도별 단지 목록 (kaptCode, kaptName)
- *   - AptBasisInfoServiceV5: 단지 기본 정보 (getAphusBassInfoV5 — kaptdaCnt = 세대수,
+ *   - AptBasisInfoServiceV5: 단지 기본 정보 (getAphusBassInfoV5 — kaptdaCnt·hoCnt 로 세대수,
  *     2026-08-19 data.go.kr 인증체계 개편으로 V4에서 교체, 필드명 동일 유지)
  *
  * 사용법:
@@ -22,7 +22,7 @@ import { fileURLToPath } from "url";
 import { loadEnv, getSupabase, log, logError, sleep, recordApiQuota, recordCollectorRun, selectAll, setupGracefulShutdown, today, clampUnsoldRate } from "./_shared.mjs";
 import {
   SIDO_CODE, API_DETAIL_BASE, REQUEST_DELAY, KAPT_LIST_PAGE_SIZE,
-  molitApiCall, fetchSidoAptList, createKaptFailureGate, kaptTransientRetryCount,
+  molitApiCall, fetchSidoAptList, createKaptFailureGate, kaptTransientRetryCount, pickHouseholds,
 } from "./_molit-api.mjs";
 import { pickKaptMatch, usedateConsistent, nearSiblingKaptWindow, siblingKaptWindowText, SIBLING_KAPT_LEAD_MIN } from "./_match-gates.mjs";
 
@@ -70,21 +70,18 @@ export async function fetchAptDetail(kaptCode) {
 }
 
 /**
- * 단지 상세에서 보정용 세대수를 결정한다. kaptdaCnt(공동주택 세대수) 우선,
- * 0/누락이면 hoCnt(호수)로 폴백 — 임의공급·계약취소·블록 단위 등 특수 물량은
- * kaptdaCnt=0 으로 응답하나 hoCnt 는 채워져 있다. kaptdaCnt>1 인 정상 단지는
- * hoCnt 와 동일(실측 4/4)이라 폴백이 회귀를 만들지 않는다 (세션 444).
+ * 단지 상세에서 보정용 세대수를 결정한다 — 값은 `pickHouseholds`(kaptdaCnt·hoCnt 중 작은 쪽,
+ * 하나만 1보다 크면 그것)가 고르고, 여기서는 로그용으로 어느 칸을 썼는지(field)만 붙인다.
  * @param {Record<string, unknown> | null | undefined} detail
  * @returns {{ units: number, field: string }} units<=1 이면 보정 불가
  */
 export function resolveUnits(detail) {
   const kaptdaCnt = parseInt(String(detail?.kaptdaCnt ?? "0"), 10);
   const hoCnt = parseInt(String(detail?.hoCnt ?? "0"), 10);
-  const validKaptda = !isNaN(kaptdaCnt) && kaptdaCnt > 1;
-  const validHo = !isNaN(hoCnt) && hoCnt > 1;
-  if (validKaptda) return { units: kaptdaCnt, field: "kaptdaCnt" };
-  if (validHo) return { units: hoCnt, field: "hoCnt(폴백)" };
-  return { units: 0, field: `kaptdaCnt=${kaptdaCnt} hoCnt=${hoCnt}` };
+  const units = pickHouseholds(detail);
+  if (units == null) return { units: 0, field: `kaptdaCnt=${kaptdaCnt} hoCnt=${hoCnt}` };
+  if (units === kaptdaCnt) return { units, field: "kaptdaCnt" };
+  return { units, field: kaptdaCnt > 1 ? `hoCnt(작은 쪽, kaptdaCnt=${kaptdaCnt})` : "hoCnt(폴백)" };
 }
 
 // ── 3. 보정 적용 ────────────────────────────────────────────
@@ -319,7 +316,7 @@ export async function main(opts = {}) {
           continue;
         }
 
-        // 세대수: kaptdaCnt(공동주택 세대수) 우선, 0/누락이면 hoCnt(호수)로 폴백.
+        // 세대수: kaptdaCnt·hoCnt 중 작은 쪽, 하나만 1보다 크면 그것(pickHouseholds).
         const { units: newUnits, field: usedField } = resolveUnits(detail);
         if (newUnits <= 1) {
           log(PHASE, `    → 세대수 보정 불가 (${usedField})`);

@@ -105,6 +105,16 @@ describe("fetchBassInfo", () => {
     expect(result?.households).toBeNull();
   });
 
+  // kaptdaCnt 가 부풀어 오면 세대당 관리비가 반토막 난다 — 작은 쪽을 쓴다(2026-12-23 실측 송도글로벌파크베르디움)
+  it.each([
+    ["부푼 kaptdaCnt → hoCnt", "2306.0", "1153", 1153],
+    ["kaptdaCnt=0 → hoCnt", "0", "249", 249],
+    ["둘 다 1 이하 → null", "1", "0", null],
+  ])("세대수 고르기 — %s", async (_label, kaptdaCnt, hoCnt, expected) => {
+    mockMolitApiCall.mockResolvedValueOnce({ response: { body: { item: { kaptdaCnt, hoCnt } } } });
+    expect((await fetchBassInfo("K003"))?.households).toBe(expected);
+  });
+
   it("body null → null", async () => {
     mockMolitApiCall.mockResolvedValueOnce({ response: { body: null } });
     const result = await fetchBassInfo("K004");

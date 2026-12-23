@@ -37,11 +37,14 @@ REMNDR_HSHLDCO 부재라 **unsold = 회차 공급분, units·unsold_rate = null*
 다시 계산하지 않는다 — 후속). 등록 전 좌표 정밀 중복 게이트(이름 유사도 0.85 + region + 좌표 500m — 사장님 결정)로
 기존 ap-*/ah-* 물리 중복 차단.
 
-**세대수 필드 = kaptdaCnt 우선, 0이면 hoCnt(호수) 폴백** (세션 444 `resolveUnits()`): 국토부
-`getAphusBassInfoV4` 응답에서 `kaptdaCnt`(공동주택 세대수)를 우선 쓰되, 임의공급·계약취소·블록
-단위 등 특수 물량은 `kaptdaCnt=0` 으로 응답하므로 `hoCnt`(호수)로 폴백한다. `kaptdaCnt>1` 인
-정상 단지는 둘이 동일(실측 4/4)이라 폴백이 회귀를 만들지 않는다. 폴백 없으면 청약홈 "이번 회차
-잔여공급분"(units=4·11 등 소량)이 분모로 남아 `unsold/units` 가 818%·7100% 로 폭발(사장님 지적).
+**세대수 필드 = kaptdaCnt·hoCnt 중 작은 쪽, 하나만 1보다 크면 그것**(`_molit-api.mjs` `pickHouseholds()` —
+`molit-units` 세대수 · `molit-building-info` 주차 비율의 분모 · `collect-maintenance` 세대당 관리비의 분모가 함께 쓴다):
+국토부 `getAphusBassInfoV5` 응답의 `kaptdaCnt`(공동주택 세대수)는 겹치는 면적 구간의 합으로 와서 부풀 때가 있다
+(2026-12-23 실측: 송도글로벌파크베르디움 `kaptdaCnt` 2306.0 · `hoCnt` 1153 · 실제 1153 / 부푼 단지 36곳 중 35곳이
+`hoCnt` = 2u DB 세대수 · `kaptdaCnt` 가 원래 맞던 76곳도 75곳이 같고 1곳은 `hoCnt` 가 더 컸다 — 작게 온 곳 0).
+거꾸로 임의공급·계약취소·블록 단위 등 특수 물량은 `kaptdaCnt=0` 이고 `hoCnt`(호수)만 채워져 온다(세션 444). 둘 다 1 이하면
+세대수 없음. 0 일 때 `hoCnt` 를 안 쓰면 청약홈 "이번 회차 잔여공급분"(units=4·11 등 소량)이 분모로 남아
+`unsold/units` 가 818%·7100% 로 폭발한다(사장님 지적).
 단, **이름 매칭 실패분**(원주혁신도시·세종 블록 등 ~46건)은 hoCnt 폴백으로도 못 풀어 화면측
 `fmtUnsoldRate`(100% 초과 → "100%+" 캡, 손님 화면 AptCard·DetailModal)로 방어. 관리자
 AdminUnitSupply 는 raw 진단값 유지.
