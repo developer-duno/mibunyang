@@ -79,7 +79,8 @@ export function useKakaoCallbackEffect({
           // 현재 마케팅 동의 상태를 정보 탭 토글 초기화에 전달 (D3) — 관리자는 제외
           onConsentLoaded?.(result.consentMarketing ?? null);
           // 신규 가입(또는 동의 미선택) 손님이면 마케팅 동의 모달 — 관리자는 제외
-          if (result.needsMarketingConsent) onNeedsMarketingConsent?.();
+          // 번호를 물어야 하는 회원은 위 setAuthUser(needsPhone)가 번호 칸이 있는 창을 연다 — 두 번 열지 않는다
+          if (result.needsMarketingConsent && !result.user?.needsPhone) onNeedsMarketingConsent?.();
         }
         showToast("로그인 성공");
         trackEvent("kakao_login", { role, isNew: !result.user?.affiliation });

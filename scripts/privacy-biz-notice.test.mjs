@@ -72,6 +72,13 @@ describe("카카오 가입 — 전화번호 필수 (2u 세션571 · 카카오 �
     expect(rows.map((r) => [r[1], r[2]])).toEqual([["필수", "닉네임, 카카오계정(이메일, 전화번호)"]]);
   });
 
+  it("방침 1항 회원 표에 전화번호가 든 선택 줄이 없다 (카카오계정이라는 말이 없는 줄도)", () => {
+    const member = privacyHtml.slice(privacyHtml.indexOf("가. 카카오 계정 간편 로그인"), privacyHtml.indexOf("나. 상담 신청"));
+    const rows = [...member.matchAll(/<tr><td>(필수|선택)<\/td><td>([\s\S]*?)<\/td>/g)].map((r) => [r[1], r[2]]);
+    expect(rows.filter(([kind]) => kind === "선택").length).toBeGreaterThan(0); // 표를 못 읽어 조용히 통과하지 않게
+    expect(rows.filter(([kind, item]) => kind === "선택" && /전화번호|휴대폰|연락처/.test(item))).toEqual([]);
+  });
+
   it.each(["src/components/LoginPromptModal.tsx", "src/components/sections/InfoPage.tsx"])(
     "%s 의 가입 안내가 방침과 같다",
     (file) => {

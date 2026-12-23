@@ -17,6 +17,7 @@ export interface AuthUser {
   email?: string;
   name?: string;
   role?: string;
+  needsPhone?: boolean; // 번호를 물어야 하는 회원 — 로그인·자동 확인 답에 실린다 (App 의 환영 창)
   [key: string]: unknown;
 }
 

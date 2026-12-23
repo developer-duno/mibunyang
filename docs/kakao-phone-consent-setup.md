@@ -83,6 +83,7 @@ A. 관리자 화면에서 동의자·연락처 수를 집계로 봅니다. 실�
 |---|---|
 | 전화번호 저장 | `api/auth/kakao.ts` — `kakao_account.phone_number → user.phoneNumber` |
 | 마케팅 동의 저장 | `api/auth/kakao-consent.ts` — `POST { token, consent }` → `users:consent_marketing` 집합 |
+| 번호 칸 (카카오가 번호를 안 준 새 회원) | `KAKAO_PHONE_REQUIRED=true` 일 때만 — `api/_lib/phoneRequired.ts`, 저장은 위 창구에 `phone` 추가 → `phoneNumber` + `phoneSource: "manual"` |
 | 동의 모달 | `src/components/MarketingConsentModal.tsx` + `src/hooks/useMarketingConsent.ts` |
 | scope 토글 | `src/hooks/useKakaoAuth.ts` — `VITE_KAKAO_PHONE_SCOPE === "true"` 일 때만 `scope=...phone_number` |
 | 관리자 통계 | `api/admin/users.ts` `action=stats` → `marketing { consent, withPhone }` / `src/components/admin/StatsSection.tsx` |
