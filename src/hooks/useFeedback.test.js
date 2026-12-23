@@ -194,6 +194,7 @@ describe("buildFeedbackContext / feedbackContextLabel", () => {
     expect(buildFeedbackContext("list", false, null)).toEqual({ page: "목록" });
     expect(buildFeedbackContext("list", true, null)).toEqual({ page: "비교" });
     expect(buildFeedbackContext("upcoming", false, null)).toEqual({ page: "곧 분양" });
+    expect(buildFeedbackContext("signup", false, null)).toEqual({ page: "회원가입" });
     expect(buildFeedbackContext("somethingNew", false, null)).toEqual({ page: "somethingNew" });
   });
 

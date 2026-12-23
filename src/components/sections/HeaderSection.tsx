@@ -80,6 +80,20 @@ const HS_S: Record<string, CSSProperties> = {
     fontWeight: 600,
     color: C.muted,
   },
+  // 비로그인 손님의 회원가입 입구 — 휴대폰·PC 공용
+  signupBtn: {
+    background: C.blue,
+    color: C.white,
+    border: "none",
+    borderRadius: 8,
+    padding: "0 12px",
+    minHeight: 36,
+    fontFamily: "inherit",
+    fontSize: F.base,
+    fontWeight: 700,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  },
   mobileProfileScroll: {
     display: "flex",
     gap: 6,
@@ -143,7 +157,7 @@ export const HeaderSection = memo(function HeaderSection({
   onLeaveClick,
   demoteTitle,
 }: HeaderSectionProps) {
-  // 단지 주소 직접 진입 중엔 h1 을 같은 style 의 div 로 — 겉모양은 그대로(style 에 margin·fontSize·fontWeight 다 있음, 세션641)
+  // 단지 주소 직접 진입 중(회원가입 화면도)엔 h1 을 같은 style 의 div 로 — 겉모양은 그대로(style 에 margin·fontSize·fontWeight 다 있음, 세션641)
   const TitleTag = demoteTitle ? "div" : "h1";
   const [helpOpen, setHelpOpen] = useState(false);
   const toggleHelp = useCallback(() => setHelpOpen((v) => !v), []);
@@ -256,6 +270,16 @@ export const HeaderSection = memo(function HeaderSection({
                 로그아웃
               </button>
             )}
+            {!isLoggedIn && (
+              <button
+                type="button"
+                aria-current={tab === "signup" ? "page" : undefined}
+                onClick={() => onNavClick("signup")}
+                style={HS_S.signupBtn}
+              >
+                회원가입
+              </button>
+            )}
             <button
               onClick={toggleHelp}
               aria-label="도움말"
@@ -313,9 +337,27 @@ export const HeaderSection = memo(function HeaderSection({
       <div style={HS_S.mobileHeaderRow}>
         <div>
           <TitleTag style={HS_S.mobileH1}>전국 미분양 비교 엔진</TitleTag>
-          <p style={HS_S.mobileSubtitle}>전국 {apartmentCount}개 단지 · 6개 항목 · 41+ 지표</p>
+          {/* 회원가입 단추가 있을 땐 자리가 좁아 짧게 */}
+          <p style={HS_S.mobileSubtitle}>
+            전국 {apartmentCount}개 단지{isLoggedIn && " · 6개 항목 · 41+ 지표"}
+          </p>
         </div>
         <div style={HS_S.mobileTopRight}>
+          {/* 회원가입 화면 안에서는 같은 자리가 나가는 단추가 된다 */}
+          {!isLoggedIn &&
+            (tab === "signup" ? (
+              <button
+                type="button"
+                onClick={() => onNavClick("list")}
+                style={{ ...HS_S.signupBtn, background: C.blueLight, color: C.blue }}
+              >
+                목록으로
+              </button>
+            ) : (
+              <button type="button" onClick={() => onNavClick("signup")} style={HS_S.signupBtn}>
+                회원가입
+              </button>
+            ))}
           <button
             onClick={toggleHelp}
             aria-label="도움말"
@@ -338,7 +380,7 @@ export const HeaderSection = memo(function HeaderSection({
           >
             ?
           </button>
-          <div style={HS_S.mobileVersion}>v3.0</div>
+          {isLoggedIn && <div style={HS_S.mobileVersion}>v3.0</div>}
         </div>
       </div>
       <div style={HS_S.mobileProfileScroll}>

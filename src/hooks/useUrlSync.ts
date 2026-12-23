@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { PROFILES } from "@/constants/profiles";
 import { isFeatureHome } from "@/constants/featureFlags";
+import { LANDING_TAB } from "@/constants/landing";
 import { MAX_COMPARE } from "@/hooks/useComparison";
 import { resolveAptId } from "@/lib/dedup";
 import { isRegionPath, parseRegionPath } from "@/lib/regionPath";
+import { SIGNUP_PATH, isSignupPath } from "@/lib/signupPath";
 import type { Apt, Profile } from "@/types/scoring";
 
 interface UseUrlSyncArgs {
@@ -29,9 +31,9 @@ interface UseUrlSyncArgs {
 
 /**
  * URL 동기화 useEffect 훅 (App.tsx L389~455 추출, 세션 485 / 2·3번 신설 세션 503).
- * 1) tab="upcoming" ↔ URL "/upcoming" 동기화 ([tab] deps)
+ * 1) tab="upcoming" ↔ URL "/upcoming", tab="signup" ↔ URL "/signup" 동기화 ([tab] deps)
  * 2) 상세 열림 ↔ 주소 "/apt/{id}" 동기화 ([detailAptId] deps — 단계 2-B)
- * 3) popstate(뒤로/앞으로) ↔ 상세 열림 (단계 2-B)
+ * 3) popstate(뒤로/앞으로) ↔ 상세 열림 (단계 2-B) · 회원가입 화면 드나들기
  * 4) URL 딥링크 복원 — 쿼리(profile·compare·옛 ?detail= → /apt/ 승격)는 mount 1회 [] deps,
  *    상세 열기는 목록이 들어온 뒤 한 번만(옛 구성원 id 는 대표로 넘김 — 세션635)
  * 5) 묶음 전환 뒤 옛 id 넘김 + 무효 ID 정리 (apartments 갱신 시 관심매물/비교 목록)
@@ -53,17 +55,25 @@ export function useUrlSync({
   idAlias,
   regionHubPath = null,
 }: UseUrlSyncArgs): void {
-  // ── 독립 useEffect: tab="upcoming" ↔ URL "/upcoming" 동기화 ──
+  // ── 독립 useEffect: tab="upcoming" ↔ URL "/upcoming" · tab="signup" ↔ URL "/signup" 동기화 ──
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onUpcomingPath = window.location.pathname.startsWith("/upcoming");
-    if (tab === "upcoming" && !onUpcomingPath) {
+    const onSignupPath = isSignupPath(window.location.pathname);
+    if (tab === "signup") {
+      if (onSignupPath) return;
+      try {
+        window.history.pushState(null, "", SIGNUP_PATH);
+      } catch {
+        /* noop */
+      }
+    } else if (tab === "upcoming" && !onUpcomingPath) {
       try {
         window.history.pushState(null, "", "/upcoming");
       } catch {
         /* noop */
       }
-    } else if (tab !== "upcoming" && onUpcomingPath) {
+    } else if (tab !== "upcoming" && (onUpcomingPath || onSignupPath)) {
       try {
         window.history.pushState(null, "", "/");
       } catch {
@@ -109,16 +119,36 @@ export function useUrlSync({
 
   // ── 독립 useEffect: 뒤로/앞으로 가기 ↔ 상세 열림 (세션 503) ──
   // pushState 로 만든 항목은 뒤로가기 때 popstate 만 오고 화면은 그대로다. 주소를 보고 맞춰준다.
+  // 회원가입 화면은 탭이라 드나들 때 탭도 바꾼다. 탭이 바뀌면 useDetailModal 이 상세를 닫으므로,
+  // 단지 주소로 돌아가는 경우엔 적어 뒀다가 탭이 바뀐 뒤(아래 effect)에 연다.
+  const reopenRef = useRef<string | null>(null);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onPop = () => {
-      const id = window.location.pathname.match(/^\/apt\/([^/]+)/)?.[1];
+      const path = window.location.pathname;
+      const id = path.match(/^\/apt\/([^/]+)/)?.[1];
+      if (isSignupPath(path)) {
+        setTab("signup");
+        return;
+      }
+      if (tab === "signup") {
+        reopenRef.current = id ? decodeURIComponent(id) : null;
+        setTab(path.startsWith("/upcoming") ? "upcoming" : LANDING_TAB);
+        return;
+      }
       if (id) openDetail(decodeURIComponent(id));
       else closeDetail();
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [openDetail, closeDetail]);
+  }, [tab, setTab, openDetail, closeDetail]);
+
+  useEffect(() => {
+    const id = reopenRef.current;
+    if (!id || tab === "signup") return;
+    reopenRef.current = null;
+    openDetail(id);
+  }, [tab, openDetail]);
 
   // ── 독립 useEffect: URL 딥링크 복원 ──
   useEffect(() => {

@@ -43,6 +43,7 @@ import { useBizInquiry } from "@/hooks/useBizInquiry";
 import { useDirectDetailEntry } from "@/hooks/useDirectDetailEntry";
 import { useRegionHubExit } from "@/hooks/useRegionHubExit";
 import { buildRegionPath, isOnRegionHub, parseRegionPath, type RegionHub } from "@/lib/regionPath";
+import { isSignupPath } from "@/lib/signupPath";
 
 import { ShareSheet } from "@/components/ShareSheet";
 import { LoginPromptModal } from "@/components/LoginPromptModal";
@@ -52,6 +53,7 @@ import { LeaveConfirmModal } from "@/components/LeaveConfirmModal";
 import { BottomNav } from "@/components/sections/BottomNav";
 import { HeaderSection } from "@/components/sections/HeaderSection";
 import { AdminLoginForm } from "@/components/sections/AdminLoginForm";
+import { SignupPage } from "@/components/sections/SignupPage";
 import { SearchFilterBar } from "@/components/sections/SearchFilterBar";
 import { AptListSection } from "@/components/sections/AptListSection";
 import { trackEvent } from "@/lib/analytics";
@@ -144,6 +146,7 @@ export default function App() {
     : null;
   const [tab, setTab] = useState(() => {
     if (window.location.pathname.startsWith("/oauth/kakao/callback")) return "kakaoCallback";
+    if (isSignupPath(window.location.pathname)) return "signup";
     if (window.location.pathname.startsWith("/upcoming")) {
       // Feature Flag OFF 시 메인으로 fallback (URL도 /로 정리)
       if (!isFeatureUpcoming()) {
@@ -569,13 +572,14 @@ export default function App() {
         consentSubmitting={consentSubmitting}
         onToggleMarketingConsent={toggleMarketingConsent}
         onLeaveClick={openLeave}
-        demoteTitle={directEntry}
+        demoteTitle={directEntry || tab === "signup"}
       />
 
-      {dataLoading && (
+      {/* 회원가입 화면은 단지 자료를 쓰지 않으므로 자료 상태(로딩·실패)도 안 알린다 */}
+      {dataLoading && tab !== "signup" && (
         <div style={{ textAlign: "center", padding: "6px", fontSize: 11, color: C.muted }}>데이터 로딩 중...</div>
       )}
-      {dataError && (
+      {dataError && tab !== "signup" && (
         <div
           style={{
             textAlign: "center",
@@ -838,6 +842,13 @@ export default function App() {
         </div>
       ) : tab === "adminLogin" ? (
         <AdminLoginForm auth={auth} onLogin={handleAdminLogin} onBack={() => setTab("list")} />
+      ) : tab === "signup" ? (
+        <SignupPage
+          isLoggedIn={isLoggedIn}
+          kakaoLoading={kakao.kakaoLoading}
+          onKakaoLogin={kakaoLoginFromHelp}
+          onBackToList={() => setTab("list")}
+        />
       ) : tab === "admin" ? (
         admin.adminLoggedIn ? (
           <Suspense

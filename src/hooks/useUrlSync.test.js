@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import { renderHook } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, renderHook } from "@testing-library/react";
 import { useUrlSync } from "./useUrlSync";
 import { buildIdAlias } from "@/lib/dedup";
 
@@ -85,5 +85,98 @@ describe("useUrlSync — 지역 허브(세션669)", () => {
     renderHook(() => useUrlSync({ ...base(), tab: "list", regionHubPath: GURO }));
     expect(window.location.pathname).toBe(GURO);
     window.history.replaceState(null, "", "/");
+  });
+});
+
+describe("useUrlSync — 회원가입 화면 /signup", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/"));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState(null, "", "/");
+  });
+  const mount = (over) => {
+    const p = { ...base(), tab: "list", ...over };
+    return { p, ...renderHook((props) => useUrlSync(props), { initialProps: p }) };
+  };
+  /** 브라우저 뒤로·앞으로 — 주소가 먼저 바뀌고 popstate 가 온다 */
+  const pop = (path) =>
+    act(() => {
+      window.history.replaceState(null, "", path);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+  it("단추로 들어가면 /signup, 나가면 / — 기록은 한 칸씩만 쌓인다", () => {
+    const push = vi.spyOn(window.history, "pushState");
+    const { p, rerender } = mount();
+    rerender({ ...p, tab: "signup" });
+    expect(window.location.pathname).toBe("/signup");
+    rerender({ ...p, tab: "list" });
+    expect(window.location.pathname).toBe("/");
+    expect(push.mock.calls.map((c) => c[2])).toEqual(["/signup", "/"]);
+  });
+
+  it.each(["/signup?x=1", "/signup/"])("%s 로 바로 들어오면 주소를 건드리지 않는다", (url) => {
+    window.history.replaceState(null, "", url);
+    const push = vi.spyOn(window.history, "pushState");
+    mount({ tab: "signup" });
+    expect(window.location.pathname + window.location.search).toBe(url);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("곧 분양 ↔ 회원가입을 오가면 가운데 / 가 끼지 않는다", () => {
+    const push = vi.spyOn(window.history, "pushState");
+    const { p, rerender } = mount();
+    rerender({ ...p, tab: "upcoming" });
+    rerender({ ...p, tab: "signup" });
+    rerender({ ...p, tab: "upcoming" });
+    expect(push.mock.calls.map((c) => c[2])).toEqual(["/upcoming", "/signup", "/upcoming"]);
+  });
+
+  it("앞으로 가기로 /signup 이 되면 회원가입 탭으로", () => {
+    const { p } = mount();
+    pop("/signup");
+    expect(p.setTab.mock.calls).toEqual([["signup"]]);
+  });
+
+  it.each([
+    ["/", "list"],
+    ["/?region=%EC%84%9C%EC%9A%B8", "list"],
+    ["/upcoming", "upcoming"],
+  ])("회원가입에서 뒤로 가 주소가 %s 면 %s 탭으로", (url, tab) => {
+    window.history.replaceState(null, "", "/signup");
+    const { p } = mount({ tab: "signup" });
+    pop(url);
+    expect(p.setTab.mock.calls).toEqual([[tab]]);
+    expect(p.openDetail).not.toHaveBeenCalled();
+  });
+
+  it("목록에서 단추로 들어간 뒤 뒤로 가도 목록 탭으로 — 뒤로가기 처리가 옛 탭을 기억하고 있지 않다", () => {
+    const { p, rerender } = mount();
+    rerender({ ...p, tab: "signup" });
+    pop("/");
+    expect(p.setTab.mock.calls).toEqual([["list"]]);
+    expect(p.closeDetail).not.toHaveBeenCalled();
+  });
+
+  it("회원가입에서 단지 주소로 돌아가면 탭이 바뀐 뒤에 그 단지를 한 번 연다", () => {
+    window.history.replaceState(null, "", "/signup");
+    const { p, rerender } = mount({ tab: "signup" });
+    pop("/apt/ah-1");
+    expect(p.setTab.mock.calls).toEqual([["list"]]);
+    expect(p.openDetail).not.toHaveBeenCalled(); // 탭이 바뀌면서 상세가 닫히므로 아직 열지 않는다
+    rerender({ ...p, tab: "list" });
+    expect(p.openDetail.mock.calls).toEqual([["ah-1"]]);
+    expect(window.location.pathname).toBe("/apt/ah-1");
+    rerender({ ...p, tab: "map" });
+    expect(p.openDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("회원가입이 아닌 탭의 뒤로가기는 예전 그대로 — 탭은 안 바꾸고 상세만 열고 닫는다", () => {
+    const { p } = mount({ tab: "upcoming" });
+    pop("/apt/ah-5");
+    expect(p.openDetail.mock.calls).toEqual([["ah-5"]]);
+    pop("/");
+    expect(p.closeDetail).toHaveBeenCalledTimes(1);
+    expect(p.setTab).not.toHaveBeenCalled();
   });
 });
