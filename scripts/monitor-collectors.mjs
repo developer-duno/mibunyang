@@ -402,7 +402,7 @@ export const EXTERNAL_API_COLLECTORS = [
   //   돌린다(schools 만 GitHub collect-naver-listings-incremental.yml 에 남음). 러너가 멈추면 ①은 못 본다. ⑤-a(빈 성공)는 안 울린다(최신 행을 rpt.skip 으로 세어 skip 이 늘 >0) → ⑤-b(14일 미발화)만 유효.
   //   「멈춤」은 ⑬(실패 행 — main().catch 가 failure 1행을 남김)·러너 실패 텔레그램·⑤-b 셋이 잡는다. 주 2회라 14 = 일일·주간 기준표.
   { collector: "infra",           stale_days: 14, owner: "카카오 로컬 8종+지하철 (로컬 매주 화·금 — ⑤-a 는 skip>0 이라 안 울림, ⑤-b 만)" },
-  { collector: "applyhome-detail", stale_days: 14, owner: "청약홈 분양일정·평형 (주간 월 cron — 세션 467 주간화)" },
+  { collector: "applyhome-detail", stale_days: 14, owner: "청약홈 분양일정·평형 (매일 cron — 2u 세션576 매일화)" },
   // 세션 496 단계1. collect-applyhome-remndr.yml = 주간 월 13:30 KST cron → 7+7 = 14.
   //   cron 주기를 바꾸면 이 값도 함께 바꿀 것 (일일=14 / 월간=38 / 분기=100).
   //   ok = 적재 행 수(평형 + 취소후재공급). 두 채널 모두 매칭률 90%+ 라 ok=0 이면 진짜 이상 신호다.
@@ -411,9 +411,9 @@ export const EXTERNAL_API_COLLECTORS = [
   //   skip=일정 스캔 행 수(984+)를 항상 기록해 대상 0건 주간에도 ⑤-a 빈성공(ok=0&&skip=0) 오탐 없음.
   //   ⑤-b 미발화(14일+)가 "발송기 안 돎"을 잡는 신호 (세션 467).
   { collector: "notify-subscribers", stale_days: 14, owner: "분양 알림 발송기 (주간 월 cron)" },
-  // applyhome-seed: ok=신규 등록 수 — 신규 공고 0건 주간 3연속이면 ⑤-a "빈 성공" 경보 가능(주평균 ~7건이라
-  //   드묾). 발화해도 "신규 무순위 3주째 0" 자체가 유의미 신호라 수용 (세션 466 plan 명시).
-  { collector: "applyhome-seed",   stale_days: 14, owner: "청약홈 무순위 신규 ah-* seeding (주간 월 cron)" },
+  // applyhome-seed: ok=신규 등록 수(하루 0 이 흔하다). 이미 있는 단지로 판정된 후보를 skip 으로 세어(12-22 회차 197)
+  //   신규 0 이 이어져도 ⑤-a "빈 성공"은 안 울린다 — 후보 목록이 통째로 비면 skip 도 0 이라 그때만 울린다.
+  { collector: "applyhome-seed",   stale_days: 14, owner: "청약홈 무순위 신규 ah-* seeding (매일 cron)" },
   // maintenance = 국토부 공동주택 관리비 (collect-maintenance.yml, 월 15~19일 5일 연속 cron — 세션 450). cancelled
   //   run 은 recordCollectorRun 전에 죽어 collector_runs 행 0건 → ③ 워크플로 점검은 GH created_at 으로 "신선" 마스킹.
   //   ⑤-b 미발화 분기(collector_runs.finished_at 기준)가 유일하게 "데이터 N일 stale" 을 잡음 (세션 447).

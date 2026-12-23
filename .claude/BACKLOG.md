@@ -18,7 +18,7 @@
 4. 「완전히 돌아온 것」이면 4절을 되돌린다. 알림 하나 때문에 잠깐 연 것이면 4절은 건드리지 않는다.
 
 ### 1. 사람 없이 계속 도는 것
-- **GitHub 예약 작업 23개**(러너 `ubuntu-24.04` 고정 #908): 매일 = `daily-deploy` 03:00(화면 데이터 굽기 → 봇 커밋 → Vercel 배포) · `collect-naver-listings` 04:00 · `purge-consults` 04:00 · `monitor-collectors` 09:00(실제 09:3x) / 화·금 05:30 학교 incremental(교통·편의시설은 2u 세션570 부터 집 PC 러너) · 수 05:30 어린이집 · 월 청약홈 3종·알림 · 매월 police·environment·childcare·noise·noxious·industry·trade-stats(8·22일 01:00) · 분기 dart. 전체 표 = `docs/audits/2026-11-15-dormancy/dormancy-report.md` B1.
+- **GitHub 예약 작업 23개**(러너 `ubuntu-24.04` 고정 #908): 매일 = `daily-deploy` 03:00(화면 데이터 굽기 → 봇 커밋 → Vercel 배포) · `collect-naver-listings` 04:00 · `purge-consults` 04:00 · `monitor-collectors` 09:00(실제 09:3x) / 화·금 05:30 학교 incremental(교통·편의시설은 2u 세션570 부터 집 PC 러너) · 수 05:30 어린이집 · 매일 청약홈 새 공고(11:30)·일정(12:30) · 월 청약홈 잔여세대·알림 · 매월 police·environment·childcare·noise·noxious·industry·trade-stats(8·22일 01:00) · 분기 dart. 전체 표 = `docs/audits/2026-11-15-dormancy/dormancy-report.md` B1.
 - **집 PC 로컬 러너**(Windows 작업 스케줄러 · 로그인 상태에서만 돈다): KOSIS 러너 매일 05:30(대기질 매일 · 교통·편의시설 화·금 + 날짜표 = `.claude/rules/scripts/local-runners.md`) · 어린이집 04:30(화) · 네이버 월·목 08:00.
 - **집 PC 가 꺼지거나 F: 외장 SSD 가 빠지면** 로컬 수집(국토부·KOSIS·대기질·교통·편의시설·네이버·어린이집·govlist·SGIS)이 전부 선다 — 사이트는 낡은 데이터로 계속 굽는다. GitHub 쪽 감시 ⑤-b 가 대기질 3일·네이버 4일 뒤 「미발화」로 알린다. 놓친 날은 러너가 **가장 오래된 하루만** 메우고 나머지는 건너뛴다(빠진 날은 `--date=` 로 손 보충 · 교통·편의시설만 화·금을 놓쳤으면 다음 회차에 한 번 메움 — 2u 세션570 · 10일 넘게 밀리면 오류 로그).
 
