@@ -19,10 +19,10 @@ import { namesCompatible, pickNaverComplexForListing, isMovedIn } from "./_match
 
 /** @typedef {{ complex_no: string; complex_name: string | null; floor_area_ratio: number | null; total_parking_count: number | null; total_household_count: number | null; high_floor: number | null; has_pool: boolean | null; use_approve_ymd: string | null; latitude: number | null; longitude: number | null; heat_fuel_type: string | null; corridor_type: string | null; building_coverage_ratio: number | null; real_estate_type_name: string | null }} ComplexRow */
 /** @typedef {{ id: string; name: string; lat: number | null; lng: number | null; floor_area_ratio: number | null; parking_ratio: number | null; max_floor: number | null; has_pool: boolean | null; heating: string | null; exclusive_ratio: number | null; quake_design: unknown; view: string | null; sunlight: string | null; heat_fuel: string | null; corridor_type: string | null; building_coverage_ratio: number | null; completion?: string | null }} AptBaseRow */
-/** @typedef {{ id: string; name: string; units: number | null; unsold: number | null; unsold_rate: number | null; naver_sell_count: number | null; naver_jeonse_count: number | null; naver_wolse_count: number | null }} AptUnsoldRow */
+/** @typedef {{ id: string; name: string; units: number | null; unsold: number | null; unsold_rate: number | null; naver_sell_count: number | null; naver_jeonse_count: number | null; naver_wolse_count: number | null; naver_fetched_at: string | null }} AptUnsoldRow */
 /** @typedef {{ id: string; name: string; lat: number | null; lng: number | null; naver_nearby_median: number | null; naver_nearby_avg: number | null; naver_jeonse_rate: number | null; naver_build_year: number | null; naver_avg_floor: number | null; naver_nearby_count: number | null; naver_fetched_at: string | null }} AptNaverRow */
 /** @typedef {{ article_no: string; complex_no: string; area1_m2: number | null; area2_m2: number | null; direction: string | null; building_name: string | null }} ArticleAreaRow */
-/** @typedef {{ article_no: string; complex_no: string; area1_m2: number | null; area2_m2: number | null; direction: string | null; building_name: string | null; trade_type_name: string | null; floor_info: string | null; numeric_maintenance_cost: number | null }} ArticleRow */
+/** @typedef {{ article_no: string; complex_no: string; area1_m2: number | null; area2_m2: number | null; direction: string | null; building_name: string | null; trade_type_name: string | null; floor_info: string | null; numeric_maintenance_cost: number | null; last_seen_at: string | null }} ArticleRow */
 /** @typedef {{ grid: Record<string, ComplexRow[]>; cellSize: number }} SpatialGrid */
 
 loadEnv();
@@ -491,11 +491,11 @@ export async function main(opts = {}) {
   logStep(`apartments: ${apartments.length}건`);
 
   // articles 통합 조회 (1회 전건 fetch → Phase 1/2/3b/4 공유) — 같은 is_active=true 전건을
-  // 4번 따로 읽던 것을 8컬럼 1회로 통합 (fetch ~16분 → ~4분). 매칭 캐시(아래)와 독립.
+  // 4번 따로 읽던 것을 10컬럼 1회로 통합 (fetch ~16분 → ~4분). 매칭 캐시(아래)와 독립.
   // 세션534: article_no 는 커서 키(고유). 무정렬 OFFSET 이면 활성 26만행에서 행이 샌다.
   const { rows: allArticles, error: artFetchErr } = await fetchAllPages(
     (s) => s.from("articles").select(
-      "article_no, complex_no, area1_m2, area2_m2, direction, building_name, trade_type_name, floor_info, numeric_maintenance_cost",
+      "article_no, complex_no, area1_m2, area2_m2, direction, building_name, trade_type_name, floor_info, numeric_maintenance_cost, last_seen_at",
     ).eq("is_active", true),
     sbMibunyang,
     { keyCol: "article_no", desc: true },
@@ -693,24 +693,27 @@ export async function main(opts = {}) {
   totalOk += updated;
 
   // ── Phase 2: articles 매물 수 집계 → unsold / unsold_rate 업데이트 ──
-  // (통합 fetch 한 allArticles 재사용 — trade_type_name 만 읽음)
+  // (통합 fetch 한 allArticles 재사용 — trade_type_name·last_seen_at 만 읽음)
   logStep("\n── Phase 2: 매물 수 기반 미분양 추정 ──");
 
   {
-    // 집계: { complex_no: { sell, jeonse, wolse } }
-    /** @type {Record<string, { sell: number; jeonse: number; wolse: number }>} */
+    // 집계: { complex_no: { sell, jeonse, wolse, lastSeen } } — lastSeen = 그 단지 매물을 마지막으로 본 시각(last_seen_at 최댓값)
+    /** @type {Record<string, { sell: number; jeonse: number; wolse: number; lastSeen: string | null }>} */
     const counts = {};
     for (const row of /** @type {ArticleRow[]} */ (allArticles)) {
-      if (!counts[row.complex_no]) counts[row.complex_no] = { sell: 0, jeonse: 0, wolse: 0 };
+      if (!counts[row.complex_no]) counts[row.complex_no] = { sell: 0, jeonse: 0, wolse: 0, lastSeen: null };
       if (row.trade_type_name === "매매") counts[row.complex_no].sell++;
       else if (row.trade_type_name === "전세") counts[row.complex_no].jeonse++;
       else if (row.trade_type_name === "월세") counts[row.complex_no].wolse++;
+      const seenAt = row.last_seen_at;
+      const prevSeen = counts[row.complex_no].lastSeen;
+      if (seenAt && (prevSeen == null || Date.parse(seenAt) > Date.parse(prevSeen))) counts[row.complex_no].lastSeen = seenAt;
     }
     log(PHASE, `active 매물 집계: ${Object.keys(counts).length}개 단지`);
 
     // apartments 재조회 (unsold 관련 필드, 페이지네이션)
     const { rows: aptsForUnsoldRows, error: aErr2 } = await fetchAllPages(
-      (s) => s.from("apartments").select("id, name, units, unsold, unsold_rate, naver_sell_count, naver_jeonse_count, naver_wolse_count"),
+      (s) => s.from("apartments").select("id, name, units, unsold, unsold_rate, naver_sell_count, naver_jeonse_count, naver_wolse_count, naver_fetched_at"),
       sbMibunyang,
       { keyCol: "id" },
     );
@@ -728,8 +731,9 @@ export async function main(opts = {}) {
       // N1(세션589 후속 F7) — 옛 동작: 이름 유사도 0.6(전국·거리 없음)으로 짝지은 단지마다 매물 수를 **무조건** 써서,
       // 짝이 여럿이면 단지 순서상 마지막이 이겼다(라이브 1,343곳 중 400곳이 엉뚱한 단지 값 — 메인 실측).
       // 이제 Phase 4 와 같은 게이트: 아파트마다 후보(매물 수가 있는 단지) 중 **500m + 정리한 이름 ≥0.75 +
-      // 차수·블록 충돌 없음**을 지난 가장 가까운 단지 하나의 매물 수만 쓴다. 통과한 게 없으면 아무것도 쓰지 않는다
-      // (기존 값도 지우지 않는다 — 비우기는 전이표로 따로). 좌표·이름은 Phase 1 이 읽은 행(`aptIndexBase`)에서 본다
+      // 차수·블록 충돌 없음**을 지난 가장 가까운 단지 하나의 매물 수만 쓴다. 통과한 게 없으면 매물 수는 쓰지 않는다
+      // (기존 값도 지우지 않는다 — 비우기는 전이표로 따로). 대신 확인 시각(`naver_fetched_at`)을
+      // 비워 화면이 옛 매물 수를 숨기게 한다(2u 세션574). 좌표·이름은 Phase 1 이 읽은 행(`aptIndexBase`)에서 본다
       // (재조회 행 `aptsForUnsold` 에는 lat·lng 가 없다).
       /** @type {Map<string, ComplexRow[]>} */
       const sellCandidatesByApt = new Map();
@@ -744,20 +748,28 @@ export async function main(opts = {}) {
         }
       }
 
-      for (const [aptId, cands] of sellCandidatesByApt) {
-        const apt = aptIndexUnsold.get(aptId);
-        const base = aptIndexBase.get(aptId);
-        if (!apt || !base) continue;
-        const cpx = pickNaverComplexForListing(base, cands, { withinRange: withinMatchRange, distance: distanceM });
-        if (!cpx) continue;
-        const cnt = counts[cpx.complex_no];
+      /** 시각 글자 → ms(표기가 달라도 같은 시각이면 다시 안 쓰려고) @param {string | null | undefined} s */
+      const seenMs = (s) => (s ? Date.parse(s) : null);
+
+      for (const apt of aptIndexUnsold.values()) {
+        const base = aptIndexBase.get(apt.id);
+        if (!base) continue;
+        const cpx = pickNaverComplexForListing(base, sellCandidatesByApt.get(apt.id) ?? [], { withinRange: withinMatchRange, distance: distanceM });
         /** @type {Record<string, unknown>} */
         const row = {};
 
         // 매물 수 업데이트
-        if (cnt.sell !== (apt.naver_sell_count ?? 0)) row.naver_sell_count = cnt.sell;
-        if (cnt.jeonse !== (apt.naver_jeonse_count ?? 0)) row.naver_jeonse_count = cnt.jeonse;
-        if (cnt.wolse !== (apt.naver_wolse_count ?? 0)) row.naver_wolse_count = cnt.wolse;
+        if (cpx) {
+          const cnt = counts[cpx.complex_no];
+          if (cnt.sell !== (apt.naver_sell_count ?? 0)) row.naver_sell_count = cnt.sell;
+          if (cnt.jeonse !== (apt.naver_jeonse_count ?? 0)) row.naver_jeonse_count = cnt.jeonse;
+          if (cnt.wolse !== (apt.naver_wolse_count ?? 0)) row.naver_wolse_count = cnt.wolse;
+        }
+
+        // 매물을 마지막으로 확인한 시각 — 이 작업이 돈 시각이 아니다. 매일 새벽 작업 시각을 적던 옛 코드는
+        // 수집이 멈춘 뒤에도 화면에 오늘 날짜를 찍었다(2u 세션574). 고른 단지가 없으면 null = 화면이 매물 수를 숨긴다.
+        const lastSeen = cpx ? counts[cpx.complex_no].lastSeen : null;
+        if (seenMs(lastSeen) !== seenMs(apt.naver_fetched_at)) row.naver_fetched_at = lastSeen;
 
         // ⛔ 매물 수를 미분양으로 쓰지 않는다 (세션559에 제거).
         //
@@ -924,10 +936,9 @@ export async function main(opts = {}) {
 
         // 주변 단지 수
         row.naver_nearby_count = allCnos.length;
-        row.naver_fetched_at = new Date().toISOString();
 
-        // naver_nearby_count + naver_fetched_at만 있으면 스킵
-        if (Object.keys(row).length <= 2) continue;
+        // naver_nearby_count 만 있으면 스킵 (naver_fetched_at 은 Phase 2 가 매물 확인 시각으로 쓴다 — 여기서 작업 시각을 적지 않는다)
+        if (Object.keys(row).length <= 1) continue;
 
         row.updated_at = new Date().toISOString();
 

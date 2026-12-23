@@ -461,14 +461,19 @@ export function areaTableRowsNode(apt) {
   return same ? [] : rows;
 }
 
+/** 매물 수를 보여 주는 기간(일) — 원본 NaverListingLine.tsx NAVER_LISTING_SHOW_DAYS(시험이 값을 맞댄다) */
+export const NAVER_LISTING_SHOW_DAYS = 30;
+
 /**
- * 원본 NaverListingLine.tsx — 사실 글자(머리 「네이버 매물 현황」 뒤) + 수집 날짜.
+ * 원본 NaverListingLine.tsx — 「네이버 매물 현황: 매매 N건 (M/D 마지막 확인) · 주변 단지 평균 건축연도 Y년」 한 줄.
+ * 확인 시각이 없거나 못 읽거나 30일이 지났으면 머리·매물 수·날짜를 빼고 건축연도만(정확히 30일·미래 시각은 보인다).
  * 화면은 브라우저 시간대로 날짜를 그린다 — 손님 대부분이 KST 라 기본값은 KST(빌드 시간대 UTC 와 하루 갈리지 않게).
  * 같음 시험은 시험 PC 시간대를 넘겨 부품과 맞댄다.
  * @param {Record<string, any>} apt @param {number} [tzOffsetMin] 분 단위 UTC 편차(KST = 540)
+ * @param {Date} [now] 매물 수를 보일지(30일) 판정하는 시각
  * @returns {string | null}
  */
-export function naverListingTextNode(apt, tzOffsetMin = KST_OFFSET_MIN) {
+export function naverListingTextNode(apt, tzOffsetMin = KST_OFFSET_MIN, now = new Date()) {
   const counts = [
     ["naverSellCount", "매매"],
     ["naverJeonseCount", "전세"],
@@ -476,21 +481,23 @@ export function naverListingTextNode(apt, tzOffsetMin = KST_OFFSET_MIN) {
   ]
     .map(([f, label]) => ({ label, value: apt[f] }))
     .filter((c) => c.value != null);
-  /** @type {string[]} */
-  const facts = [];
-  if (counts.length > 0) facts.push(counts.map((c) => `${c.label} ${String(c.value)}건`).join(" · "));
-  if (apt.naverBuildYear != null) facts.push(`주변 단지 평균 건축연도 ${String(apt.naverBuildYear)}년`);
-  if (facts.length === 0) return null;
   /** @type {string | null} */
-  let fetched = null;
+  let confirmed = null;
   if (apt.naverFetchedAt != null) {
     const d = new Date(String(apt.naverFetchedAt));
-    if (!Number.isNaN(d.getTime())) {
+    if (!Number.isNaN(d.getTime()) && now.getTime() - d.getTime() <= NAVER_LISTING_SHOW_DAYS * 86_400_000) {
       const z = new Date(d.getTime() + tzOffsetMin * 60000);
-      fetched = `${z.getUTCMonth() + 1}/${z.getUTCDate()}`;
+      confirmed = `${z.getUTCMonth() + 1}/${z.getUTCDate()}`;
     }
   }
-  return `${facts.join(" · ")}${fetched ? ` (수집 ${fetched})` : ""}`;
+  /** @type {string[]} */
+  const facts = [];
+  if (counts.length > 0 && confirmed != null) {
+    const countText = counts.map((c) => `${c.label} ${String(c.value)}건`).join(" · ");
+    facts.push(`네이버 매물 현황: ${countText} (${confirmed} 마지막 확인)`);
+  }
+  if (apt.naverBuildYear != null) facts.push(`주변 단지 평균 건축연도 ${String(apt.naverBuildYear)}년`);
+  return facts.length > 0 ? facts.join(" · ") : null;
 }
 
 // ── 입지 탭 사본 (원본: src/constants/sentinels.ts · distanceAxes.ts · src/lib/nearbySchools.ts ·
@@ -987,7 +994,7 @@ export function basicLinesNode(a) {
 /**
  * 단지 장 본문 절 전부(결정 47 순서 · 빈 절 제외).
  * @param {Record<string, any>} a 목록 행 ∪ 꾸러미 행(앱 상세 창 병합과 같은 방향 — 꾸러미 칸이 덮음)
- * @param {{ now?: Date, tzOffsetMin?: number }} [opts] now = 입주 시기 지남 판정 시각 · tzOffsetMin = 수집 날짜 시간대(기본 KST)
+ * @param {{ now?: Date, tzOffsetMin?: number }} [opts] now = 입주 시기 지남·매물 수 30일 판정 시각 · tzOffsetMin = 매물 확인 날짜 시간대(기본 KST)
  * @returns {BodySection[]}
  */
 export function buildAptSections(a, opts = {}) {
@@ -1035,8 +1042,8 @@ export function buildAptSections(a, opts = {}) {
       trade.push([`${r.isBase ? "★ " : ""}${r.key}㎡대`, sale, jeonse].filter(Boolean).join(" · "));
     }
   }
-  const naver = naverListingTextNode(a, opts.tzOffsetMin);
-  if (naver) trade.push(`네이버 매물 현황: ${naver}`);
+  const naver = naverListingTextNode(a, opts.tzOffsetMin, now);
+  if (naver) trade.push(naver);
   add(SECTION_TITLES[1], trade);
 
   const tf = transportFactsNode(a);

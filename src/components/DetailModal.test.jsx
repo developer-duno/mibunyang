@@ -395,7 +395,7 @@ describe("DetailModal StickyJumpNav", () => {
         naverSellCount: 12,
         naverJeonseCount: 5,
         naverWolseCount: 3,
-        naverFetchedAt: "2026-08-01T00:00:00Z",
+        naverFetchedAt: new Date().toISOString(), // 매물 수는 확인한 지 30일까지만 보인다(2u 세션574)
         housingPrice: 570,
         ...aptOver,
       },

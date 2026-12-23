@@ -942,6 +942,10 @@ describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
     expect(new Set(db.reads.map((q) => q.name))).toEqual(
       new Set(["complexes", "heating", "complex_links", "apartments", "articles", "재조회-매물수", "complex_price_history", "재조회-naver"]));
     for (const q of [...db.reads, ...db.writes]) expect(q.signal, q.name).toBeInstanceOf(AbortSignal);
+    // 2u 세션574: 매물 확인 시각 재료 — 이 칸들을 안 읽으면 날짜가 전부 비워진다(가짜 DB 는 select 를 안 거른다)
+    const cols = (/** @type {string} */ n) => db.reads.find((q) => q.name === n).cols;
+    expect(cols("articles")).toMatch(/\blast_seen_at\b/);
+    expect(cols("재조회-매물수")).toMatch(/\bnaver_fetched_at\b/);
   });
 
   it("매물 둘째 쪽이 한 번 끊겨도 다시 읽어 매물 수가 온전하다", async () => {
@@ -1952,5 +1956,65 @@ describe("세션589 짝 짓기 게이트 — Phase 1(N2)·Phase 4(N1·V6) 실전
     getMibuyangSupabase.mockReturnValue(/** @type {any} */ (sb));
     await main({ now: NOW });
     expect(sellWrites(updateCalls, "apt-3")).toEqual([]);
+  });
+
+  // ── 매물 확인 시각(2u 세션574) ─────────────────────────────
+  // naver_fetched_at = 고른 단지 활성 매물의 last_seen_at 최댓값. 옛 Phase 3 은 작업 시각을 적어, 수집이 멈춘 뒤에도
+  // 화면에 매일 오늘 날짜가 찍혔다(사장님 결정 2026-12-24 「가」).
+  /** 매매 매물 — last_seen_at 을 하나씩 준다. @param {string} no @param {Array<string | null>} seen */
+  const seenSells = (no, seen) => sells(no, seen.length).map((a, i) => ({ ...a, last_seen_at: seen[i] }));
+  const dateWrites = (/** @type {Array<{ id: string; row: Record<string, unknown> }>} */ calls, /** @type {string} */ id) =>
+    calls.filter((u) => u.id === id && "naver_fetched_at" in u.row).map((u) => u.row.naver_fetched_at);
+  /** @param {any[]} complexes @param {any[]} apartments @param {any[]} articles */
+  const runDates = async (complexes, apartments, articles) => {
+    const { sb, updateCalls } = makeSb({ complexes, apartments, articles });
+    getMibuyangSupabase.mockReturnValue(/** @type {any} */ (sb));
+    await main({ now: NOW });
+    return updateCalls;
+  };
+  const D01 = "2026-12-01T03:00:00.123456+00:00";
+  const D10 = "2026-12-10T03:00:00+00:00";
+  const D14 = "2026-12-14T03:00:00.5+00:00";
+
+  it("확인 시각 ① 고른 단지 매물 last_seen_at 의 최댓값(첫 행도 끝 행도 아님 · 빈칸은 건너뜀) — 더 늦은 남의 단지 것은 안 쓴다", async () => {
+    const calls = await runDates(
+      [cpx("CX-own", "평촌롯데캐슬", 0.001, { use_approve_ymd: "20190101" }), cpx("CX-far", "평촌롯데캐슬", 0.004)],
+      [{ ...apt("apt-r", "평촌롯데캐슬", "201906"), naver_fetched_at: "2026-12-24T19:00:00+00:00" }],
+      [...seenSells("CX-own", [D01, D14, null, D10]), ...seenSells("CX-far", ["2026-12-20T03:00:00+00:00"])],
+    );
+    // Phase 3 도 이 아파트를 쓰지만(건축연도) 날짜는 Phase 2 의 한 번뿐이다
+    expect(merged(calls, "apt-r").naver_build_year).toBe(2019);
+    expect(dateWrites(calls, "apt-r")).toEqual([D14]);
+  });
+
+  it("확인 시각 ② 매물 수가 그대로여도 날짜가 다르면 쓰고, 같은 시각이면(표기만 달라도) 안 쓴다", async () => {
+    const same = { ...apt("apt-r", "평촌롯데캐슬", "201906"), naver_sell_count: 2, naver_jeonse_count: 0, naver_wolse_count: 0 };
+    const changed = await runDates([cpx("CX-own", "평촌롯데캐슬", 0.001)], [{ ...same, naver_fetched_at: D10 }], seenSells("CX-own", [D14, D01]));
+    expect(dateWrites(changed, "apt-r")).toEqual([D14]);
+    expect(sellWrites(changed, "apt-r")).toEqual([]);
+    const equal = await runDates([cpx("CX-own", "평촌롯데캐슬", 0.001)], [{ ...same, naver_fetched_at: "2026-12-14T03:00:00.500Z" }], seenSells("CX-own", [D14, D01]));
+    expect(dateWrites(equal, "apt-r")).toEqual([]);
+  });
+
+  it.each([
+    ["후보는 있으나 통과 없음(500m 밖)", [cpx("CX-far", "평촌롯데캐슬", 0.006)], seenSells("CX-far", [D14])],
+    ["후보 자체가 없음(이름이 전혀 다름)", [cpx("CX-x", "전혀다른이름", 0.001)], seenSells("CX-x", [D14])],
+    ["고른 단지의 활성 매물이 0건", [cpx("CX-own", "평촌롯데캐슬", 0.001)], []],
+    ["고른 단지 매물에 확인 시각이 하나도 없음", [cpx("CX-own", "평촌롯데캐슬", 0.001)], seenSells("CX-own", [null])],
+  ])("확인 시각 ③ %s → null 로 비우고, 이미 null 이면 안 쓴다", async (_label, complexes, articles) => {
+    const old = { ...apt("apt-r", "평촌롯데캐슬", "201906"), naver_sell_count: 1, naver_jeonse_count: 0, naver_wolse_count: 0 };
+    const calls = await runDates(complexes, [{ ...old, naver_fetched_at: "2026-12-24T19:00:00+00:00" }], articles);
+    expect(dateWrites(calls, "apt-r")).toEqual([null]);
+    expect(sellWrites(calls, "apt-r"), "매물 수 칸은 지우지 않는다").toEqual([]);
+    expect(dateWrites(await runDates(complexes, [{ ...old, naver_fetched_at: null }], articles), "apt-r")).toEqual([]);
+  });
+
+  it("Phase 3 — 주변 단지 수만 있으면 여전히 건너뛰고, 다른 값이 하나라도 있으면 쓰되 작업 시각은 안 적는다", async () => {
+    const only = await runDates([cpx("C-A", "아무단지", 0.001)], [apt("apt-y", "전혀다른이름", null)], []);
+    expect(only.filter((u) => u.id === "apt-y")).toEqual([]);
+    const more = await runDates([cpx("C-A", "아무단지", 0.001, { use_approve_ymd: "20010101" })], [apt("apt-y", "전혀다른이름", null)], []);
+    const row = merged(more, "apt-y");
+    expect(row).toMatchObject({ naver_nearby_count: 1, naver_build_year: 2001 });
+    expect(row).not.toHaveProperty("naver_fetched_at");
   });
 });
