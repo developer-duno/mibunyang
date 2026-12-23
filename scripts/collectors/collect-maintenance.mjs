@@ -18,7 +18,7 @@
 import { loadEnv, getSupabase, log, logError, sleep, createReporter, recordApiQuota, recordCollectorRun, selectAll } from "./_shared.mjs";
 import {
   SIDO_CODE, API_DETAIL_BASE, REQUEST_DELAY,
-  molitApiCall, fetchSidoAptList, KaptResultError, createKaptFailureGate, kaptTransientRetryCount,
+  molitApiCall, fetchSidoAptList, KaptResultError, createKaptFailureGate, kaptTransientRetryCount, pickHouseholds,
 } from "./_molit-api.mjs";
 import { pickKaptMatch, usedateConsistent, isMovedIn, nearSiblingKaptWindow, siblingKaptWindowText, SIBLING_KAPT_LEAD_MIN } from "./_match-gates.mjs";
 
@@ -62,7 +62,7 @@ const FIELDS_MAP = {
 
 // ── 기본정보 조회 (AptBasisInfoServiceV5 — 세대수 + 사용승인일) ─────────
 /**
- * 세대수(`kaptdaCnt`)와 사용승인일(`kaptUsedate`, K4 검사용 — 세션589). 응답이 비면(03 자료 없음 포함) null.
+ * 세대수(`pickHouseholds` — `kaptdaCnt`·`hoCnt` 중 작은 쪽)와 사용승인일(`kaptUsedate`, K4 검사용 — 세션589). 응답이 비면(03 자료 없음 포함) null.
  * 호출 실패는 **삼키지 않고 던진다** — K-apt 결과 코드(`KaptResultError`, 04 등)도, 결과 코드가 아닌 실패
  * (재시도 소진·시간 초과·HTML 화면·JSON 깨짐)도. 옛 판본은 후자를 null(= 건너뜀)로 돌려 장애 회차가
  * 성공으로 기록됐다(검사 A5) — 이제 `main` 이 실패로 세고 연속 5건이면 회차를 멈춘다(`createKaptFailureGate`).
@@ -76,9 +76,8 @@ export async function fetchBassInfo(kaptCode) {
   const body = /** @type {{ response?: { body?: { item?: Record<string, unknown>; items?: { item?: Record<string, unknown> } } } }} */ (json);
   const item = body?.response?.body?.item ?? body?.response?.body?.items?.item;
   if (!item) return null;
-  const cnt = parseInt(String(item.kaptdaCnt ?? ""), 10);
   const usedate = item.kaptUsedate != null && String(item.kaptUsedate).trim() ? String(item.kaptUsedate).trim() : null;
-  return { households: isNaN(cnt) || cnt <= 0 ? null : cnt, usedate };
+  return { households: pickHouseholds(item), usedate };
 }
 
 // ── 관리비 조회 (5개 항목 raw object 반환) ─────────────────────

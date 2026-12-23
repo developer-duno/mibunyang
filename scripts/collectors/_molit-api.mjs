@@ -364,6 +364,24 @@ export async function fetchSidoAptList(phase, sidoCode, apiKey) {
   return allItems;
 }
 
+// ── 세대수 고르기 ────────────────────────────────────────────
+/**
+ * K-apt 기본정보(`getAphusBassInfoV5`) 한 건에서 세대수를 고른다 — molit-units · molit-building-info ·
+ * collect-maintenance 가 함께 쓴다. `kaptdaCnt` 와 `hoCnt` 가 **둘 다 1보다 크면 작은 쪽**, 하나만 1보다 크면 그것,
+ * 아니면 null.
+ * 왜: `kaptdaCnt` 는 겹치는 면적 구간의 합으로 와서 부풀 때가 있다(2026-12-23 실측: 송도글로벌파크베르디움
+ * 2306.0 · `hoCnt` 1153 · 실제 1153 / 부푼 단지 36곳 중 35곳이 `hoCnt` = 2u DB 세대수,
+ * `kaptdaCnt` 가 맞던 76곳 중 `hoCnt` 가 작게 온 곳 0). 특수 물량은 거꾸로 `kaptdaCnt` 가 0 이다.
+ * @param {Record<string, unknown> | null | undefined} item
+ * @returns {number | null}
+ */
+export function pickHouseholds(item) {
+  const valid = [item?.kaptdaCnt, item?.hoCnt]
+    .map((v) => parseInt(String(v ?? ""), 10))
+    .filter((n) => n > 1); // NaN 도 여기서 빠진다
+  return valid.length ? Math.min(...valid) : null;
+}
+
 // ── 이름 정규화 ──────────────────────────────────────────────
 /**
  * @param {string | null | undefined} name

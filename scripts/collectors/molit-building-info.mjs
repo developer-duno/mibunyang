@@ -23,7 +23,7 @@
 import { loadEnv, getSupabase, log, logError, sleep, recordApiQuota, recordCollectorRun, selectAll, setupGracefulShutdown } from "./_shared.mjs";
 import {
   SIDO_CODE, API_DETAIL_BASE, REQUEST_DELAY, KAPT_LIST_PAGE_SIZE,
-  molitApiCall, fetchSidoAptList, createKaptFailureGate, kaptTransientRetryCount,
+  molitApiCall, fetchSidoAptList, createKaptFailureGate, kaptTransientRetryCount, pickHouseholds,
 } from "./_molit-api.mjs";
 import { pickKaptMatch, usedateConsistent, nearSiblingKaptWindow, siblingKaptWindowText, SIBLING_KAPT_LEAD_MIN } from "./_match-gates.mjs";
 
@@ -81,12 +81,12 @@ export function extractBuildingInfo(detail) {
   const groundParking = safeInt(detail.kaptdPcnt) || 0;
   const underParking = safeInt(detail.kaptdPcntu) || 0;
   const totalParking = groundParking + underParking;
-  const totalHouseholds = safeInt(detail.kaptdaCnt);
+  const totalHouseholds = pickHouseholds(detail); // kaptdaCnt 는 부풀 때가 있다 — 그대로 나누면 비율이 반토막 난다
   // 0대/세대인 아파트는 없다 — 반올림 결과가 0 이면 그건 "값"이 아니라 "안 잰 것"이다
   // (세션538 적대검증 실측: 주차1/세대300, 주차1/세대201, 주차2/세대500 이 전부 0.00 으로
   // 반올림된다). 그렇게 박힌 0 은 옛 대상 선정(`parking_ratio.is.null` 만)에 다시 안 걸려
   // 영구 화석이 됐다 — 아래 `.or(...)` 에 `.eq.0` 을 더한 것이 그 짝이다.
-  const rawParkingRatio = (totalParking > 0 && totalHouseholds && totalHouseholds > 0)
+  const rawParkingRatio = (totalParking > 0 && totalHouseholds)
     ? Math.round((totalParking / totalHouseholds) * 100) / 100
     : null;
   const parkingRatio = rawParkingRatio != null && rawParkingRatio > 0 ? rawParkingRatio : null;

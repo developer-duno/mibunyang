@@ -81,6 +81,10 @@ describe("extractBuildingInfo", () => {
     ["주차 0대 → null", { kaptdPcnt: "0", kaptdPcntu: "0" }, null],
     ["세대수 0 → null", { kaptdaCnt: "0" }, null],
     ["필드 누락 → null", { kaptdPcnt: null, kaptdPcntu: null, kaptdaCnt: null }, null],
+    // kaptdaCnt 가 부풀어 오면(송도글로벌파크베르디움 2306.0 · hoCnt 1153) 작은 쪽으로 나눈다
+    ["부푼 kaptdaCnt → hoCnt 로 나눔 (1153/1153=1)", { kaptdPcnt: "0", kaptdPcntu: "1153", kaptdaCnt: "2306.0", hoCnt: "1153" }, 1],
+    ["kaptdaCnt=0 → hoCnt 로 나눔 (498/249=2)", { kaptdPcnt: "498", kaptdPcntu: "0", kaptdaCnt: "0", hoCnt: "249" }, 2],
+    ["세대수 1 은 값이 아니다 → null", { kaptdaCnt: "1", hoCnt: "0" }, null],
     ["반올림 검증 (333/1000=0.33)", { kaptdPcnt: "333", kaptdPcntu: "0" }, 0.33],
     // 0-sentinel 화석화 방어(세션538) — 반올림 결과가 0.00 이면 "값"이 아니라 "안 잰 것".
     // 주차 대수는 0 이상인데 세대수가 커서 비율이 0.005 미만이면 Math.round 가 0 으로 뭉갠다.

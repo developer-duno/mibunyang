@@ -111,9 +111,9 @@ describe("getTargets", () => {
   }
 });
 
-// ── resolveUnits (kaptdaCnt 우선 + hoCnt 폴백, 세션 444) ──────
-describe("resolveUnits — 세대수 결정 (kaptdaCnt 우선, 0이면 hoCnt 폴백)", () => {
-  it("kaptdaCnt>1 이면 kaptdaCnt 사용 (정상 단지)", () => {
+// ── resolveUnits (둘 중 작은 쪽 + 하나만 있으면 그것) ──────
+describe("resolveUnits — 세대수 결정 (kaptdaCnt·hoCnt 중 작은 쪽, 하나만 1보다 크면 그것)", () => {
+  it("두 칸이 같으면 그 값 (정상 단지)", () => {
     expect(resolveUnits({ kaptdaCnt: "500", hoCnt: "500" })).toEqual({ units: 500, field: "kaptdaCnt" });
   });
 
@@ -122,8 +122,15 @@ describe("resolveUnits — 세대수 결정 (kaptdaCnt 우선, 0이면 hoCnt 폴
     expect(resolveUnits({ kaptdaCnt: "0", hoCnt: "249" })).toEqual({ units: 249, field: "hoCnt(폴백)" });
   });
 
-  it("kaptdaCnt>1 이면 hoCnt 와 달라도 kaptdaCnt 우선 (회귀 방지)", () => {
+  it("kaptdaCnt 가 더 작으면 kaptdaCnt", () => {
     expect(resolveUnits({ kaptdaCnt: "920", hoCnt: "1000" }).units).toBe(920);
+    expect(resolveUnits({ kaptdaCnt: "920", hoCnt: "1000" }).field).toBe("kaptdaCnt");
+  });
+
+  it("kaptdaCnt 가 부풀어 오면 hoCnt — 로그 글자에도 hoCnt 를 썼다고 남긴다", () => {
+    // 송도글로벌파크베르디움 실측(2026-12-23): kaptdaCnt=2306.0, hoCnt=1153, 실제 1153
+    expect(resolveUnits({ kaptdaCnt: "2306.0", hoCnt: "1153" }))
+      .toEqual({ units: 1153, field: "hoCnt(작은 쪽, kaptdaCnt=2306)" });
   });
 
   it("둘 다 0/1 이면 보정 불가 (units 0)", () => {
