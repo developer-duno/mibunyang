@@ -28,10 +28,15 @@ const SCAN_CHUNK = 100;
  * 이 카카오번호의 회원 정보가 있는 이메일 전부. 카카오 이메일을 바꾼 회원은 로그인이 옛 기록을 옮기지 않아
  * `user:옛이메일` 이 남아 있다. 번호가 없거나 다른 기록은 남의 것으로 보고 고르지 않는다.
  * 막힌(정지·거절·대기) 기록과 관리자 이메일도 고르지 않는다 — 본인 이메일로는 못 하는 탈퇴를 다른 이메일로 돌아서 못 하게.
+ * keepLink = 역참조가 그렇게 남긴 기록을 가리킨다. 막힌 기록이면 번호가 달라도 남긴다 — 로그인이 이것으로 찾아 막는다.
  */
-async function findEmailsByKakaoId(kakaoId: string, linked: string | null): Promise<string[]> {
+async function findEmailsByKakaoId(
+  kakaoId: string,
+  linked: string | null,
+): Promise<{ found: string[]; keepLink: boolean }> {
   const emails = (await kv.sunion(...STATUS_SETS)) as string[];
   const found: string[] = [];
+  let keepLink = false;
   for (let i = 0; i < emails.length; i += SCAN_CHUNK) {
     const chunk = emails.slice(i, i + SCAN_CHUNK);
     const records = await kv.mget<UserRecord[]>(chunk.map((e) => `user:${e}`));
@@ -39,11 +44,17 @@ async function findEmailsByKakaoId(kakaoId: string, linked: string | null): Prom
       const record = records[j];
       // 기록 없이 모음에만 있는 이메일은 역참조가 가리킬 때만 이 회원 것이다 (이메일을 바꾼 뒤 첫 로그인)
       const mine = record ? record.kakaoId != null && String(record.kakaoId) === kakaoId : e === linked;
-      const keep = isAdminEmail(e) || (record !== null && isUserAccessDenied(record));
-      if (mine && !keep) found.push(e);
+      const blocked = record !== null && isUserAccessDenied(record);
+      if (mine && !blocked && !isAdminEmail(e)) found.push(e);
+      else if (e === linked && (mine || blocked)) keepLink = true;
     });
   }
-  return found;
+  // 막힌 기록이 상태 모음에서 빠져 있으면 위에서 못 본다 — 역참조가 가리키는 것은 따로 읽는다
+  if (linked && !emails.includes(linked)) {
+    const record = (await kv.get(`user:${linked}`)) as UserRecord;
+    if (record && isUserAccessDenied(record)) keepLink = true;
+  }
+  return { found, keepLink };
 }
 
 async function unlinkKakao(accessToken: string, kakaoId: string): Promise<boolean> {
@@ -103,6 +114,12 @@ export default withHandler({ method: "POST", cors: {}, rateLimit: "kakao", handl
       return res.status(403).json({ ok: false, error: "로그인한 계정과 다른 카카오 계정입니다" });
     }
 
+    // 카카오를 다녀오는 사이 정지됐으면 멈춘다 — 여기서 지우면 정지 기록이 사라져 새 회원으로 들어올 수 있다
+    const latest = (await kv.get(`user:${email}`)) as UserRecord;
+    if (latest && isUserAccessDenied(latest)) {
+      return res.status(403).json({ ok: false, error: "접근 권한이 없습니다" });
+    }
+
     // 3. ① 카카오 연결 해제 — 실패하면 아무것도 지우지 않는다
     if (!(await unlinkKakao(identity.accessToken, kakaoId))) {
       return res.status(502).json({
@@ -113,11 +130,13 @@ export default withHandler({ method: "POST", cors: {}, rateLimit: "kakao", handl
 
     // 4. ② 회원 정보 삭제 — 한 묶음(MULTI)이라 겹친 동의 저장이 중간에 끼어들지 못한다
     const linked = (await kv.get(`kakao:${kakaoId}`)) as string | null;
-    const emails = [...new Set([email, ...(await findEmailsByKakaoId(kakaoId, linked))])];
+    const { found, keepLink } = await findEmailsByKakaoId(kakaoId, linked);
+    const emails = [...new Set([email, ...found])];
     const tx = kv.multi();
     tx.del(...emails.map((e) => `user:${e}`));
-    // 역참조가 남겨 둔 기록(정지 등)을 가리키면 둔다 — 로그인이 이것으로 정지 기록을 찾아 막는다
-    if (!linked || emails.includes(linked)) tx.del(`kakao:${kakaoId}`);
+    // 남의 기록을 가리키는 낡은 역참조도 지운다 — 두면 다시 가입할 때 그 사람 이름으로 들어간다
+    // 연결을 끊는 사이 본인이 정지돼 keepLink 가 된 경우도 지운다 — 본인 기록은 위에서 지워진다
+    if (!keepLink || linked === email) tx.del(`kakao:${kakaoId}`);
     for (const set of USER_SETS) tx.srem(set, ...emails);
     await tx.exec();
   } catch (err) {

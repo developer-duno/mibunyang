@@ -7,6 +7,25 @@ type UserRecord = {
   [k: string]: unknown;
 };
 
+/**
+ * 막은 회원의 카카오 역참조를 만료 없이 둔다 — 만료되면 카카오 이메일을 바꿔 새 회원으로 들어온다 (2u 세션571).
+ * 기록이 있는 다른 이메일을 가리키면 둔다. 기록이 없으면(이메일을 바꿔 로그인만 한 회원) 되돌려 적는다 — 두면 새 회원이 된다.
+ * 실패해도 심사 결과는 그대로다. 다시 승인하면 다음 로그인이 90일 만료를 건다.
+ */
+async function keepKakaoLink(kakaoId: string, email: string) {
+  try {
+    const linked = await kv.get(`kakao:${kakaoId}`);
+    if (linked && linked !== email && (await kv.get(`user:${linked}`))) return;
+    await kv.set(`kakao:${kakaoId}`, email);
+    // 그사이 탈퇴로 기록이 지워졌으면 방금 적은 것을 되돌린다
+    if ((await kv.get(`user:${email}`)) === null && (await kv.get(`kakao:${kakaoId}`)) === email) {
+      await kv.del(`kakao:${kakaoId}`);
+    }
+  } catch (err) {
+    console.error("[admin/review] 역참조 저장 실패:", err instanceof Error ? err.name : "unknown");
+  }
+}
+
 async function reviewOne(emailRaw: string, action: string, note?: string) {
   const emailNorm = emailRaw.toLowerCase().trim();
   const key = `user:${emailNorm}`;
@@ -48,6 +67,8 @@ async function reviewOne(emailRaw: string, action: string, note?: string) {
     await kv.srem(`users:${newStatus}`, emailNorm);
     return { email: emailNorm, ok: false, error: "사용자를 찾을 수 없습니다" };
   }
+
+  if (newStatus !== "approved" && user.kakaoId) await keepKakaoLink(String(user.kakaoId), emailNorm);
 
   return { email: emailNorm, ok: true };
 }
