@@ -53,16 +53,29 @@ if defined MIBUNYANG_PYTHON (
   set "PY_CMD=py -3"
 )
 REM --max-minutes: cap step 1 so steps 2-5 always get to run (see scripts/CLAUDE.md, session 493).
+set STEP1_FAILED=0
 %PY_CMD% scripts/collectors/naver-collect.py --max-minutes=120 >> "%PYLOG%" 2>&1
+REM 2u session 573: step 1 failure is no longer fatal. new.land.naver.com listing endpoints were
+REM closed on 2026-12-23 (404), but step 3 reads pre.land.naver.com, which is still alive.
+REM Step 2 is skipped then: it would stamp naver_fetched_at with today on old listings.
 if errorlevel 1 (
-  echo [%date% %time%] ERROR: naver-collect.py failed - reason in naver-collect-py.log >> "%LOG%"
-  call node scripts\record-pipeline-run.mjs failed --step=1 --name=naver-collect >> "%LOG%" 2>&1
-  exit /b 1
+  echo [%date% %time%] WARNING: naver-collect.py failed - non-fatal, reason in naver-collect-py.log >> "%LOG%"
+  set /a WARN+=1
+  set "WARN_NAMES=!WARN_NAMES!,naver-collect"
+  set STEP1_FAILED=1
 )
+REM reset errorlevel so the step 1 WARNING above does not fail step 2
+verify >nul
 
 echo === 2/5 sync naver to apartments ===
 echo [%date% %time%] === 2/5 sync naver to apartments === >> "%LOG%"
-call node scripts/collectors/sync-naver-complex.mjs >> "%LOG%" 2>&1
+if "!STEP1_FAILED!"=="1" (
+  echo [%date% %time%] WARNING: sync-naver-complex.mjs skipped - non-fatal, no new listings >> "%LOG%"
+  set /a WARN+=1
+  set "WARN_NAMES=!WARN_NAMES!,sync-naver"
+) else (
+  call node scripts/collectors/sync-naver-complex.mjs >> "%LOG%" 2>&1
+)
 if errorlevel 1 (
   echo [%date% %time%] ERROR: sync-naver-complex.mjs failed >> "%LOG%"
   call node scripts\record-pipeline-run.mjs failed --step=2 --name=sync-naver >> "%LOG%" 2>&1
