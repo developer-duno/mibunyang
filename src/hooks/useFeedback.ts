@@ -26,6 +26,7 @@ const PAGE_NAMES: Record<string, string> = {
   list: "목록",
   map: "지도",
   upcoming: "곧 분양",
+  signup: "회원가입",
   adminLogin: "관리자 로그인",
   admin: "관리자",
   kakaoCallback: "로그인 처리",

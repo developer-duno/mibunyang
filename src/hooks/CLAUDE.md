@@ -80,9 +80,10 @@ useAppNavigation({ tab, setTab, expert, admin, consult, detail, compIds, ... })
 useUrlSync({ tab, setTab, setProfile, detailAptId, openDetail, closeDetail,
              setCompIds, setShowCompOpen,
              apartments, dataLoading, dataError, setFavoriteIds, showToast })
-  ├── useEffect: tab="upcoming" ↔ URL "/upcoming" 동기화 ([tab])
+  ├── useEffect: tab="upcoming" ↔ URL "/upcoming" · tab="signup" ↔ URL "/signup" 동기화 ([tab])
   ├── useEffect: 상세 열림 ↔ 주소 "/apt/{id}" ([detailAptId] — 세션 503 단계 2-B)
-  ├── useEffect: popstate(뒤로/앞으로) ↔ 상세 열림 ([openDetail, closeDetail])
+  ├── useEffect: popstate(뒤로/앞으로) ↔ 상세 열림 · 회원가입 탭 드나들기 ([tab, setTab, openDetail, closeDetail])
+  ├── useEffect: 회원가입 → 뒤로 → "/apt/{id}" 면 탭이 바뀐 뒤 상세 열기 (탭 전환이 상세를 닫으므로 한 박자 늦게)
   ├── useEffect: URL 딥링크 복원 (경로형 /apt/{id} 1순위 + 옛 ?detail=, [] mount 1회 + eslint-disable 유지)
   └── useEffect: dedup 후 무효 ID 정리 (관심매물·비교 목록 청소)
 ```

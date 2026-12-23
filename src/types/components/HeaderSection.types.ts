@@ -22,11 +22,11 @@ export interface HeaderSectionProps extends HelpInfoProps {
   onNavClick: (_key: string) => void;
   /** 관리자 네비 분기 (세션 405 — role 축) */
   adminLoggedIn: boolean;
-  /** 데스크톱 로그아웃 버튼 게이트 (공용 토큰 축 — 카카오 손님 포함) */
+  /** 데스크톱 로그아웃 버튼·회원가입 단추 게이트 (공용 토큰 축 — 카카오 손님·관리자 포함) */
   isLoggedIn: boolean;
   containerMaxWidth: number;
   upcomingCount?: number | null;
-  /** 단지 주소 직접 진입 중 — 제목을 h1 대신 같은 모양의 div 로(페이지의 h1 은 상세 창의 단지 이름 하나, 세션641) */
+  /** 단지 주소 직접 진입 중·회원가입 화면 — 제목을 h1 대신 같은 모양의 div 로(페이지의 h1 은 그 화면의 제목 하나, 세션641) */
   demoteTitle?: boolean;
 }
 

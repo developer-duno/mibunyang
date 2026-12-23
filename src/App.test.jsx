@@ -6,7 +6,7 @@
  * 핵심 동작(렌더링, 프로필 변경, 탭 전환, 에러 표시)을 검증합니다.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, act, waitFor, within } from "@testing-library/react";
+import { render, screen, act, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // --- 팩토리 함수: 테스트용 아파트 데이터 ---
@@ -273,6 +273,123 @@ describe("App 통합 테스트", () => {
       // 클릭 후 버튼이 pressed 상태 (aria-pressed)
       expect(investBtn).toHaveAttribute("aria-pressed", "true");
     });
+  });
+
+  // 회원가입 화면 (주소 /signup)
+  describe("회원가입 화면", () => {
+    const h1s = () => screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent);
+    // 중괄호 필수 — 돌려준 값이 함수(mock)면 vitest 가 뒷정리로 부른다
+    beforeEach(() => {
+      mockFetch.mockResolvedValue({ data: makeTestApartments(), dataUpdatedAt: null });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      window.history.replaceState(null, "", "/");
+    });
+
+    it.each(["/signup", "/signup/", "/signup?x=1"])(
+      "%s 로 바로 들어오면 가입 화면만 보이고 h1 은 「회원가입」 하나다",
+      async (url) => {
+        window.history.replaceState(null, "", url);
+        render(<App />);
+        expect(h1s()).toEqual(["회원가입"]);
+        await waitFor(() => expect(screen.getByText("전국 2개 단지")).toBeInTheDocument()); // 자료가 다 온 뒤에도
+        expect(h1s()).toEqual(["회원가입"]);
+        expect(screen.getByRole("button", { name: "카카오로 회원가입" })).toBeEnabled();
+        expect(screen.queryByText(/테스트파크1차/)).toBeNull();
+        expect(screen.queryByRole("button", { name: /검색/ })).toBeNull();
+        expect(window.location.pathname + window.location.search).toBe(url);
+      }
+    );
+
+    it.each(["/signupx", "/signup/abc"])("%s 처럼 비슷한 주소는 가입 화면이 아니라 목록이 보인다", async (url) => {
+      window.history.replaceState(null, "", url);
+      render(<App />);
+      await waitFor(() => expect(screen.getAllByText(/테스트파크1차/).length).toBeGreaterThan(0));
+      expect(h1s()).not.toContain("회원가입");
+      expect(screen.queryByRole("button", { name: "카카오로 회원가입" })).toBeNull();
+    });
+
+    it("단지 자료를 못 받아도 가입 화면은 그대로고 자료 상태 줄도 없다", async () => {
+      vi.useFakeTimers();
+      try {
+        mockFetch.mockRejectedValue(new Error("네트워크 오류"));
+        window.history.replaceState(null, "", "/signup");
+        render(<App />);
+        expect(screen.queryByText(/데이터 로딩 중/)).toBeNull();
+        // 재시도 2s + 4s 를 넘겨 실패가 확정된 뒤
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2500);
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(4500);
+        });
+        expect(h1s()).toEqual(["회원가입"]);
+        expect(screen.queryByText(/데이터 로딩 실패/)).toBeNull();
+        expect(screen.getByRole("button", { name: "카카오로 회원가입" })).toBeEnabled();
+        // 목록으로 나가면 실패 줄이 보인다 = 위 단언은 실패가 일어난 뒤의 화면이었다
+        fireEvent.click(screen.getByRole("button", { name: "목록으로" }));
+        expect(screen.getByText(/데이터 로딩 실패/)).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("머리 칸 단추로 들어갔다가 뒤로·앞으로·목록으로 — 화면과 주소가 같이 움직인다", async () => {
+      const user = userEvent.setup();
+      render(<App />);
+      await waitFor(() => expect(screen.getByText(/테스트파크1차/)).toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: "회원가입" }));
+      expect(window.location.pathname).toBe("/signup");
+      expect(h1s()).toEqual(["회원가입"]);
+      expect(screen.queryByText(/테스트파크1차/)).toBeNull();
+
+      window.history.back();
+      await waitFor(() => expect(screen.getByText(/테스트파크1차/)).toBeInTheDocument());
+      expect(window.location.pathname).toBe("/");
+      expect(h1s()).toEqual(["전국 미분양 비교 엔진"]);
+
+      window.history.forward();
+      await waitFor(() => expect(h1s()).toEqual(["회원가입"]));
+      expect(window.location.pathname).toBe("/signup");
+
+      await user.click(screen.getByRole("button", { name: "목록으로" }));
+      expect(screen.getByText(/테스트파크1차/)).toBeInTheDocument();
+      expect(window.location.pathname).toBe("/");
+    });
+
+    it("「카카오로 회원가입」을 누르면 카카오 로그인이 시작되고 「처리 중...」이 된다", async () => {
+      const user = userEvent.setup();
+      window.history.replaceState(null, "", "/signup");
+      render(<App />);
+      expect(sessionStorage.getItem("kakao_oauth_state")).toBeNull();
+      await user.click(screen.getByRole("button", { name: "카카오로 회원가입" }));
+      expect(sessionStorage.getItem("kakao_oauth_state")).toMatch(/^[0-9a-f]{32}$/);
+      expect(sessionStorage.getItem("kakao_oauth_leave")).toBeNull();
+      expect(screen.getByRole("button", { name: "처리 중..." })).toBeDisabled();
+    });
+
+    it.each(["user", "admin"])(
+      "이미 로그인한 사람(%s)이 /signup 에 오면 안내와 「목록으로」만 보인다",
+      async (role) => {
+        localStorage.setItem("authToken", "t");
+        localStorage.setItem("userRole", role);
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async () => new Response(JSON.stringify({ ok: true, role, user: { role } }), { status: 200 }))
+        );
+        const user = userEvent.setup();
+        window.history.replaceState(null, "", "/signup");
+        render(<App />);
+        expect(screen.getByText("이미 로그인되어 있습니다.")).toBeInTheDocument();
+        expect(h1s()).toEqual(["회원가입"]);
+        expect(screen.queryByRole("button", { name: /회원가입/ })).toBeNull();
+        expect(screen.getByText("v3.0")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "목록으로" }));
+        await waitFor(() => expect(screen.getByText(/테스트파크1차/)).toBeInTheDocument());
+        expect(window.location.pathname).toBe("/");
+      }
+    );
   });
 
   // 3. 탭 전환
