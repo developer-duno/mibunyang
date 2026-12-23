@@ -42,6 +42,20 @@ describe("sendTelegram", () => {
     expect(body.parse_mode).toBe("HTML");
   });
 
+  it("entities 를 주면 그대로 싣고 parse_mode 는 안 보낸다", async () => {
+    process.env.TELEGRAM_BOT_TOKEN = "bot-token";
+    process.env.TELEGRAM_CHAT_ID = "12345";
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    const entities = [{ type: "bold", offset: 0, length: 2 }];
+
+    expect((await sendTelegram("안녕 <가>", { entities })).sent).toBe(true);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.text).toBe("안녕 <가>");
+    expect(body.entities).toEqual(entities);
+    expect(body).not.toHaveProperty("parse_mode");
+  });
+
   it("API 가 4xx/5xx 면 throw 하지 않고 실패 사유를 반환한다", async () => {
     process.env.TELEGRAM_BOT_TOKEN = "bot-token";
     process.env.TELEGRAM_CHAT_ID = "12345";

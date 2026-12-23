@@ -473,6 +473,9 @@ export const EXTERNAL_API_COLLECTORS = [
   //   시도 불일치 표시(SGIS_SIDO_MISMATCH=N)는 ⑱ checkSgisMapMarkers 가 읽는다 — 대기가 since + stale_days 를 넘으면 ⑱ 이 운다.
   //   ⑤ 가 여기서 잡는 것은 "러너가 화요일에 아예 안 돈다"(행 자체가 14일 넘게 없음)뿐이다.
   { collector: "sgis-map-emd",     stale_days: 14, since: "2026-10-08", owner: "SGIS 좌표→행정동 매핑 (로컬 매주 화요일)" },
+  // lh-sale-watch = LH 선착순 공고 감시(세션576). Windows 작업 07:00~21:00 10분마다 · 그날 첫 성공 때만 1행을 남긴다 →
+  //   정상 간격 하루. GH run 이 없어 신선도가 유일한 "안 돌면 알림" — 이틀 비면 울린다. since = 등재일(작업 등록을 잊어도 울린다).
+  { collector: "lh-sale-watch",    stale_days: 2,  since: "2026-12-24", owner: "LH 선착순 공고 감시 (로컬 매일 07~21시 10분마다)" },
   // ── KOSIS 10종 = 집서버 로컬 러너 수집기 (kosis-local-runner.mjs, 매일 05:30 KST 일자 디스패치).
   //    kosis.kr 해외 IP 차단으로 GH collect-*.yml 10개 삭제 (세션 288~289) — GH run 이 없어
   //    ③ 워크플로 미발화 점검 대상에서 빠지므로 collector_runs 신선도가 유일한 "안 돌면 알림".

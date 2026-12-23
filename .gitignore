@@ -157,3 +157,6 @@ __pycache__/
 artifacts/
 # 네이버 로컬 파이프라인 시작 시각 (세션570 — record-pipeline-run.mjs start 가 쓰고 done/failed 가 지운다. 런타임 상태)
 .naver-pipeline-start.json
+# LH 선착순 공고 감시의 앞 회차 상태 (세션576 — lh-sale-watch.mjs 가 쓴다. 지우면 기준을 새로 잡는다)
+.lh-sale-watch-state.json
+.lh-sale-watch-state.json.tmp

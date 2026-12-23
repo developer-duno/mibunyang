@@ -12,6 +12,8 @@ import { isFeatureUpcoming } from "@/constants/featureFlags";
 import { REGIONS } from "@/constants/regions";
 import { RegionChipBar } from "@/components/RegionChipBar";
 import { PresaleResultList } from "@/components/PresaleResultList";
+import { LhSalesList, byLhRegion } from "@/components/LhSalesList";
+import { useLhSales } from "@/hooks/useLhSales";
 import type { UpcomingPageProps } from "@/types/components/UpcomingPage.types";
 import type { UpcomingApiResponse, UpcomingApt } from "@/types/upcoming";
 
@@ -19,7 +21,7 @@ const UpcomingCalendar = lazyNamed(() => import("@/components/UpcomingCalendar")
 const UpcomingCardList = lazyNamed(() => import("@/components/UpcomingCardList"), "UpcomingCardList");
 const SubscribeForm = lazyNamed(() => import("@/components/SubscribeForm"), "SubscribeForm");
 
-type StageTabKey = "all" | "plan" | "apply" | "sale" | "result";
+type StageTabKey = "all" | "plan" | "apply" | "sale" | "result" | "lh";
 interface StageTab {
   key: StageTabKey;
   label: string;
@@ -31,6 +33,7 @@ const STAGE_TABS: StageTab[] = [
   { key: "apply", label: "청약중" },
   { key: "sale", label: "분양중" },
   { key: "result", label: "분양결과" },
+  { key: "lh", label: "LH 선착순" },
 ];
 
 export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }: UpcomingPageProps) {
@@ -47,6 +50,10 @@ export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }
   const [showCalendar, setShowCalendar] = useState(true);
   const [subscribeAptId, setSubscribeAptId] = useState<string | null>(null);
   const [regionFilter, setRegionFilter] = useState("전국");
+  // LH 선착순 탭은 /api/upcoming 과 따로 산다 — 분양 목록이 실패하거나 0건이어도 이 탭은 보인다
+  const lhSales = useLhSales(flagOn);
+  const isLh = activeTab === "lh";
+  const hasCalendar = activeTab !== "result" && !isLh;
   // ★ 관심지역 — App profile localStorage 패턴 답습 (string[], memo/tags 불필요)
   const [favRegions, setFavRegions] = useState<string[]>(() => {
     try {
@@ -145,17 +152,25 @@ export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }
       for (const a of arr) if (a.region) rs.add(String(a.region));
     }
     for (const { apt } of resultItemsAll) if (apt.region) rs.add(apt.region);
+    if (isLh) {
+      for (const n of [...(lhSales.data?.notices ?? []), ...(lhSales.data?.others ?? [])])
+        for (const r of n.regions) rs.add(r);
+    }
+    if (regionFilter !== "전국") rs.add(regionFilter); // 탭을 옮겨도 고른 지역의 칩은 남는다(풀 수 있게)
     const order = Object.keys(REGIONS);
     return [...order.filter((r) => rs.has(r)), ...[...rs].filter((r) => !order.includes(r)).sort()];
-  }, [data, resultItemsAll]);
+  }, [data, resultItemsAll, isLh, lhSales.data, regionFilter]);
 
   // 탭 카운트 — 지역 필터 반영 클라 계산 (리스트와 일치). 상태 게이트용 totalCount(서버 totals)와 분리
-  const tabCounts = useMemo<Record<StageTabKey, number>>(() => {
+  // null = 아직 모르거나 못 받음(숫자를 안 적는다 — 0 과 섞지 않는다)
+  const tabCounts = useMemo<Record<StageTabKey, number | null>>(() => {
+    const lh = lhSales.data ? byLhRegion(lhSales.data.notices, regionFilter).length : null;
+    if (!data) return { all: null, plan: null, apply: null, sale: null, result: resultItems.length, lh };
     const plan = byRegion(data?.stages?.plan ?? []).length;
     const apply = byRegion(data?.stages?.apply ?? []).length;
     const sale = byRegion(data?.stages?.sale ?? []).length;
-    return { all: plan + apply + sale, plan, apply, sale, result: resultItems.length };
-  }, [data, byRegion, resultItems]);
+    return { all: plan + apply + sale, plan, apply, sale, result: resultItems.length, lh };
+  }, [data, byRegion, resultItems, lhSales.data, regionFilter]);
 
   const handleDayClick = useCallback(
     (day: Date | undefined) => {
@@ -189,11 +204,13 @@ export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }
       {/* 헤더 */}
       <div style={{ background: C.text, color: "white", padding: 16, borderRadius: 10, marginBottom: 12 }}>
         <div style={{ fontSize: F.lg, fontWeight: 800, marginBottom: 4 }}>📅 곧 분양 시작</div>
-        <div style={{ fontSize: F.sm, color: "#cbd5e1" }}>전국 {totalCount}개 분양예정·청약중·분양중 단지를 한눈에</div>
+        <div style={{ fontSize: F.sm, color: "#cbd5e1" }}>
+          전국 {isLh && !data ? "" : `${totalCount}개 `}분양예정·청약중·분양중 단지를 한눈에
+        </div>
       </div>
 
       {/* === 상태 2: 로딩 === */}
-      {loading && (
+      {loading && !isLh && (
         <div style={{ display: "grid", gridTemplateColumns: isDesktop ? "320px 1fr" : "1fr", gap: 12 }}>
           <SkeletonBox height={300} />
           <SkeletonList count={6} />
@@ -201,7 +218,7 @@ export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }
       )}
 
       {/* === 상태 3: API 실패 === */}
-      {!loading && error && (
+      {!loading && error && !isLh && (
         <div
           style={{
             padding: 24,
@@ -233,7 +250,7 @@ export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }
       )}
 
       {/* === 상태 4: 빈 데이터 === */}
-      {!loading && !error && totalCount === 0 && (
+      {!loading && !error && totalCount === 0 && !isLh && (
         <div style={{ padding: 32, textAlign: "center", background: C.bg, borderRadius: 10 }}>
           <div style={{ fontSize: F.base, color: C.muted, marginBottom: 8 }}>현재 분양 임박 단지가 없습니다.</div>
           <div style={{ fontSize: F.xs, color: C.muted, marginBottom: 12 }}>
@@ -259,17 +276,17 @@ export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }
       )}
 
       {/* === 상태 5: 정상 === */}
-      {!loading && !error && totalCount > 0 && (
+      {(isLh || (!loading && !error && totalCount > 0)) && (
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: isDesktop && activeTab !== "result" ? "320px 1fr" : "1fr",
+            gridTemplateColumns: isDesktop && hasCalendar ? "320px 1fr" : "1fr",
             gap: 12,
           }}
         >
-          {/* 분양결과 탭은 캘린더 무관 — 숨김 (적대검증 정정 7) */}
+          {/* 분양결과·LH 선착순 탭은 캘린더 무관 — 숨김 (적대검증 정정 7) */}
           {/* 모바일: 큰 월 그리드를 기본 접고 토글로 펼침 (세션 469). 데스크톱: 320px 사이드로 항상 노출. */}
-          {activeTab !== "result" &&
+          {hasCalendar &&
             (isDesktop ? (
               <Suspense fallback={<SkeletonBox height={300} />}>
                 <UpcomingCalendar
@@ -355,7 +372,7 @@ export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }
                   </button>
                 );
               })}
-              {activeTab !== "result" && selectedDate && (
+              {hasCalendar && selectedDate && (
                 <button
                   type="button"
                   onClick={() => setSelectedDate(null)}
@@ -374,7 +391,9 @@ export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }
               )}
             </div>
 
-            {activeTab === "result" ? (
+            {isLh ? (
+              <LhSalesList sales={lhSales} region={regionFilter} />
+            ) : activeTab === "result" ? (
               dataLoading && resultItemsAll.length === 0 ? (
                 <SkeletonList count={6} />
               ) : (
