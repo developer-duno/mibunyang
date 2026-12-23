@@ -169,18 +169,43 @@ describe("run-naver-local.bat — 완주 기록 호출(naver-pipeline)", () => {
   it("failed 호출 수 = exit /b 1 수, 그리고 각 failed 는 바로 다음 줄이 exit /b 1", () => {
     const exits = lines.map((l, i) => [l.trim(), i]).filter(([l]) => l === "exit /b 1");
     const faileds = lines.map((l, i) => [l.trim(), i]).filter(([l]) => String(l).startsWith(`${RECORD} failed`));
-    expect(exits.length).toBe(3);
+    expect(exits.length).toBe(2);
     expect(faileds.length).toBe(exits.length);
     for (const [, i] of faileds) expect(lines[Number(i) + 1].trim()).toBe("exit /b 1");
-    expect(faileds.map(([l]) => String(l).match(/--step=(\d)/)?.[1])).toEqual(["1", "2", "5"]);
+    expect(faileds.map(([l]) => String(l).match(/--step=(\d)/)?.[1])).toEqual(["2", "5"]);
+  });
+
+  // 2u 세션573: 네이버 옛 매물 창구가 닫혀(404) 1단계가 늘 실패해도 살아 있는 분양 정보(3단계)는 받아야 한다.
+  // 2단계는 건너뛴다 — 옛 매물로 돌면 naver_fetched_at 에 오늘 날짜가 찍힌다.
+  it("1단계가 실패하면 멈추지 않고 2단계만 건너뛴다", () => {
+    const at = (/** @type {(l: string) => boolean} */ pred, from = 0) => lines.findIndex((l, i) => i >= from && pred(l.trim()));
+    const py = at((l) => l.startsWith("%PY_CMD% "));
+    expect(lines[py - 1].trim(), "표시는 수집 명령 앞에서 지운다(명령과 판정 사이에 set 이 끼지 않게)").toBe("set STEP1_FAILED=0");
+    const judge = at((l) => !l.startsWith("REM "), py + 1);
+    expect(lines[judge].trim()).toBe("if errorlevel 1 (");
+    const close = at((l) => l === ")", judge);
+    const block = lines.slice(judge + 1, close).map((l) => l.trim());
+    expect(block).toContain("set STEP1_FAILED=1");
+    expect(block).not.toContain("exit /b 1");
+    const step2 = at((l) => l.startsWith("echo === 2/5"));
+    expect(lines.slice(close, step2).some((l) => l.trim() === "verify >nul"), "2단계가 1단계 실패를 물려받지 않게").toBe(true);
+    const skip = at((l) => l === 'if "!STEP1_FAILED!"=="1" (', step2);
+    const other = at((l) => l === ") else (", skip);
+    const sync = at((l) => l.startsWith("call node scripts/collectors/sync-naver-complex.mjs"));
+    expect(skip).toBeGreaterThan(step2);
+    expect(other).toBeGreaterThan(skip);
+    expect(sync).toBe(other + 1);
   });
 
   it("경고(non-fatal) 블록마다 WARN 누적 — 경고 줄 수 = 누적 수", () => {
     const warnEcho = lines.filter((l) => l.includes("WARNING:") && l.includes("non-fatal"));
     const incs = lines.filter((l) => l.trim() === "set /a WARN+=1");
-    expect(warnEcho).toHaveLength(2);
+    expect(warnEcho).toHaveLength(4);
     expect(incs).toHaveLength(warnEcho.length);
     expect(lines.some((l) => l.trim() === "set WARN=0")).toBe(true);
+    // 누적 이름까지 고정 — 이름이 빠지면 아침 브리핑이 어느 단계인지 못 말한다
+    const names = lines.map((l) => l.trim().match(/^set "WARN_NAMES=!WARN_NAMES!,([\w-]+)"$/)?.[1]).filter(Boolean);
+    expect(names).toEqual(["naver-collect", "sync-naver", "naver-presale", "molit-units"]);
     // 지연 확장이 켜져 있어야 블록 안 !WARN_NAMES! 누적이 동작한다
     expect(lines.some((l) => l.trim() === "setlocal enabledelayedexpansion")).toBe(true);
   });

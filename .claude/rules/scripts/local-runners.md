@@ -124,7 +124,7 @@ KOSIS(월간 일자 디스패치)와 달리 childcare 는 3종을 한 번에 실
 
 | 단계 | 스크립트 | 역할 | 필수 |
 |------|---------|------|------|
-| 1/6 | naver-collect.py | 네이버 매물 수집 (curl_cffi, `--max-minutes=120` — 세션495 하향) | O |
+| 1/6 | naver-collect.py | 네이버 매물 수집 (curl_cffi, `--max-minutes=120` — 세션495 하향) | - (2u 세션573) |
 | 2/6 | sync-naver-complex.mjs | 22개 필드 → apartments 동기화 | O |
 | 3/6 | naver-presale.mjs | 분양정보 19필드 수집 | - |
 | 4/6 | molit-units.mjs | 세대수 보정 (국토부 API, 세션89 교체) | - |
@@ -132,6 +132,10 @@ KOSIS(월간 일자 디스패치)와 달리 childcare 는 3종을 한 번에 실
 | ~~6/6~~ | ~~compute-scores.mjs~~ | **세션612 bat 에서 삭제**(결정 ⑧) — 점수는 매일 03:00 `daily-deploy` 만 굽는다. bat 은 이제 5단계(`PIPELINE_TOTAL_STEPS` 5). 손 실행 `run-naver-local.sh` 에는 남아 있다 | - |
 
 **세션89 변경**: 4/6 단계가 `naver-units.mjs`(네이버 크롤링, IP 차단)에서 `molit-units.mjs`(국토부 API)로 교체됨. **세션233 영구 삭제**. 실패 시 WARNING 처리로 5/6, 6/6 계속 진행. `run-naver-local.bat`/`.sh` 양쪽 동일.
+
+**2u 세션573 — 1단계 실패는 경고**: 네이버 옛 매물 창구(new.land)가 2026-12-23 닫혀(404) 1단계가 늘 실패한다.
+bat 은 멈추지 않고 2단계만 건너뛴 뒤(옛 매물에 오늘 `naver_fetched_at` 이 찍히는 것 방지) 3~5단계를 돈다.
+기록 = success · `WARN_STEPS: naver-collect,sync-naver`(아침 브리핑 ⚠️ 줄). 창구가 다시 열리면 저절로 원래대로. `.sh` 는 그대로(1단계 실패 = 멈춤).
 
 **세션518 — 실패 원인이 남는다 (로그 리다이렉션)**: 스케줄러 작업 `MibunyangNaverCollect` 는
 `Command=F:\mibunyang\scripts\run-naver-local.bat` 를 **인자 없이** 부른다(실측). 즉 stdout/stderr 가
