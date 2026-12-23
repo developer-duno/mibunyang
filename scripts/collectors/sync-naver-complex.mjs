@@ -424,6 +424,8 @@ export async function main(opts = {}) {
     { keyCol: "complex_no" },
   );
   if (cxErr) throw new Error(`complexes 조회 실패: ${cxErr}`);
+  // 오류 없이 0건 = 정상일 수 없는 답(평소 6만여 건) — 그대로 가면 전 단지의 매물 확인 시각이 지워진다(2u 세션574).
+  if (complexRows.length === 0) throw new Error("complexes 조회 실패: 0건");
   const complexes = /** @type {ComplexRow[]} */ (complexRows);
   logStep(`complexes: ${complexes.length}건`);
 
@@ -502,6 +504,8 @@ export async function main(opts = {}) {
   );
   // 반만 읽은 매물로는 매물 수·층수·관리비가 실제보다 적거나 틀리게 계산된다 → 쓰지 않고 회차 실패(세션555).
   if (artFetchErr) throw new Error(`articles 통합 조회 실패: ${artFetchErr}`);
+  // 활성 매물이 통째로 0건이면 고른 단지가 하나도 없어 전 단지의 확인 시각이 null 이 된다 → 첫 쓰기 전에 멈춘다(2u 세션574).
+  if (allArticles.length === 0) throw new Error("articles 통합 조회 실패: 활성 매물 0건");
   logStep(`articles 통합: ${allArticles.length}건`);
 
   /** @type {Record<string, ArticleAreaRow[]>} */
