@@ -22,6 +22,12 @@ const hooks: {
   afterUserGet: null,
 };
 
+const expiring = new Set<string>(); // 만료가 걸린 키
+/** 시간이 지나 만료가 걸린 키가 모두 사라진 것을 흉내 낸다 */
+const passTime = () => {
+  expiring.forEach((key) => store.delete(key));
+  expiring.clear();
+};
 const clone = (v: any) => (v == null ? null : structuredClone(v));
 const srem = (key: string, member: string) => {
   const set = store.get(key) as Set<string> | undefined;
@@ -47,14 +53,17 @@ const kv = {
     return [...new Set(keys.flatMap((k) => [...((store.get(k) as Set<string>) ?? [])]))];
   }),
   del: vi.fn(async (key: string) => store.delete(key)),
-  set: vi.fn(async (key: string, value: any, opts?: { xx?: boolean }) => {
+  set: vi.fn(async (key: string, value: any, opts?: { xx?: boolean; ex?: number }) => {
     const before = hooks.beforeSet;
     hooks.beforeSet = null;
     await before?.();
     if (opts?.xx && !store.has(key)) return null;
     store.set(key, clone(value));
+    if (opts?.ex) expiring.add(key);
+    else expiring.delete(key);
     return "OK";
   }),
+  persist: vi.fn(async (key: string) => (expiring.delete(key) ? 1 : 0)),
   sadd: vi.fn(async (key: string, member: string) => {
     if (!store.has(key)) store.set(key, new Set());
     store.get(key).add(member);
@@ -105,6 +114,7 @@ beforeEach(() => {
   process.env.KAKAO_REST_API_KEY = "test-kakao-key";
   delete process.env.ADMIN_EMAIL;
   store.clear();
+  expiring.clear();
   Object.assign(hooks, { failExec: false, loseExecReply: false, failScan: null, beforeSet: null, afterUserGet: null });
   vi.clearAllMocks();
   unlinkReply = { status: 200, body: { id: KAKAO_ID } };
@@ -483,8 +493,8 @@ describe("auth/kakao-leave — 카카오 이메일을 바꾼 회원의 옛 기�
 
     kakaoUser.kakao_account.email = "third@test.com";
     for (let i = 0; i < 2; i++) expect((await call(login, CODE)).status).toBe(403);
-    // 로그인이 전화번호를 채우며 새 이메일로 옮겨 적은 기록도 정지 상태다 (새 회원이 아니다)
-    expect(store.get("user:third@test.com").status).toBe("suspended");
+    // 막힌 로그인은 아무것도 쓰지 않는다 — 새 이메일로 옮겨 적은 기록도 없다
+    expect(store.has("user:third@test.com")).toBe(false);
     expect(store.get("users:approved")?.size ?? 0).toBe(0);
   });
 
@@ -507,6 +517,106 @@ describe("auth/kakao-leave — 카카오 이메일을 바꾼 회원의 옛 기�
     kakaoUser.kakao_account.email = banned;
     const again = await call(login, CODE);
     expect(again).toEqual({ status: 403, body: { ok: false, error: "접근 권한이 없습니다" } });
+  });
+
+  it("역참조가 남의 기록을 가리키면 역참조는 지워서, 다시 가입할 때 그 사람 이름으로 들어가지 않는다", async () => {
+    const t = await join();
+    const other = { ...member("222"), name: "남의 이름" };
+    store.set("user:other@test.com", other);
+    await kv.sadd("users:approved", "other@test.com");
+    store.set(`kakao:${KAKAO_ID}`, "other@test.com");
+
+    expect((await call(leave, { ...CODE, ...t })).status).toBe(200);
+    expect(remaining()).toEqual(["user:other@test.com", "users:approved"]);
+    expect(store.get("user:other@test.com")).toEqual(other);
+
+    const again = await call(login, CODE);
+    expect(again.body).toMatchObject({ ok: true, isNew: true, user: { email: EMAIL, name: "Tester" } });
+  });
+
+  it("정지로 만료가 없어진 역참조도 다른 이메일로 탈퇴할 때 남아서, 시간이 지나 이메일을 바꿔 와도 403 이다", async () => {
+    const t = await join();
+    kakaoUser.kakao_account.email = NEW_EMAIL;
+    for (let i = 0; i < 2; i++) expect((await call(login, CODE)).status).toBe(200);
+    store.set("user:admin@test.com", { status: "approved" });
+    const authorization = `Bearer ${createToken({ email: "admin@test.com", role: "admin" })}`;
+    expect((await call(review, { email: NEW_EMAIL, action: "force-logout" }, { authorization })).status).toBe(200);
+
+    expect((await call(leave, { ...CODE, ...t })).status).toBe(200);
+    expect(store.has(`user:${EMAIL}`)).toBe(false);
+    passTime();
+    expect(store.get(`kakao:${KAKAO_ID}`)).toBe(NEW_EMAIL);
+    kakaoUser.kakao_account.email = "third@test.com";
+    expect((await call(login, CODE)).status).toBe(403);
+  });
+
+  it("역참조와 상관없는 남의 정지 기록이 있어도, 새 이메일을 가리키는 역참조는 지운다", async () => {
+    const t = await join();
+    kakaoUser.kakao_account.email = NEW_EMAIL;
+    await call(login, CODE);
+    store.set("user:other@test.com", { ...member("222"), status: "suspended" });
+    await kv.sadd("users:suspended", "other@test.com");
+
+    expect((await call(leave, { ...CODE, ...t })).status).toBe(200);
+    expect(remaining()).toEqual(["user:other@test.com", "users:suspended"]);
+  });
+
+  it("역참조가 관리자 기록을 가리키면 역참조도 남는다", async () => {
+    const t = await join();
+    process.env.ADMIN_EMAIL = "boss@test.com";
+    store.set("user:boss@test.com", member(String(KAKAO_ID)));
+    await kv.sadd("users:approved", "boss@test.com");
+    store.set(`kakao:${KAKAO_ID}`, "boss@test.com");
+
+    expect((await call(leave, { ...CODE, ...t })).status).toBe(200);
+    expect(store.get(`kakao:${KAKAO_ID}`)).toBe("boss@test.com");
+  });
+
+  // 번호가 없던 옛 기록이 정지된 경우 — 역참조를 지우면 이메일을 또 바꿔 새 회원으로 들어온다
+  it("역참조가 번호 없는 정지 기록을 가리켜도 역참조는 남는다", async () => {
+    const t = await join();
+    store.set("user:legacy@test.com", { ...member(), status: "suspended" });
+    await kv.sadd("users:suspended", "legacy@test.com");
+    store.set(`kakao:${KAKAO_ID}`, "legacy@test.com");
+
+    expect((await call(leave, { ...CODE, ...t })).status).toBe(200);
+    expect(remaining()).toEqual([`kakao:${KAKAO_ID}`, "user:legacy@test.com", "users:suspended"]);
+    kakaoUser.kakao_account.email = "third@test.com";
+    expect((await call(login, CODE)).status).toBe(403);
+  });
+
+  it("역참조가 가리키는 막힌 기록이 상태 모음에서 빠져 있어도 역참조는 남는다", async () => {
+    const t = await join();
+    store.set("user:old@test.com", { ...member(String(KAKAO_ID)), status: "suspended" });
+    store.set(`kakao:${KAKAO_ID}`, "old@test.com");
+
+    expect((await call(leave, { ...CODE, ...t })).status).toBe(200);
+    expect(remaining()).toEqual([`kakao:${KAKAO_ID}`, "user:old@test.com"]);
+    kakaoUser.kakao_account.email = "third@test.com";
+    for (let i = 0; i < 2; i++) expect((await call(login, CODE)).status).toBe(403);
+  });
+
+  it("역참조가 가리키는 남의 기록이 모음에서 빠져 있어도, 막힌 기록이 아니면 역참조는 지운다", async () => {
+    const t = await join();
+    store.set("user:other@test.com", { ...member("other"), status: "approved" });
+    store.set(`kakao:${KAKAO_ID}`, "other@test.com");
+
+    expect((await call(leave, { ...CODE, ...t })).status).toBe(200);
+    expect(remaining()).toEqual(["user:other@test.com"]);
+  });
+
+  it("역참조가 만료된 회원이 탈퇴하는 사이 다른 기기가 로그인해도 역참조가 남지 않는다", async () => {
+    const t = await join();
+    store.delete(`kakao:${KAKAO_ID}`);
+    const scan = kv.sunion.getMockImplementation()!;
+    kv.sunion.mockImplementationOnce(async (...keys: string[]) => {
+      const emails = await scan(...keys);
+      expect((await call(login, CODE)).status).toBe(200);
+      expect(store.has(`kakao:${KAKAO_ID}`)).toBe(true);
+      return emails;
+    });
+    expect((await call(leave, { ...CODE, ...t })).status).toBe(200);
+    expect(remaining()).toEqual([]);
   });
 
   it("카카오가 번호를 안 주면 번호 없는 기록을 같은 사람으로 보지 않는다", async () => {
@@ -565,6 +675,36 @@ describe("탈퇴와 겹친 관리자 심사·다른 기기 로그인", () => {
     hooks.afterUserGet = async () => void (hooks.afterUserGet = leaveNow(t));
     const r = await call(review, { email: EMAIL, action }, { authorization });
     expect(r.status).toBe(404);
+    store.delete("user:admin@test.com");
+    expect(remaining()).toEqual([]);
+  });
+
+  it("탈퇴를 누른 사이 본인이 정지되면 403 — 연결 해제도 삭제도 없다", async () => {
+    const t = await join();
+    store.set("user:admin@test.com", { status: "approved" });
+    const authorization = `Bearer ${createToken({ email: "admin@test.com", role: "admin" })}`;
+    hooks.afterUserGet = async () => {
+      expect((await call(review, { email: EMAIL, action: "force-logout" }, { authorization })).status).toBe(200);
+    };
+    const r = await call(leave, { ...CODE, ...t });
+    expect(r).toEqual({ status: 403, body: { ok: false, error: "접근 권한이 없습니다" } });
+    expect(fetchMock.mock.calls.some(([url]) => url === UNLINK)).toBe(false);
+    expect(store.get(`user:${EMAIL}`).status).toBe("suspended");
+    expect([...store.get("users:suspended")]).toEqual([EMAIL]);
+    expect(store.get(`kakao:${KAKAO_ID}`)).toBe(EMAIL);
+    expect((await call(login, CODE)).status).toBe(403);
+  });
+
+  it("카카오 연결을 끊는 사이 본인이 정지되면 탈퇴는 끝나고 역참조까지 남는 것이 없다", async () => {
+    const t = await join();
+    store.set("user:admin@test.com", { status: "approved" });
+    const authorization = `Bearer ${createToken({ email: "admin@test.com", role: "admin" })}`;
+    const reply = fetchMock.getMockImplementation() as (url: string) => Promise<unknown>;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === UNLINK) await call(review, { email: EMAIL, action: "force-logout" }, { authorization });
+      return reply(url);
+    });
+    expect((await call(leave, { ...CODE, ...t })).status).toBe(200);
     store.delete("user:admin@test.com");
     expect(remaining()).toEqual([]);
   });
@@ -628,6 +768,305 @@ describe("탈퇴와 겹친 관리자 심사·다른 기기 로그인", () => {
     expect(r.body).toMatchObject({ ok: true, isNew: false, user: { email: "new@test.com" } });
     expect(store.get("user:new@test.com").phoneNumber).toBe(phone);
     expect((await call(verify, { token: r.body.token })).status).toBe(200);
+  });
+});
+
+describe("막힌 회원의 카카오 로그인", () => {
+  const DENIED = { status: 403, body: { ok: false, error: "접근 권한이 없습니다" } };
+  const PENDING = { status: 403, body: { ok: false, error: "관리자 승인 대기중입니다", statusCode: "PENDING" } };
+  const PHONE = "+82 10-0000-0000";
+  const member = { email: EMAIL, name: "옛 회원" }; // 카카오번호가 없던 옛 기록
+  const snapshot = () => structuredClone(Object.fromEntries(store));
+
+  /** 가입한 회원을 막는다. saved = 기록에 저장된 번호, given = 이번에 카카오가 주는 번호 */
+  async function block(status: string, saved: string | null, given: string | null) {
+    await join();
+    store.set(`user:${EMAIL}`, { ...store.get(`user:${EMAIL}`), status, phoneNumber: saved });
+    store.set("users:" + status, new Set([EMAIL]));
+    store.delete("users:approved");
+    kakaoUser.kakao_account.phone_number = given ?? undefined;
+    vi.clearAllMocks();
+  }
+  const LINK = `kakao:${KAKAO_ID}`;
+  /** 쓴 것은 역참조의 만료 없애기뿐이다 */
+  function expectOnlyPinned() {
+    for (const fn of [kv.set, kv.sadd, kv.srem, kv.del, kv.multi]) expect(fn).not.toHaveBeenCalled();
+    for (const [key] of kv.persist.mock.calls) expect(key).toBe(LINK);
+    expect(expiring.has(LINK)).toBe(false);
+  }
+
+  describe.each([
+    ["suspended", DENIED],
+    ["rejected", DENIED],
+    ["pending", PENDING],
+  ])("%s", (status, reply) => {
+    it.each([
+      ["카카오가 번호를 줌", null, PHONE],
+      ["카카오가 번호를 안 줌", null, null],
+      ["번호가 이미 저장돼 있음", PHONE, PHONE],
+    ])("이메일을 바꿔 세 번 로그인해도 계속 막히고 저장소가 그대로다 — %s", async (_name, saved, given) => {
+      await block(status, saved, given);
+      const before = snapshot();
+      kakaoUser.kakao_account.email = "new@test.com";
+      for (let i = 0; i < 3; i++) expect(await call(login, CODE)).toEqual(reply);
+      expect(snapshot()).toEqual(before);
+      expect(store.has("user:new@test.com")).toBe(false);
+      expect([...store.get(`users:${status}`)]).toEqual([EMAIL]);
+      expect(store.get(LINK)).toBe(EMAIL);
+      expectOnlyPinned();
+    });
+
+    it("이메일을 안 바꿔도 전과 같은 답이고, 역참조의 만료만 없어져 시간이 지나 이메일을 바꿔 와도 막힌다", async () => {
+      await block(status, null, PHONE);
+      expect(expiring.has(LINK)).toBe(true);
+      expect(await call(login, CODE)).toEqual(reply);
+      expectOnlyPinned();
+
+      passTime();
+      expect(store.get(LINK)).toBe(EMAIL);
+      kakaoUser.kakao_account.email = "new@test.com";
+      expect(await call(login, CODE)).toEqual(reply);
+      expect(store.has("user:new@test.com")).toBe(false);
+    });
+
+    it("역참조 없이 이메일로 찾은 회원은 번호 연동과 만료 없는 역참조만 적혀, 이메일을 바꿔 다시 와도 막힌다", async () => {
+      await block(status, null, PHONE);
+      passTime();
+      const { kakaoId: _drop, ...legacy } = store.get(`user:${EMAIL}`); // 카카오번호가 없던 옛 기록
+      store.set(`user:${EMAIL}`, legacy);
+      const before = snapshot();
+      const linked = { ...legacy, kakaoId: String(KAKAO_ID) };
+      expect(await call(login, CODE)).toEqual(reply);
+      expect(kv.set.mock.calls).toEqual([
+        [`user:${EMAIL}`, linked, { xx: true }],
+        [LINK, EMAIL],
+      ]);
+      for (const fn of [kv.sadd, kv.srem, kv.del, kv.multi, kv.persist]) expect(fn).not.toHaveBeenCalled();
+      expect(snapshot()).toEqual({ ...before, [`user:${EMAIL}`]: linked, [LINK]: EMAIL });
+
+      passTime();
+      kakaoUser.kakao_account.email = "new@test.com";
+      expect(await call(login, CODE)).toEqual(reply);
+      expect(store.has("user:new@test.com")).toBe(false);
+    });
+
+    it.each([
+      ["만료 없애기", false, "persist", 1],
+      ["번호 연동", true, "set", 1],
+      ["역참조", true, "set", 2],
+    ] as const)("%s 쓰기가 실패해도 답은 같고, 역참조가 새로 적히지 않고, 로그에 개인정보가 없다", async (_name, byEmail, command, nth) => {
+      await block(status, null, PHONE);
+      if (byEmail) passTime();
+      const real = kv.set.getMockImplementation()!;
+      if (nth === 2) kv.set.mockImplementationOnce(real);
+      kv[command].mockRejectedValueOnce(new Error(`Redis down: ["${command}","${LINK}","${EMAIL}"]`));
+      expect(await call(login, CODE)).toEqual(reply);
+      expect(kv[command]).toHaveBeenCalledTimes(nth);
+      expect(store.has(LINK)).toBe(!byEmail);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).not.toMatch(/@test\.com|987654321/);
+    });
+  });
+
+  it("이메일로 찾은 막힌 기록이 그사이 지워졌으면 되살리지도, 역참조를 적지도 않는다", async () => {
+    await block("suspended", null, PHONE);
+    store.clear();
+    store.set(`user:${EMAIL}`, { ...member, status: "suspended" });
+    hooks.afterUserGet = async () => void store.delete(`user:${EMAIL}`);
+    expect(await call(login, CODE)).toEqual(DENIED);
+    expect(remaining()).toEqual([]);
+  });
+
+  it("카카오번호가 없던 대기 회원이 막힌 로그인 뒤 승인되면, 로그인되고 번호가 있어 탈퇴도 된다", async () => {
+    store.set(`user:${EMAIL}`, { ...member, status: "pending" });
+    await kv.sadd("users:pending", EMAIL);
+    expect(await call(login, CODE)).toEqual(PENDING);
+
+    store.set("user:admin@test.com", { status: "approved" });
+    const authorization = `Bearer ${createToken({ email: "admin@test.com", role: "admin" })}`;
+    expect((await call(review, { email: EMAIL, action: "approve" }, { authorization })).status).toBe(200);
+    store.delete("user:admin@test.com");
+
+    const r = await call(login, CODE);
+    expect(r.status).toBe(200);
+    expect(store.get(`user:${EMAIL}`).kakaoId).toBe(String(KAKAO_ID));
+    const { token, refreshToken } = r.body;
+    expect((await call(leave, { ...CODE, token, refreshToken })).status).toBe(200);
+    expect(remaining()).toEqual([]);
+  });
+
+  // 다른 카카오 계정이 막힌 회원의 이메일을 이어받은 경우 — 403 이지만 그 기록을 제 것으로 삼지 않는다
+  describe("찾은 막힌 기록에 다른 카카오번호가 있으면", () => {
+    const BLOCKED = "blocked@test.com";
+    const OWN = "own@test.com";
+    const MINE = "kakao:222";
+    const THEIRS = "kakao:111";
+    const as = (id: number, email: string) => {
+      kakaoUser.id = id;
+      kakaoUser.kakao_account.email = email;
+      return call(login, CODE);
+    };
+    const statuses = async (id: number, emails: string[]) => {
+      const out: number[] = [];
+      for (const email of emails) out.push((await as(id, email)).status);
+      return out;
+    };
+    /** 막힌 111 의 것 — 기록·번호·모음·역참조(만료 없음) */
+    const theirs = () => ({
+      record: structuredClone(store.get(`user:${BLOCKED}`)),
+      link: store.get(THEIRS),
+      expires: expiring.has(THEIRS),
+      set: [...store.get("users:suspended")],
+    });
+    async function blockTheirs() {
+      expect((await as(111, BLOCKED)).status).toBe(200);
+      store.set(`user:${BLOCKED}`, { ...store.get(`user:${BLOCKED}`), status: "suspended" });
+      store.delete("users:approved");
+      await kv.sadd("users:suspended", BLOCKED);
+      expect((await as(111, BLOCKED)).status).toBe(403); // 당사자의 막힌 로그인 — 만료가 없어진다
+      expect(theirs()).toMatchObject({ record: { kakaoId: "111" }, link: BLOCKED, expires: false });
+    }
+
+    it("승인 회원이 그 이메일로 다녀가도, 제 이메일로 돌아오면 두 번째부터 다시 로그인된다", async () => {
+      await blockTheirs();
+      expect((await as(222, OWN)).status).toBe(200);
+      const before = theirs();
+
+      expect(await statuses(222, [BLOCKED, BLOCKED])).toEqual([200, 403]);
+      vi.clearAllMocks();
+      expect((await as(222, BLOCKED)).status).toBe(403);
+      for (const fn of [kv.set, kv.persist, kv.sadd, kv.srem, kv.del]) expect(fn).not.toHaveBeenCalled();
+
+      expect(await as(222, OWN)).toEqual(DENIED);
+      expect(kv.set.mock.calls).toEqual([[MINE, OWN, { ex: 90 * 24 * 60 * 60 }]]);
+      for (const fn of [kv.persist, kv.sadd, kv.srem, kv.del]) expect(fn).not.toHaveBeenCalled();
+      expect(await statuses(222, [OWN, OWN])).toEqual([200, 200]);
+      expect(theirs()).toEqual(before);
+
+      passTime();
+      expect((await as(222, OWN)).status).toBe(200);
+      expect(theirs()).toEqual(before);
+      // 막힌 당사자는 이메일을 바꿔도 계속 막힌다
+      expect(await statuses(111, [BLOCKED, "third@test.com", "third@test.com"])).toEqual([403, 403, 403]);
+    });
+
+    it("처음 온 사람이 그 이메일로 한 번 로그인해도, 제 이메일로 바꾸면 두 번째에 새 회원이 된다", async () => {
+      await blockTheirs();
+      const before = theirs();
+      vi.clearAllMocks();
+      expect(await as(222, BLOCKED)).toEqual(DENIED);
+      expect(kv.set.mock.calls.filter(([key]) => key.startsWith("user:"))).toEqual([]);
+      expect(theirs()).toEqual(before);
+
+      expect(await as(222, OWN)).toEqual(DENIED);
+      expect((await as(222, OWN)).body).toMatchObject({ ok: true, isNew: true, user: { email: OWN } });
+      expect(store.get(`user:${OWN}`).kakaoId).toBe("222");
+      expect(theirs()).toEqual(before);
+    });
+  });
+
+  // 알고 남긴 틈: 고치기 전에 이미 역참조가 새 이메일로 바뀐 회원은 저장소만 보고 가를 수 없다
+  it("전에 이미 역참조가 기록 없는 새 이메일로 바뀐 정지 회원은 새 회원으로 들어온다 (지금 동작)", async () => {
+    await block("suspended", PHONE, PHONE);
+    store.set(`kakao:${KAKAO_ID}`, "new@test.com");
+    store.set("users:suspended", new Set(["new@test.com"]));
+    kakaoUser.kakao_account.email = "new@test.com";
+    const r = await call(login, CODE);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ isNew: true, user: { email: "new@test.com" } });
+    expect(store.get("user:new@test.com").status).toBe("approved");
+  });
+});
+
+describe("관리자 심사와 역참조", () => {
+  const LINK = `kakao:${KAKAO_ID}`;
+  const decide = (action: string) => {
+    store.set("user:admin@test.com", { status: "approved" });
+    const authorization = `Bearer ${createToken({ email: "admin@test.com", role: "admin" })}`;
+    return call(review, { email: EMAIL, action }, { authorization });
+  };
+
+  it.each(["force-logout", "reject"])("%s → 역참조의 만료가 없어져, 시간이 지나 이메일을 바꿔 와도 403 이다", async (action) => {
+    await join();
+    expect(expiring.has(LINK)).toBe(true);
+    expect((await decide(action)).status).toBe(200);
+    passTime();
+    expect(store.get(LINK)).toBe(EMAIL);
+    kakaoUser.kakao_account.email = "new@test.com";
+    expect((await call(login, CODE)).status).toBe(403);
+  });
+
+  it("역참조가 이미 만료된 회원을 정지하면 만료 없이 새로 적는다", async () => {
+    await join();
+    passTime();
+    expect((await decide("force-logout")).status).toBe(200);
+    passTime();
+    expect(store.get(LINK)).toBe(EMAIL);
+  });
+
+  it("역참조가 기록이 있는 다른 이메일을 가리키면 값도 만료도 그대로다", async () => {
+    await join();
+    store.set("user:new@test.com", { email: "new@test.com", status: "approved", kakaoId: String(KAKAO_ID) });
+    store.set(LINK, "new@test.com");
+    expect((await decide("force-logout")).status).toBe(200);
+    expect(store.get(LINK)).toBe("new@test.com");
+    expect(expiring.has(LINK)).toBe(true);
+  });
+
+  it("이메일을 바꿔 한 번 로그인해 역참조만 기록 없는 새 이메일이면, 정지할 때 되돌려 적어 새 이메일로도 막힌다", async () => {
+    await join();
+    kakaoUser.kakao_account.email = "new@test.com";
+    expect((await call(login, CODE)).status).toBe(200);
+    expect(store.get(LINK)).toBe("new@test.com");
+    expect(store.has("user:new@test.com")).toBe(false);
+
+    expect((await decide("force-logout")).status).toBe(200);
+    expect(store.get(LINK)).toBe(EMAIL);
+    expect(expiring.has(LINK)).toBe(false);
+    passTime();
+    for (let i = 0; i < 2; i++) expect((await call(login, CODE)).status).toBe(403);
+    expect(store.has("user:new@test.com")).toBe(false);
+  });
+
+  /** 심사가 기록을 정지로 저장한 뒤, 역참조를 적기 직전에 끼어든다 */
+  const beforeLinkWrite = (step: () => Promise<void>) => {
+    hooks.beforeSet = async () => void (hooks.beforeSet = step);
+  };
+
+  it("정지를 저장한 바로 뒤 탈퇴 삭제가 끝나면, 방금 적은 역참조를 지워 남는 것이 없다", async () => {
+    await join();
+    beforeLinkWrite(async () => {
+      for (const key of [`user:${EMAIL}`, LINK, "users:approved", "users:suspended", "users:consent_marketing"]) store.delete(key);
+    });
+    expect((await decide("force-logout")).status).toBe(200);
+    store.delete("user:admin@test.com");
+    expect(remaining()).toEqual([]);
+  });
+
+  it("되지울 때 역참조가 이미 다른 이메일로 바뀌었으면 건드리지 않는다", async () => {
+    await join();
+    beforeLinkWrite(async () => {
+      store.delete(`user:${EMAIL}`);
+      // 심사가 적은 뒤 회원 기록을 다시 읽는 사이 새 이메일로 다시 가입했다
+      hooks.afterUserGet = async () => void store.set(LINK, "new@test.com");
+    });
+    expect((await decide("force-logout")).status).toBe(200);
+    expect(store.get(LINK)).toBe("new@test.com");
+  });
+
+  it("다시 승인하면 역참조는 건드리지 않고, 다음 로그인이 90일 만료를 다시 건다", async () => {
+    await join();
+    await decide("force-logout");
+    vi.clearAllMocks();
+    expect((await decide("approve")).status).toBe(200);
+    for (const fn of [kv.get, kv.set, kv.persist]) {
+      expect(fn.mock.calls.filter(([key]) => key.startsWith("kakao:"))).toEqual([]);
+    }
+    expect(expiring.has(LINK)).toBe(false);
+
+    expect((await call(login, CODE)).status).toBe(200);
+    expect(kv.set).toHaveBeenCalledWith(LINK, EMAIL, { ex: 90 * 24 * 60 * 60 });
+    expect(expiring.has(LINK)).toBe(true);
   });
 });
 

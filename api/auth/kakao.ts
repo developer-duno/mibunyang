@@ -2,6 +2,7 @@ import { kv } from "../_lib/redis.js";
 import { createToken, createRefreshToken, isAdminEmail } from "../_lib/auth.js";
 import { withHandler } from "../_lib/handler.js";
 import { resolveKakaoUser } from "../_lib/kakaoOAuth.js";
+import { isUserAccessDenied } from "../_lib/userAccess.js";
 
 /**
  * 카카오 OAuth 콜백 — 인가 코드 교환 + KV 사용자 조회/생성 + JWT 발급
@@ -66,6 +67,10 @@ export default withHandler({ method: "POST", cors: {}, rateLimit: "kakao", handl
     const existingByKakao = (await kv.get(`kakao:${kakaoId}`)) as string | null;
     let user: KakaoUser | null = null;
     let isNew = false;
+    let foundByEmail = false;
+    // 찾은 기록에 다른 카카오번호가 있나 — 이메일을 이어받았을 뿐 이 사람 기록이 아니다
+    const hasOtherKakaoId = (u: KakaoUser | null) => u?.kakaoId != null && String(u.kakaoId) !== kakaoId;
+    let isOthersRecord = false;
 
     if (existingByKakao) {
       // A. kakaoId 기존: 이전에 카카오 로그인한 적 있음
@@ -74,22 +79,49 @@ export default withHandler({ method: "POST", cors: {}, rateLimit: "kakao", handl
         // 역참조는 있는데 user 키가 사라진 경우 (비정상) → 신규 생성으로 폴백
         isNew = true;
       }
+      isOthersRecord = hasOtherKakaoId(user);
     }
 
     if (!isNew && !user) {
       // B. kakaoId 신규 → email로 기존 사용자 검색
       user = (await kv.get(`user:${emailNorm}`)) as KakaoUser | null;
       if (user) {
-        // 기존 사용자에 kakaoId 연동
+        foundByEmail = true;
+        isOthersRecord = hasOtherKakaoId(user);
+        // 기존 사용자에 kakaoId 연동 (저장은 아래 6·막히지 않은 갈래에서)
         user.kakaoId = kakaoId;
         if (kakaoProfileImage) user.profileImage = kakaoProfileImage;
         // 레거시 사용자(consentMarketing 필드 없음) DB 일관성 — 이미 set 중이라 추가 write 0 (세션 427)
         if (user.consentMarketing !== true && user.consentMarketing !== false) user.consentMarketing = null;
-        await kv.set(`user:${emailNorm}`, user, { xx: true }); // 그사이 탈퇴한 기록을 되살리지 않는다
       } else {
         isNew = true;
       }
     }
+
+    // 6. status 체크 — 모음·전화번호·역참조 값을 쓰기 전에 끝낸다. 역참조를 새 이메일로 바꾼 뒤에 막으면
+    //    카카오 이메일을 바꾼 정지 회원이 다음 로그인에서 새 회원으로 들어온다 (2u 세션571)
+    if (user && isUserAccessDenied(user)) {
+      // 막힌 기록을 가리키는 역참조는 만료를 없앤다 — 90일 뒤 사라지면 같은 길로 들어온다. 실패해도 답은 403.
+      // 이메일로 찾았으면 번호 연동이 먼저다 — 역참조만 적으면 승인된 뒤에도 기록에 번호가 없어 탈퇴를 못 한다
+      // 남의 기록이면 손대지 않고, 역참조만 지금 이메일로(90일) — 그래야 제 이메일로 돌아온 다음 로그인이 제 기록을 찾는다
+      try {
+        if (isOthersRecord) {
+          if (existingByKakao !== emailNorm) await kv.set(`kakao:${kakaoId}`, emailNorm, { ex: 90 * 24 * 60 * 60 });
+        } else if (!foundByEmail) await kv.persist(`kakao:${kakaoId}`);
+        else if (await kv.set(`user:${emailNorm}`, user, { xx: true })) await kv.set(`kakao:${kakaoId}`, emailNorm);
+      } catch (err) {
+        console.error("[auth/kakao] 막힌 회원 역참조 저장 실패:", err instanceof Error ? err.name : "unknown");
+      }
+    }
+    if (user?.status === "rejected" || user?.status === "suspended") {
+      return res.status(403).json({ ok: false, error: "접근 권한이 없습니다" });
+    }
+    // pending = 구 전문가 가입 잔존 미승인 계정 — 가입 폐지 후에도 차단 보존 (세션 405)
+    if (user?.status === "pending") {
+      return res.status(403).json({ ok: false, error: "관리자 승인 대기중입니다", statusCode: "PENDING" });
+    }
+
+    if (foundByEmail) await kv.set(`user:${emailNorm}`, user, { xx: true }); // 그사이 탈퇴한 기록을 되살리지 않는다
 
     // 기존 회원의 기록을 실제로 읽은 자리 — 카카오 이메일을 바꾼 회원은 옛 이메일 아래에 있다
     const recordKey = `user:${existingByKakao || emailNorm}`;
@@ -135,15 +167,6 @@ export default withHandler({ method: "POST", cors: {}, rateLimit: "kakao", handl
       if (copiedToNewEmail) await kv.del(`user:${emailNorm}`);
       if ((await kv.get(`kakao:${kakaoId}`)) === emailNorm) await kv.del(`kakao:${kakaoId}`);
       return res.status(403).json({ ok: false, error: "접근 권한이 없습니다" });
-    }
-
-    // 6. status 체크
-    if (user!.status === "rejected" || user!.status === "suspended") {
-      return res.status(403).json({ ok: false, error: "접근 권한이 없습니다" });
-    }
-    // pending = 구 전문가 가입 잔존 미승인 계정 — 가입 폐지 후에도 차단 보존 (세션 405)
-    if (user!.status === "pending") {
-      return res.status(403).json({ ok: false, error: "관리자 승인 대기중입니다", statusCode: "PENDING" });
     }
 
     // 7. 관리자 판별 — ADMIN_EMAIL 파생 단일 출처 (세션 405, api/_lib/auth.ts 공유)

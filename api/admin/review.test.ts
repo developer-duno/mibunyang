@@ -174,6 +174,33 @@ describe('admin/review handler', () => {
   });
 });
 
+// 정지·거절한 회원의 카카오 역참조 (2u 세션571) — 만료 동작은 auth/kakao-leave.test.ts 가 본다
+describe('admin/review 카카오 역참조', () => {
+  const linkCalls = (fn: any) => fn.mock.calls.filter(([key]: [string]) => key.startsWith('kakao:'));
+
+  it.each(['reject', 'force-logout'])('%s: 역참조 쓰기가 실패해도 응답은 그대로이고 로그에 개인정보가 없다', async (action) => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockKv.get.mockImplementation(async (key: string) =>
+      key.startsWith('user:') ? { email: 'user@test.com', status: 'approved', kakaoId: '12345' } : null);
+    mockKv.set.mockResolvedValueOnce('OK').mockRejectedValueOnce(new Error('down: ["set","kakao:12345","user@test.com"]'));
+    const res = makeRes();
+    await handler(makeReq({ email: 'user@test.com', action }), res);
+    expect(linkCalls(mockKv.set)).toEqual([['kakao:12345', 'user@test.com']]);
+    expect(res.status).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError.mock.calls.flat().join(' ')).not.toMatch(/@test\.com|12345/);
+    consoleError.mockRestore();
+  });
+
+  it('카카오번호가 없는 회원(비밀번호 가입)은 역참조를 읽지도 쓰지도 않는다', async () => {
+    mockKv.get.mockResolvedValue({ email: 'user@test.com', status: 'approved' });
+    await handler(makeReq({ email: 'user@test.com', action: 'reject' }), makeRes());
+    expect(linkCalls(mockKv.get)).toEqual([]);
+    expect(linkCalls(mockKv.set)).toEqual([]);
+  });
+});
+
 describe('admin/review 배치 처리', () => {
   // 배치: 정상 처리 (2건)
   it('emails 배열로 여러 건을 일괄 처리한다', async () => {
