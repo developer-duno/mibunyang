@@ -27,7 +27,7 @@ paths:
 
 **번호 주인 네이버 행의 세대수 따라가기(세션635)**: `naver-presale.mjs` `unitsFollowUpdate` — `ap-<자기 번호>` 행이고 `unit_source = "naver_presale"` 인데 네이버 단지 표 총세대수와 다르면 그 값으로 따라간다(주인이 아닌 행·다른 출처는 그대로). 쓰기는 `--follow-units` 인자가 있을 때만 — 없으면 `[세대수 따라감 후보]` 로그 + `collector_runs.error_message` 의 `UNITS_FOLLOW_CANDIDATES n` 만 남긴다(러너에 인자를 넣는 것은 첫 회차 후보 명단 승인 뒤 별도 PR).
 
-**신규 ah-* seeding (세션 466)**: `collect-applyhome-seed.mjs` (collect-applyhome.yml 앞단 스텝, 주간 월)가
+**신규 ah-* seeding (세션 466)**: `collect-applyhome-seed.mjs` (collect-applyhome.yml 앞단 스텝, 매일)가
 `getRemndrLttotPblancDetail` 로스터 부재 + 공고일≥since(기본 2026-03-14) 공고를 INSERT. 현행 API 에
 REMNDR_HSHLDCO 부재라 **unsold = 회차 공급분, units·unsold_rate = null**(세션656 사장님 결정 "전부 빈칸").
 옛 방식(units=unsold=회차분·rate 100 → molit-units 가 정정)은 분양 중 단지가 국토부 목록에 없어 안 고쳐져

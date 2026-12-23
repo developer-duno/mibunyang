@@ -10,7 +10,7 @@
  * 중복 정밀 판정 (세션 466 사장님 결정 — "위치까지 비교"):
  *   normName 유사도 >= 0.85 AND region 일치(collect-applyhome-detail 게이트 답습) 인 기존
  *   단지가 있으면 → 좌표 거리 <= 500m 같은 아파트(skip) / > 500m 동명 이단지(등록) /
- *   후보 지오코딩 실패 시 판정불가(이번 run 보류 — 로스터 미등재라 다음 주 자동 재시도).
+ *   후보 지오코딩 실패 시 판정불가(이번 run 보류 — 로스터 미등재라 다음 회차 자동 재시도).
  *   단, 좌표가 없어도 **이름 유사도 >= 0.95 + 블록·차수 비충돌 + 기존 단지에 좌표 있음** 이면
  *   중복으로 본다(skip, `by: "name"` — 세션543 B-4). 하나라도 아니면 보류.
  *   블록·차수는 **숫자 차이(phaseConsistent) + 글자 차이(blockConflict) 둘 다** 본다 — 숫자만
@@ -383,7 +383,7 @@ export function findDuplicate(cand, existing) {
     if (nameOnly) {
       return { action: "skip", matchedId: best.id, matchedName: best.name, sim: bestSim, dist: null, by: "name" };
     }
-    // 그 밖에는 정밀 판정 불가 → 이번 run 보류 (로스터 미등재 유지 = 다음 주 자동 재시도)
+    // 그 밖에는 정밀 판정 불가 → 이번 run 보류 (로스터 미등재 유지 = 다음 회차 자동 재시도)
     return { action: "defer", matchedId: best.id, matchedName: best.name, sim: bestSim, dist: null };
   }
   const dist = haversineMeters(cand.lat, cand.lng, best.lat, best.lng);
@@ -474,7 +474,7 @@ export async function main() {
     /** @type {Candidate[]} */
     const toInsert = [];
     let dupSkipped = 0, dupByName = 0, deferred = 0, regionFailed = 0;
-    /** @type {string[]} 카카오가 안 받아 준 후보 이름 — INSERT 하지 않는다(로스터에 없으니 다음 주에 다시 온다) */
+    /** @type {string[]} 카카오가 안 받아 준 후보 이름 — INSERT 하지 않는다(로스터에 없으니 다음 회차에 다시 온다) */
     const kakaoHeld = [];
     let kakaoStreak = 0;
     for (const [i, raw] of candidates.entries()) {
@@ -544,7 +544,7 @@ export async function main() {
 
     log(PHASE, `판정: 등록 ${kept.length} / 중복 ${dupSkipped} / 중복(이름) ${dupByName} / 보류 ${deferred} / 배치중복 ${dropped.length} / region 실패 ${regionFailed}`);
 
-    const heldNote = kakaoHeld.length > 0 ? ` · 카카오 보류 ${kakaoHeld.length}곳(다음 주 다시): ${kakaoHeld.join(", ")}` : "";
+    const heldNote = kakaoHeld.length > 0 ? ` · 카카오 보류 ${kakaoHeld.length}곳(다음 회차에 다시): ${kakaoHeld.join(", ")}` : "";
 
     if (dryRun) {
       for (const c of kept.slice(0, 15)) {

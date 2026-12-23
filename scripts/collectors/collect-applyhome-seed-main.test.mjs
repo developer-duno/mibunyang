@@ -199,7 +199,7 @@ describe("씨앗 main — 카카오 주소검색 실패", () => {
     expect(insertedNames()).toEqual(without(3));
     expect(h.inserted.every((r) => r.lat != null)).toBe(true); // 좌표 없는 INSERT 0
     expect(logs.join("\n")).toContain(`[보류·카카오] ${NAMES[2]}`);
-    expect(logs.filter((l) => l.includes("=== 완료 ==="))).toEqual([expect.stringContaining(`카카오 보류 1곳(다음 주 다시): ${NAMES[2]}`)]);
+    expect(logs.filter((l) => l.includes("=== 완료 ==="))).toEqual([expect.stringContaining(`카카오 보류 1곳(다음 회차에 다시): ${NAMES[2]}`)]);
     expect(h.runs[0]).toMatchObject({ ok: 5, skip: 1, fail: 0 });
   });
 

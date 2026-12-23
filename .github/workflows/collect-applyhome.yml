@@ -2,7 +2,7 @@ name: Collect Applyhome Competition Rate
 
 on:
   schedule:
-    - cron: '30 2 * * 1'  # 매주 월요일 11:30 KST
+    - cron: '30 2 * * *'  # 매일 11:30 KST
   workflow_dispatch:
     inputs:
       dry_run:
