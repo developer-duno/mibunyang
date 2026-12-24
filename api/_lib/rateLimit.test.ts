@@ -123,6 +123,17 @@ describe('checkRateLimit', () => {
     expect(mockPipeline.incr).toHaveBeenCalledWith('rl:unknown:login');
   });
 
+  // 분양 알림 거부 단추 — 신청(5회)과 다른 칸·30회, Redis 장애에도 거부는 된다(2u 세션578)
+  it('subscribers_stop 은 신청과 다른 칸으로 30회까지 센다', async () => {
+    mockPipeline.exec.mockResolvedValue([30]);
+    expect((await checkRateLimit(makeReq(), 'subscribers_stop')).limited).toBe(false);
+    expect(mockPipeline.incr).toHaveBeenCalledWith('rl:1.2.3.4:subscribers_stop');
+    mockPipeline.exec.mockResolvedValue([31]);
+    expect((await checkRateLimit(makeReq(), 'subscribers_stop')).limited).toBe(true);
+    mockPipeline.exec.mockRejectedValue(new Error('redis down'));
+    expect((await checkRateLimit(makeReq(), 'subscribers_stop')).limited).toBe(false);
+  });
+
   // 미등록 엔드포인트는 DEFAULT_MAX(5) 적용
   it('미등록 엔드포인트는 기본 제한(5)이 적용된다', async () => {
     mockPipeline.exec.mockResolvedValue([6]);

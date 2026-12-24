@@ -54,6 +54,18 @@ describe("AdminSubscribers", () => {
     );
   });
 
+  it("거부한 신청은 이제 지워지므로, 옛 철회 표시가 없으면 「철회 0명」을 적지 않는다 (2u 세션578)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        json: () => Promise.resolve({ ok: true, stats: { ...STATS, total: 2, optedOut: 0 }, logs: [] }),
+      })
+    );
+    render(<AdminSubscribers />);
+    expect(await screen.findByText("활성 2명")).toBeTruthy();
+    expect(screen.queryByText(/철회/)).toBeNull();
+  });
+
   it("발송 이력이 없으면 빈 상태 안내를 보여준다", async () => {
     vi.stubGlobal(
       "fetch",

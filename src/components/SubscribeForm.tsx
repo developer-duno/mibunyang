@@ -1,4 +1,4 @@
-// 분양 시작 알림 신청 폼 — 휴대폰 + 관심지역 + 동의
+// 분양 시작 알림 신청 폼 — 휴대폰 + 관심지역 + 동의 둘(개인정보 · 광고성 정보 수신, 2u 세션578)
 // spec § 4-4 + § 6-3 (용어 풀이) + 접근성 (aria-required, aria-invalid)
 
 import { memo, useState, useCallback, type FormEvent } from "react";
@@ -29,10 +29,27 @@ const REGIONS = [
   "제주특별자치도",
 ];
 
+/** 동의 칸 글 — 사장님이 확인하신 글자 그대로(2u 세션578). 광고 수신 동의는 개인정보 동의와 따로 받는다 */
+const PRIVACY_CONSENT_TEXT =
+  "(필수) 개인정보 수집·이용에 동의합니다. 휴대폰 번호와 관심 지역·단지를 알림 문자를 보내는 데 쓰고, 알림을 거부하면 바로 지웁니다(080 전화로 거부하시면 다음 월요일까지).";
+const AD_CONSENT_TEXT =
+  "(필수) 광고성 정보 수신에 동의합니다. 분양 시작 알림을 문자로 받으며, 언제든지 무료로 거부할 수 있습니다.";
+
+/** 서버가 준 동의 시각 → "2026년 12월 25일"(한국 날짜) */
+function consentDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("ko-KR", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+}
+
 export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaultApt, onSuccess }: SubscribeFormProps) {
   const [phone, setPhone] = useState("");
   const [region, setRegion] = useState(defaultRegion || "");
   const [consent, setConsent] = useState(false);
+  const [adConsent, setAdConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<SubscribeMessage>(null);
 
@@ -41,8 +58,9 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
   const handleSubmit = useCallback(
     async (e: FormEvent<HTMLFormElement>) => {
       e.preventDefault();
-      if (!consent) {
-        setMessage({ type: "error", text: "개인정보 수집·이용 동의가 필요합니다" });
+      if (!consent || !adConsent) {
+        const missing = [!consent && "개인정보 수집·이용 동의", !adConsent && "광고성 정보 수신 동의"].filter(Boolean);
+        setMessage({ type: "error", text: `${missing.join("와 ")}에 체크해 주세요` });
         return;
       }
       if (!PHONE_RE.test(phone.trim())) {
@@ -62,14 +80,19 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
             gu: null,
             apartment_id: defaultApt || null,
             consent: true,
+            ad_consent: true,
           }),
         });
         const json = await res.json();
         if (!json.ok) throw new Error(json.error || "신청 실패");
 
-        setMessage({ type: "success", text: "알림 신청 완료! 분양 시작 시 카카오 알림톡 또는 문자로 안내드립니다." });
+        setMessage({
+          type: "success",
+          text: `알림 신청을 마쳤습니다. 미분양아파트에서 보내는 광고성 정보 수신에 ${consentDate(json.consent_at)} 동의하셨습니다.`,
+        });
         setPhone("");
         setConsent(false);
+        setAdConsent(false);
         trackEvent("subscriber_signup", { region, hasApt: !!defaultApt });
         onSuccess?.();
       } catch (err) {
@@ -78,7 +101,7 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
         setSubmitting(false);
       }
     },
-    [phone, region, consent, defaultApt, onSuccess]
+    [phone, region, consent, adConsent, defaultApt, onSuccess]
   );
 
   return (
@@ -88,7 +111,8 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
     >
       <div style={{ fontSize: F.md, fontWeight: 700, color: C.red, marginBottom: 6 }}>🔔 분양 시작 알림 받기</div>
       <div style={{ fontSize: F.xs, color: C.muted, marginBottom: 12, lineHeight: 1.5 }}>
-        관심 지역의 분양 시작 시 카카오 알림톡 또는 문자로 알려드립니다. (수신 거부 언제든 가능)
+        관심 지역이나 단지의 청약 접수가 시작되기 전에 문자로 알려드립니다. 이 문자는 광고성 정보라 (광고) 표시가
+        붙습니다.
       </div>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
@@ -147,31 +171,37 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
         </label>
       </div>
 
-      <label
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          gap: 6,
-          fontSize: F.xs,
-          color: C.sub,
-          marginBottom: 12,
-          cursor: "pointer",
-          lineHeight: 1.5,
-        }}
-      >
-        <input
-          type="checkbox"
-          checked={consent}
-          onChange={(e) => setConsent(e.target.checked)}
-          disabled={submitting}
-          aria-required="true"
-          style={{ marginTop: 2, minWidth: 16, minHeight: 16 }}
-        />
-        <span>
-          휴대폰 번호로 분양 시작 알림(카카오 알림톡 또는 문자)을 받는 데 동의합니다. 개인정보보호 정책에 따라
-          보관·관리되며, 언제든지 알림을 거부할 수 있습니다.
-        </span>
-      </label>
+      {[
+        { text: PRIVACY_CONSENT_TEXT, checked: consent, onChange: setConsent },
+        { text: AD_CONSENT_TEXT, checked: adConsent, onChange: setAdConsent },
+      ].map((box) => (
+        <label
+          key={box.text}
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 6,
+            fontSize: F.xs,
+            color: C.sub,
+            marginBottom: 12,
+            cursor: "pointer",
+            lineHeight: 1.5,
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={box.checked}
+            onChange={(e) => box.onChange(e.target.checked)}
+            disabled={submitting}
+            aria-required="true"
+            style={{ marginTop: 2, minWidth: 16, minHeight: 16 }}
+          />
+          <span>{box.text}</span>
+        </label>
+      ))}
+      <p style={{ fontSize: F.xs, color: C.sub, margin: "0 0 12px", lineHeight: 1.5 }}>
+        동의하지 않으셔도 됩니다. 다만 알림 문자는 받으실 수 없습니다.
+      </p>
 
       <button
         type="submit"

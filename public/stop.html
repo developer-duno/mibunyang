@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <title>분양 알림 그만 받기 | 미분양아파트</title>
+  <style>
+    body { font-family: -apple-system, "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1B1F2B; line-height: 1.7; max-width: 480px; margin: 0 auto; padding: 48px 20px 80px; background: #fff; word-break: keep-all; }
+    h1 { font-size: 22px; font-weight: 800; margin: 0 0 8px; }
+    h1:focus { outline: none; }
+    p { font-size: 15px; color: #1B1F2B; margin: 8px 0; }
+    .card { border: 1px solid #E8EAF0; border-radius: 12px; padding: 24px 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.04); }
+    .receipt { color: #6B7280; font-size: 13px; }
+    button { width: 100%; padding: 14px; font-size: 15px; font-weight: 700; color: #fff; background: #DC2626; border: none; border-radius: 8px; cursor: pointer; margin-top: 16px; min-height: 48px; }
+    button:disabled { background: #6B7280; cursor: not-allowed; }
+    [hidden] { display: none; }
+    .footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid #E8EAF0; }
+    .footer p { color: #6B7280; font-size: 13px; }
+    a { color: #2563EB; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1 id="title" tabindex="-1">분양 알림을 그만 받으시겠어요?</h1>
+    <p id="text">누르시면 저장된 휴대폰 번호와 관심 지역을 지웁니다.</p>
+    <p id="receipt" class="receipt" hidden></p>
+    <button id="stopBtn" type="button">그만 받기</button>
+    <noscript><p>이 화면이 움직이지 않으면 문자를 받은 날부터 14일 안에 무료 전화 <a href="tel:080-500-4233">080-500-4233</a>으로 거부하실 수 있습니다.</p></noscript>
+  </main>
+
+  <div class="footer">
+    <p>이로움기획 · 미분양아파트 · 문의 <a href="tel:010-9829-8888">010-9829-8888</a></p>
+  </div>
+
+  <script src="/stop.js"></script>
+</body>
+</html>

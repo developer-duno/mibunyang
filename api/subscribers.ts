@@ -1,4 +1,4 @@
-// /api/subscribers - 분양 시작 알림 신청 (POST) + 철회 (DELETE)
+// /api/subscribers - 분양 시작 알림 신청 (POST) + 거부 = 신청 지우기 (DELETE · 문자 속 /stop/<신청 번호>-<서명> 화면이 부름)
 // spec: docs/superpowers/specs/2026-05-02-upcoming-presale-page-design.md
 // ⚠️ 세션539 E-3 정정 — 이 줄은 예전엔 "RLS: anon-only INSERT, service_role-only
 //   SELECT/UPDATE"라 적혀 있었는데 실제 동작과 달랐다. handlePost/handleDelete 는 둘 다
@@ -17,22 +17,31 @@ const PHONE_RE = /^01[0-9]-?\d{3,4}-?\d{4}$/;
 const REGION_RE = /^[가-힣]{2,15}$/;
 const APT_ID_RE = /^[a-z]+-\d+$/i;
 const SUBSCRIBER_CONFLICT_TARGET = "phone,region_key,gu_key,apartment_key";
+/** 광고성 정보 수신 동의를 따로 받은 신청(2u 세션578) — 발송기 `AD_CONSENT_SOURCE` 와 같은 값. 옛 "upcoming-page" 신청에는 보내지 않는다 */
+const AD_CONSENT_SOURCE = "upcoming-page-ad-v1";
+/** 문자 속 거부 주소의 `<신청 번호>-<서명 32자>` */
+const STOP_TOKEN_RE = /^(\d{1,18})-([0-9a-f]{32})$/;
 
-export default withHandler({
-  method: ["POST", "DELETE"],
-  cors: {},
-  rateLimit: "subscribers",
-  handler: { POST: handlePost, DELETE: handleDelete },
-});
+const shared = { method: ["POST", "DELETE"], cors: {} };
+const subscribe = withHandler({ ...shared, rateLimit: "subscribers", handler: { POST: handlePost } });
+/** 거부 단추는 신청과 횟수를 따로 센다 — 여럿이 한 IP 를 쓰는 휴대폰에서 남의 신청 때문에 거부가 막히지 않게(2u 세션578) */
+const stop = withHandler({ ...shared, rateLimit: "subscribers_stop", handler: { DELETE: handleDelete } });
+
+export default function handler(req: any, res: any) {
+  return req.method === "DELETE" ? stop(req, res) : subscribe(req, res);
+}
 
 async function handlePost(req: any, res: any) {
-  const { phone, region, gu, apartment_id, consent } = req.body || {};
+  const { phone, region, gu, apartment_id, consent, ad_consent } = req.body || {};
   const regionValue = normalizeOptionalString(region);
   const guValue = normalizeOptionalString(gu);
   const apartmentIdValue = normalizeOptionalString(apartment_id);
 
   if (consent !== true) {
     return res.status(400).json({ ok: false, error: "개인정보 동의가 필요합니다" });
+  }
+  if (ad_consent !== true) {
+    return res.status(400).json({ ok: false, error: "광고성 정보 수신 동의가 필요합니다" });
   }
   if (!phone || typeof phone !== "string" || !PHONE_RE.test(phone.trim())) {
     return res.status(400).json({ ok: false, error: "올바른 휴대폰 번호를 입력해주세요" });
@@ -54,6 +63,7 @@ async function handlePost(req: any, res: any) {
 
   try {
     const sb = getMibuyangSupabase();
+    const consentAt = new Date().toISOString();
     const { error } = await sb
       .from("subscribers")
       .upsert(
@@ -62,8 +72,8 @@ async function handlePost(req: any, res: any) {
           region: regionValue,
           gu: guValue,
           apartment_id: apartmentIdValue,
-          consent_at: new Date().toISOString(),
-          consent_source: "upcoming-page",
+          consent_at: consentAt,
+          consent_source: AD_CONSENT_SOURCE,
           opt_out_at: null,
         },
         { onConflict: SUBSCRIBER_CONFLICT_TARGET }
@@ -74,7 +84,8 @@ async function handlePost(req: any, res: any) {
       return res.status(500).json({ ok: false, error: "구독 신청 실패" });
     }
 
-    return res.status(200).json({ ok: true });
+    // 화면이 「언제 동의하셨습니다」를 알려 준다(정보통신망법 시행령 제62조의2)
+    return res.status(200).json({ ok: true, consent_at: consentAt });
   } catch (e) {
     console.error("[/api/subscribers POST] handler error:", e instanceof Error ? e.message : e);
     return res.status(500).json({ ok: false, error: "서버 오류" });
@@ -82,52 +93,53 @@ async function handlePost(req: any, res: any) {
 }
 
 async function handleDelete(req: any, res: any) {
-  const { phone, token } = req.body || {};
-
-  if (!phone || typeof phone !== "string") {
-    return res.status(400).json({ ok: false, error: "휴대폰 번호가 필요합니다" });
+  const { token } = req.body || {};
+  const m = typeof token === "string" ? STOP_TOKEN_RE.exec(token) : null;
+  if (!m) {
+    return res.status(400).json({ ok: false, code: "bad_link", error: "주소가 올바르지 않습니다" });
   }
-  if (!token || typeof token !== "string") {
-    return res.status(400).json({ ok: false, error: "인증 토큰이 필요합니다" });
-  }
-
-  const e164 = normalizeToE164(phone);
-  if (!e164) {
-    return res.status(400).json({ ok: false, error: "휴대폰 번호 정규화 실패" });
-  }
+  const [, id, provided] = m;
 
   const secret = process.env.SUBSCRIBERS_OPT_OUT_SECRET;
   if (!secret) {
     console.error("[/api/subscribers DELETE] SUBSCRIBERS_OPT_OUT_SECRET 환경변수 미설정");
     return res.status(500).json({ ok: false, error: "서버 설정 오류" });
   }
-
-  const expected = Buffer.from(crypto.createHmac("sha256", secret).update(e164).digest("hex"), "hex");
-  const provided = Buffer.from(token, "hex");
-  if (provided.length !== expected.length) {
-    return res.status(401).json({ ok: false, error: "Unauthorized" });
-  }
-  if (!crypto.timingSafeEqual(provided, expected)) {
-    return res.status(401).json({ ok: false, error: "인증 실패" });
+  if (!crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(stopSignature(secret, id)))) {
+    return res.status(401).json({ ok: false, code: "bad_link", error: "주소가 올바르지 않습니다" });
   }
 
   try {
     const sb = getMibuyangSupabase();
-    const { error } = await sb
-      .from("subscribers")
-      .update({ opt_out_at: new Date().toISOString() })
-      .eq("phone", e164);
-
-    if (error) {
-      console.error("[/api/subscribers DELETE] supabase error:", error.message);
-      return res.status(500).json({ ok: false, error: "철회 처리 실패" });
+    const { data, error: findError } = await sb.from("subscribers").select("phone").eq("id", id).maybeSingle();
+    if (findError) {
+      console.error("[/api/subscribers DELETE] supabase error:", findError.message);
+      return res.status(500).json({ ok: false, error: "거부 처리 실패" });
+    }
+    if (!data) {
+      return res.status(404).json({ ok: false, code: "gone", error: "이미 지워진 신청입니다" });
     }
 
-    return res.status(200).json({ ok: true });
+    // 같은 번호의 신청은 한 번에 모두 지운다. 발송 기록(notification_logs)은 FK CASCADE 로 같이 지워진다.
+    const { error } = await sb.from("subscribers").delete().eq("phone", data.phone);
+    if (error) {
+      console.error("[/api/subscribers DELETE] supabase error:", error.message);
+      return res.status(500).json({ ok: false, error: "거부 처리 실패" });
+    }
+
+    return res.status(200).json({ ok: true, processed_at: new Date().toISOString() });
   } catch (e) {
     console.error("[/api/subscribers DELETE] handler error:", e instanceof Error ? e.message : e);
     return res.status(500).json({ ok: false, error: "서버 오류" });
   }
+}
+
+/**
+ * 거부 주소의 서명 — `scripts/notify-subscribers.mjs` 의 `stopSignature` 와 같은 식이어야 한다(양쪽 시험이 같은 고정 값으로 잠금).
+ * 앞머리 글은 같은 비밀값을 다른 데 쓰더라도 서명이 섞이지 않게 한다.
+ */
+export function stopSignature(secret: string, id: string): string {
+  return crypto.createHmac("sha256", secret).update(`subscriber-stop:v1:${id}`).digest("hex").slice(0, 32);
 }
 
 export function normalizeToE164(phone: unknown): string | null {

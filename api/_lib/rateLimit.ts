@@ -1,7 +1,8 @@
 import { kv } from "./redis.js";
 
+// subscribers_stop(2u 세션578): 분양 알림 거부 단추 — 30회/5분/IP. 서명이 맞아야 지워지므로 넉넉히, Redis 장애에도 거부는 되게 fail-open.
 // feedback(세션574): 손님 의견 보내기 — 5회/5분/IP. 카카오 로그인(서명 JWT) 뒤 쓰기라 fail-open 그대로.
-const LIMITS: Record<string, number> = { login: 5, verify: 60, consult: 10, admin: 30, logout: 10, proxy: 30, kakao: 10, subscribers: 5, feedback: 5 };
+const LIMITS: Record<string, number> = { login: 5, verify: 60, consult: 10, admin: 30, logout: 10, proxy: 30, kakao: 10, subscribers: 5, subscribers_stop: 30, feedback: 5 };
 const DEFAULT_MAX = 5;
 const WINDOW_SEC = 300; // 5분
 

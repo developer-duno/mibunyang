@@ -4,9 +4,9 @@
  *
  * ## 왜 필요한가
  *
- * 마이그(`supabase/migrations/20260703000000_create_notification_logs.sql`)는 레포에 있지만
+ * 마이그(`supabase/migrations/20260703000000_create_notification_logs.sql` → 권한 `20261225000004_notify_sms_ready.sql`)는 레포에 있지만
  * **Dashboard 에서 사람이 실행해야** 적용된다(`supabase/CLAUDE.md` 수동 실행 절).
- * 적용 전에는 `notify-subscribers.mjs:413` 의 upsert 가 던지고, 그 시점은 **첫 구독자가
+ * 적용 전에는 `notify-subscribers.mjs` 의 upsert 가 던지고, 그 시점은 **첫 구독자가
  * 생기는 날**이라 조용히 잠복한다(세션544 발견, 세션556 재확인: subscribers 0행).
  *
  * ## 판정법 — `head: true` 로는 표 부재를 못 잡는다

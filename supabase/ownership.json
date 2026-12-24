@@ -392,7 +392,7 @@
     "notification_logs": {
       "owner": "mibunyang",
       "absent": true,
-      "note": "DB 에 없음 — notify-subscribers.mjs:413 이 매주 upsert 를 시도(생성 대기)."
+      "note": "DB 에 없음 — 마이그 20260703000000(표)·20261225000004(권한·설명) 적용 대기. 쓰는 곳 = notify-subscribers.mjs(첫 신청자가 생기면 upsert). 적용한 뒤 absent 를 뺀다."
     },
     "officetel_presale_schedule": {
       "owner": "2u"

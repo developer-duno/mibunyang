@@ -6,7 +6,7 @@
 
 > ⚠️ 개수를 단정하지 말 것 — 마이그레이션 grep 으로는 못 센다(CREATE/DROP·rename 혼재). 존재 확인은
 > `sb.from('<이름>').select('*').limit(1)` 의 에러 코드로(`PGRST205` = 없음). `{count:'exact', head:true}` 는
-> **없는 표에도 error=none** 을 돌려주므로 쓰지 않는다. `notification_logs` 는 생성·롤백 마이그레이션이 같은 날 있어 **운영 DB 에 없다**(세션 548 실측).
+> **없는 표에도 error=none** 을 돌려주므로 쓰지 않는다. `notification_logs` 는 **운영 DB 에 없다**(세션 548 실측 — 마이그 `20260703000000` → `20261225000004` 차례로 적용 대기, 확인 = `node scripts/check-notification-logs.mjs`).
 
 > schema.sql은 `apartments_flat` VIEW 포함. `api_quota_daily` VIEW는 migration `20260329100000_api_quota_log.sql`에만 존재(schema.sql snapshot 미동기, 운영에는 영향 없음).
 
@@ -38,7 +38,8 @@
 | **dev_plans** | 개발계획·개발축 원본 (세션511 신설). `source`(naver/vworld) × `kind`(road·rail·station·jigu / industrial_complex·lh_zone). `raw` JSONB 에 원본 보존(V-WORLD 는 폴리곤 포함) | naver-devplan |
 | collector_runs | 수집기 실행 이력 (`collector`·`status`·`ok_count`/`fail_count`/`skip_count`·`finished_at`) — **모니터 전체가 이 표에 의존** | recordCollectorRun() |
 | applyhome_events | 청약홈 경쟁률·접수 이벤트 (알림 발송기의 이벤트 소스) | collect-applyhome |
-| subscribers | 분양 알림 구독자 | api/subscribers |
+| subscribers | 분양 알림 구독자 — 거부하면 행을 **지운다**(2u 세션578 · `opt_out_at` 은 옛 표시로 남김) · 광고 문자는 `consent_source = upcoming-page-ad-v1` 이고 동의 2년 안인 행에만 | api/subscribers |
+| notification_logs | 분양 알림 발송 기록(**운영 DB 에 아직 없음**) — 구독자 행이 지워지면 CASCADE · **서비스 전용**: RLS 켬·정책 0·service_role S/I/U/D + 시퀀스 | notify-subscribers |
 | market_stats_history | 시장 지표 시계열 | collect-market-stats |
 | monitor_alert_state | 모니터 경보 dedup 상태 | monitor-collectors |
 | monitor_daily_snapshot | 모니터 일일 스냅샷 (NULL 추세 비교용) | monitor-collectors |
