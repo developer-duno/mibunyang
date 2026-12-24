@@ -17,6 +17,7 @@
  *  - 상태는 **보낸 만큼만** 넘긴다 — 발송이 실패한 건은 다음 회차에 다시 보낸다.
  *  - 상태 파일을 못 쓰면 보내지 않는다(같은 글이 10분마다 나가는 것을 막는다).
  *  - 실행 기록(`collector_runs`)은 하루에 성공 한 줄, 못 보낸 알림이 있거나 기준을 못 잡았으면 실패 한 줄.
+ *    실패 줄에는 공고 수를 적지 않는다(성공 0) — 감시 ⑬ 은 실패 비율이 10% 이상일 때만 알려, 11개를 적으면 조용하다.
  */
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -382,10 +383,10 @@ export async function runOnce({
   };
   const startedAt = now.toISOString();
   const day = kstDay(now);
-  /** 실패는 하루 한 줄 — 까닭은 감시 글에 앞 80자만 보인다 @param {string} errorMessage @param {number} [ok] */
-  const recordFailure = async (errorMessage, ok = 0) => {
+  /** 실패는 하루 한 줄 · 성공 수는 늘 0(머리말) — 까닭은 감시 글에 앞 80자만 보인다 @param {string} errorMessage */
+  const recordFailure = async (errorMessage) => {
     if (dryRun || state.failedDay === day) return;
-    await record(PHASE, { status: "failure", ok, fail: Math.max(unsent, 1), skip: 0, errorMessage, startedAt });
+    await record(PHASE, { status: "failure", ok: 0, fail: Math.max(unsent, 1), skip: 0, errorMessage, startedAt });
     state.failedDay = day;
     keep();
   };
@@ -450,8 +451,8 @@ export async function runOnce({
   }
 
   const ok = data.notices.length;
-  if (unsent) await recordFailure(unsentReason(), ok);
-  else if (!state.ready) await recordFailure(`알림 기준을 아직 못 잡음 — 빠진 자료: ${data.partial.join(", ")}`, ok);
+  if (unsent) await recordFailure(unsentReason());
+  else if (!state.ready) await recordFailure(`알림 기준을 아직 못 잡음 — 빠진 자료: ${data.partial.join(", ")}`);
   else if (!dryRun && state.recordedDay !== day) {
     // 0건도 정상 실행이다 — skip 1 로 남겨 감시가 「빈 성공」으로 읽지 않게
     await record(PHASE, { status: "success", ok, fail: 0, skip: ok ? 0 : 1, startedAt });

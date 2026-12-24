@@ -103,6 +103,12 @@ describe("isOpenSale — 고르는 기준", () => {
     [{ PAN_SS: "공고취소" }, false],
     [{ PAN_NM: "[계약취소주택] 예시권 선착순 공고" }, true],
     [{ PAN_NM: "취소세대 잔여분 선착순 공고" }, true],
+    [{ PAN_NM: "【취소공고】예시권 잔여세대 선착순 공고" }, false],
+    [{ PAN_NM: "[취소후재공급] 예시권 선착순 공고" }, true],
+    [{ PAN_NM: "[취소 후 재공급] 예시권 선착순 공고" }, true],
+    [{ PAN_NM: "취소·해약세대 선착순 공고" }, true],
+    [{ PAN_NM: "[취소ㆍ해약세대] 예시권 선착순 공고" }, true],
+    [{ PAN_NM: "[취소후재공급] 예시권 선착순 공고", PAN_SS: "공고취소" }, false],
   ])("취소된 공고만 뺀다 %o → %s", (over, open) => {
     expect(isOpenSale(row(over), TODAY)).toBe(open);
   });
@@ -220,7 +226,8 @@ describe("「정정공고중」 = 밀려난 옛 공고", () => {
   const bundle = (over: Row): LhBundle => ({ row: row({ CNP_CD_NM: "대전광역시", ...over }), detail: {}, supply: {}, myhome: [] });
   const old = { PAN_ID: "1", PAN_SS: "정정공고중", PAN_NT_ST_DT: "2026.12.10" };
 
-  it.each(["[정정공고]", "[정정]", "(정정공고)", "[정정공고(2차)]", "(정정공고(2차)) ", "[2차 정정공고]", "[정정공고][정정공고]"])(
+  it.each(["[정정공고]", "[정정]", "(정정공고)", "[정정공고(2차)]", "(정정공고(2차)) ", "[2차 정정공고]", "[정정공고][정정공고]", "【정정공고】", "[긴급정정공고]", "[긴급 정정공고] ",
+    "[정정공고 : 공급세대수 변경 및 계약체결 일정 연기에 따른 내용 정정]", "(정정공고 : 공급세대수 변경(12세대) 및 계약체결 일정 연기에 따른 정정)"])(
     "「%s」 꼴도 옛 공고와 한 묶음 — 새 공고만 보인다",
     (mark) => {
       expect(cleanTitle(`${mark}가 공고`)).toBe("가 공고");
@@ -229,6 +236,9 @@ describe("「정정공고중」 = 밀려난 옛 공고", () => {
       expect(out.map((n) => [n.id, n.corrected, n.correcting])).toEqual([["2", true, false]]);
     }
   );
+  it("제목 전체가 괄호 안이면 이름을 비우지 않는다", () => {
+    expect(cleanTitle("[정정공고 : 가 잔여세대 선착순 공고]")).toBe("[정정공고 : 가 잔여세대 선착순 공고]");
+  });
   it("날짜가 옛 공고 쪽이 늦게 적혀도 새 공고를 쓴다", () => {
     const out = buildLhNotices([bundle({ ...old, PAN_NT_ST_DT: "2026.12.20" }), bundle({ PAN_ID: "2", PAN_NM: `[정정]${row().PAN_NM}`, PAN_NT_ST_DT: "2026.12.15" })]);
     expect(out.map((n) => n.id)).toEqual(["2"]);
@@ -243,6 +253,10 @@ describe("「정정공고중」 = 밀려난 옛 공고", () => {
     ];
     expect(pickOpenSales(rows("2026.12.15"), TODAY)).toEqual([]);
     expect(pickOpenSales(rows("2025.12.15"), TODAY).map((n) => n.PAN_ID)).toEqual(["1"]);
+  });
+  it("밀려나지 않은 보통 공고는 같은 이름의 새 공고가 닫혀도 보인다", () => {
+    const list = [bundle({ ...old, PAN_SS: "공고중" }).row, bundle({ PAN_ID: "2", PAN_NT_ST_DT: "2026.12.15", PAN_SS: "접수마감" }).row];
+    expect(pickOpenSales(list, TODAY).map((n) => n.PAN_ID)).toEqual(["1"]);
   });
   it("마감일을 모르면 null 로 둔다", () => {
     expect(buildLhNotices([bundle({ CLSG_DT: "9999.12.31" })])[0].closeDate).toBeNull();
