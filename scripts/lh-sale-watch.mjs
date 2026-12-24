@@ -13,8 +13,10 @@
  *  - 첫 회차는 기준만 저장하고 안 보낸다. 기준은 빠진 자료가 없는 회차로만 잡는다
  *    (빠진 채 잡으면 다음 회차에 「다른 기관 공고」가 전부 새 공고로 나간다).
  *  - 빠진 자료가 있는(`partial`) 회차에는 안 보이는 공고를 종료로 세지 않는다.
+ *  - 종료는 **서로 다른 답** 두 번에서 안 보일 때만. 사이트가 앞 회차와 같은 답(`fetchedAt` 이 같음)을 주면 세지 않는다.
  *  - 상태는 **보낸 만큼만** 넘긴다 — 발송이 실패한 건은 다음 회차에 다시 보낸다.
  *  - 상태 파일을 못 쓰면 보내지 않는다(같은 글이 10분마다 나가는 것을 막는다).
+ *  - 실행 기록(`collector_runs`)은 하루에 성공 한 줄, 못 보낸 알림이 있거나 기준을 못 잡았으면 실패 한 줄.
  */
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -25,7 +27,7 @@ import { sendTelegram } from "./notify-telegram.mjs";
 
 /** @typedef {import("../src/types/lhSales.ts").LhNotice} LhNotice */
 /** @typedef {import("../src/types/lhSales.ts").LhSalesResponse} LhSalesResponse */
-/** @typedef {{ agency: string, title: string, noticeDate: string, closeDate: string, label: string, url: string | null, missed: number }} SavedNotice */
+/** @typedef {{ agency: string, regions: string, title: string, noticeDate: string, closeDate: string | null, label: string, url: string | null, missed: number }} SavedNotice */
 /**
  * @typedef {{
  *   ready: boolean,
@@ -34,7 +36,10 @@ import { sendTelegram } from "./notify-telegram.mjs";
  *   fails: number,
  *   failNotified: boolean,
  *   recordedDay: string | null,
- * }} WatchState  ready = 기준을 잡았나 · news = 이미 본 소식 번호 → 날짜
+ *   failedDay: string | null,
+ *   fetchedAt: string,
+ * }} WatchState  ready = 기준을 잡았나 · news = 이미 본 소식 번호 → 날짜 · recordedDay/failedDay = 성공/실패를 기록한 날 ·
+ *   fetchedAt = 마지막으로 본 답을 사이트가 받은 시각
  */
 /** @typedef {{ group: keyof typeof GROUPS, line: string, apply: (state: WatchState) => void }} WatchEvent */
 /** @typedef {{ type: "bold", offset: number, length: number }} BoldEntity */
@@ -47,6 +52,8 @@ export const STATE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url))
 export const END_AFTER = 2;
 /** 이만큼 잇달아 실패하면 한 번 알린다(10분마다 → 약 한 시간) */
 export const FAIL_LIMIT = 6;
+/** 사이트가 창구에서 받은 지 이만큼 지난 답은 새 답이 아니다(창구가 죽으면 한 시간까지 앞 답을 준다 · 평소엔 길어야 20분) */
+export const STALE_MIN = 30;
 /** 소식은 30일치만 오므로 그보다 넉넉히 기억한다 */
 const NEWS_KEEP_DAYS = 60;
 const MAX_TEXT = 4096;
@@ -62,6 +69,8 @@ export const emptyState = () => ({
   fails: 0,
   failNotified: false,
   recordedDay: null,
+  failedDay: null,
+  fetchedAt: "",
 });
 
 /** @param {Date} now */
@@ -105,7 +114,8 @@ function noticeLine(n, partial) {
       : `${won(n.price.min)} ~ ${won(n.price.max)}`
     : `금액 — ${partial.includes("myhome") ? "마이홈이 답하지 않음" : "공고문에서 확인"}`;
   const units = n.units != null ? `${n.units.toLocaleString("ko-KR")}세대` : "세대수 — 공고문에서 확인";
-  return `${placeOf(n)} · ${units} · ${price} · ${n.closeDate}까지`;
+  const close = n.closeDate ? `${n.closeDate}까지` : "마감일 — 공고문에서 확인";
+  return `${placeOf(n)} · ${units} · ${price} · ${close}${n.correcting ? " · 정정 중" : ""}`;
 }
 
 /** @param {string | null} url */
@@ -185,6 +195,7 @@ export const formatRecovery = (now) =>
 /** @param {LhNotice} n @returns {SavedNotice} */
 const saved = (n) => ({
   agency: n.agency,
+  regions: [...n.regions].sort().join("·"),
   title: n.title.replace(/\s/g, ""),
   noticeDate: n.noticeDate,
   closeDate: n.closeDate,
@@ -203,6 +214,7 @@ function baseline(state, data) {
   return {
     ...state,
     ready: true,
+    fetchedAt: data.fetchedAt,
     notices: Object.fromEntries([...data.notices, ...data.others].map((n) => [n.id, saved(n)])),
     news: Object.fromEntries(data.news.map((n) => [n.id, n.date])),
   };
@@ -222,6 +234,8 @@ export function compare(prev, data, now) {
   const list = [...data.notices, ...data.others];
   const ids = new Set(list.map((n) => n.id));
   const partial = data.partial.length > 0;
+  const freshAnswer = data.fetchedAt > prev.fetchedAt;
+  if (freshAnswer) state.fetchedAt = data.fetchedAt;
   /** 정정으로 번호가 바뀐 옛 공고 — 종료로 세지 않는다 @type {Set<string>} */
   const replaced = new Set();
 
@@ -235,7 +249,9 @@ export function compare(prev, data, now) {
     const next = saved(n);
     const oldId = Object.keys(state.notices).find((id) => {
       const o = state.notices[id];
-      return !ids.has(id) && !replaced.has(id) && o.agency === next.agency && o.title === next.title;
+      return (
+        !ids.has(id) && !replaced.has(id) && o.agency === next.agency && o.regions === next.regions && o.title === next.title
+      );
     });
     if (oldId) replaced.add(oldId);
     // 최근 정정이 내려가 앞 공고가 다시 보이는 것은 새 소식이 아니다
@@ -260,11 +276,13 @@ export function compare(prev, data, now) {
     const today = kstDay(now);
     for (const [id, o] of Object.entries(state.notices)) {
       if (ids.has(id) || replaced.has(id)) continue;
-      if (o.missed + 1 < END_AFTER) {
-        o.missed += 1;
-        continue;
-      }
-      const why = o.closeDate < today ? `마감일(${o.closeDate})이 지남` : `마감일(${o.closeDate}) 전에 공고 목록에서 내려감`;
+      if (o.missed < END_AFTER && freshAnswer) o.missed += 1;
+      if (o.missed < END_AFTER) continue;
+      const why = !o.closeDate
+        ? "공고 목록에서 내려감"
+        : o.closeDate < today
+          ? `마감일(${o.closeDate})이 지남`
+          : `마감일(${o.closeDate}) 전에 공고 목록에서 내려감`;
       events.push({
         group: "end",
         line: `${o.label} · ${why}${link(o.url)}`,
@@ -293,8 +311,8 @@ export function compare(prev, data, now) {
 
 // ── 한 회차 ──────────────────────────────────────────
 
-/** 실패하면 사장님이 읽을 쉬운 말로 던진다(원문은 cause) @param {typeof fetch} fetchFn @returns {Promise<LhSalesResponse>} */
-async function getSales(fetchFn) {
+/** 실패하면 사장님이 읽을 쉬운 말로 던진다(원문은 cause) @param {typeof fetch} fetchFn @param {Date} now @returns {Promise<LhSalesResponse>} */
+async function getSales(fetchFn, now) {
   const res = await fetchFn(SALES_URL, { signal: AbortSignal.timeout(40000) }).catch((cause) => {
     throw new Error("우리 사이트에 연결하지 못함", { cause });
   });
@@ -303,6 +321,8 @@ async function getSales(fetchFn) {
   if (data?.ok !== true || ![data.notices, data.others, data.news, data.partial].every(Array.isArray)) {
     throw new Error("우리 사이트가 준 답을 읽지 못함");
   }
+  const ageMin = (now.getTime() - Date.parse(data.fetchedAt)) / 60000;
+  if (!(ageMin <= STALE_MIN)) throw new Error("우리 사이트가 LH 자료를 새로 받지 못해 앞서 받은 답만 줌");
   return data;
 }
 
@@ -339,6 +359,7 @@ export function writeState(file, state) {
  *   send?: typeof sendTelegram,
  *   record?: typeof recordCollectorRun,
  *   print?: (text: string) => void,
+ *   telegramReady?: boolean,
  * }} opts 시각·창구·발송을 밖에서 넣는다(시험용)
  * @returns {Promise<{ ok: boolean, sent: number, unsent: number }>}
  */
@@ -351,6 +372,7 @@ export async function runOnce({
   send = sendTelegram,
   record = recordCollectorRun,
   print = console.log,
+  telegramReady = Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID),
 }) {
   let state = load();
   let sent = 0;
@@ -358,6 +380,23 @@ export async function runOnce({
   const keep = () => {
     if (!dryRun) save(state);
   };
+  const startedAt = now.toISOString();
+  const day = kstDay(now);
+  /** 실패는 하루 한 줄 — 까닭은 감시 글에 앞 80자만 보인다 @param {string} errorMessage @param {number} [ok] */
+  const recordFailure = async (errorMessage, ok = 0) => {
+    if (dryRun || state.failedDay === day) return;
+    await record(PHASE, { status: "failure", ok, fail: Math.max(unsent, 1), skip: 0, errorMessage, startedAt });
+    state.failedDay = day;
+    keep();
+  };
+  const unsentReason = () => `텔레그램 알림 ${unsent}통을 못 보냄 — 까닭은 lh-sale-watch.log`;
+
+  if (!telegramReady && !dryRun) {
+    logError(PHASE, "텔레그램 설정(TELEGRAM_BOT_TOKEN·TELEGRAM_CHAT_ID)이 없어 알릴 수 없음 — 확인하지 않고 끝냄");
+    await recordFailure("텔레그램 설정이 없어 알릴 수 없음");
+    return { ok: false, sent, unsent };
+  }
+
   /** @param {Message} m */
   const deliver = async (m) => {
     if (dryRun) {
@@ -376,7 +415,7 @@ export async function runOnce({
   /** @type {LhSalesResponse} */
   let data;
   try {
-    data = await getSales(fetchFn);
+    data = await getSales(fetchFn, now);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     state.fails += 1;
@@ -386,6 +425,7 @@ export async function runOnce({
       state.failNotified = true;
       keep();
     }
+    if (unsent) await recordFailure(unsentReason());
     return { ok: false, sent, unsent };
   }
 
@@ -409,11 +449,12 @@ export async function runOnce({
     keep();
   }
 
-  const day = kstDay(now);
-  if (!dryRun && state.recordedDay !== day) {
-    const ok = data.notices.length;
+  const ok = data.notices.length;
+  if (unsent) await recordFailure(unsentReason(), ok);
+  else if (!state.ready) await recordFailure(`알림 기준을 아직 못 잡음 — 빠진 자료: ${data.partial.join(", ")}`, ok);
+  else if (!dryRun && state.recordedDay !== day) {
     // 0건도 정상 실행이다 — skip 1 로 남겨 감시가 「빈 성공」으로 읽지 않게
-    await record(PHASE, { status: "success", ok, fail: 0, skip: ok ? 0 : 1, startedAt: now.toISOString() });
+    await record(PHASE, { status: "success", ok, fail: 0, skip: ok ? 0 : 1, startedAt });
     state.recordedDay = day;
     keep();
   }

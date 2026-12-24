@@ -30,9 +30,12 @@ export interface LhNotice {
   title: string;
   /** 정정 공고인가 */
   corrected: boolean;
+  /** 정정에 밀려난 옛 공고인데 새 공고를 못 찾음 — 「정정 중」으로 보인다 */
+  correcting: boolean;
   correctionReason: string | null;
   noticeDate: string;
-  closeDate: string;
+  /** 마감일. 안 적혔거나 「기한 없음」이면 null */
+  closeDate: string | null;
   contractStart: string | null;
   contractEnd: string | null;
   phone: string | null;

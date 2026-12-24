@@ -2,12 +2,18 @@
 # register-childcare-task.ps1 답습 (Interactive+Limited 최소 권한).
 # 실행: powershell -ExecutionPolicy Bypass -File scripts\register-lh-sale-task.ps1
 
-$TaskName = "MibunyangLhSaleWatch"
-$ScriptPath = (Resolve-Path "scripts\lh-sale-watch.vbs").Path
-$WorkDir = (Resolve-Path ".").Path
+$ErrorActionPreference = "Stop"
 
-# 기존 작업 삭제 (멱등 재등록)
-Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+$TaskName = "MibunyangLhSaleWatch"
+# 어느 폴더에서 불러도 같은 자리 — 이 파일이 있는 scripts 폴더 기준.
+$ScriptPath = Join-Path $PSScriptRoot "lh-sale-watch.vbs"
+$WorkDir = Split-Path $PSScriptRoot -Parent
+
+# 부를 파일이 다 있을 때만 아래로 간다 (없으면 기존 작업을 건드리지 않고 멈춘다).
+foreach ($Name in "lh-sale-watch.vbs", "lh-sale-watch.bat", "lh-sale-watch.mjs") {
+    $File = Join-Path $PSScriptRoot $Name
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { throw "파일이 없습니다: $File" }
+}
 
 # 트리거: 매일 07:00 시작, 10분마다, 21:00 회차까지 (14시간 1분 = 21:00 회차를 포함하려는 여유).
 # -Daily 는 반복 옵션을 직접 못 받아 -Once 로 만든 반복 설정을 옮긴다.
@@ -34,6 +40,9 @@ $Principal = New-ScheduledTaskPrincipal `
     -UserId ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name) `
     -LogonType Interactive `
     -RunLevel Limited
+
+# 새 작업의 재료가 다 만들어진 뒤에 기존 작업 삭제 (멱등 재등록)
+Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
 
 Register-ScheduledTask `
     -TaskName $TaskName `

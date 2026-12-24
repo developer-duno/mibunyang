@@ -1,7 +1,8 @@
 // GET /api/lh/sales — LH 선착순(남은 집) 공고를 손님이 볼 때마다 창구에서 바로 받아 보여 준다(DB 저장 없음).
 //
 // 창구는 전부 공공데이터포털(apis.data.go.kr) · 열쇠 MOLIT_KEY. 하루 한도 = LH 창구마다 10,000 · 마이홈 1,000
-// (2u·상가 레포와 같은 열쇠). 한 번에 약 31번 부르고 아래 s-maxage 5분이 그 횟수를 막는다 — 짧게 줄이지 말 것.
+// (2u·상가 레포와 같은 열쇠). 한 번에 약 31번 부른다. 막는 것 둘 = 아래 s-maxage 5분(같은 주소) +
+// 함수 안 기억 5분(주소 뒤에 ?x=1 을 붙여 캐시를 비껴가도) — 짧게 줄이지 말 것.
 //
 // ⚠️ 함정(2026-12-24 실측)
 // - 목록의 기간 칸(PAN_ST_DT·PAN_ED_DT)은 YYYYMMDD, 공지의 기간 칸(SCH_ST_DT·SCH_ED_DT)은 YYYY-MM-DD 다.
@@ -12,7 +13,7 @@
 import { withHandler } from "../_lib/handler.js";
 import { mapWithConcurrency } from "../_lib/concurrency.js";
 import {
-  addDays, buildLhNotices, buildNews, buildOthers, flatten, isOpenSale, kstDate, myhomeByPanId, readList, readMyhome,
+  addDays, buildLhNotices, buildNews, buildOthers, flatten, isOkAnswer, kstDate, myhomeByPanId, pickOpenSales, readList, readMyhome,
 } from "../_lib/lhSales.js";
 import type { Row } from "../_lib/lhSales.js";
 import type { LhPartial, LhSalesResponse } from "../../src/types/lhSales.js";
@@ -67,7 +68,7 @@ async function getNotices(get: Get, today: string): Promise<Row[]> {
   );
   // 분양주택 두 해치가 통째로 비는 일은 없다 — 창구가 빈 답을 준 것이라 「공고 없음」으로 보이면 안 된다
   if (!lists[0].length) throw new Error("분양주택 목록이 비어서 옴");
-  return lists.flat().filter((n) => isOpenSale(n, today));
+  return pickOpenSales(lists.flat(), today);
 }
 
 async function getMyhome(get: Get): Promise<Row[]> {
@@ -75,6 +76,8 @@ async function getMyhome(get: Get): Promise<Row[]> {
   for (let page = 1; page <= 5; page++) {
     const r = readMyhome(await get(MYHOME, { numOfRows: String(MYHOME_PAGE), pageNo: String(page) }));
     items.push(...r.items);
+    // 전국 공고가 한 줄도 없는 날은 없다 — 0줄을 믿으면 다른 기관 공고가 전부 「사라진 것」이 된다
+    if (!items.length) throw new Error("마이홈 목록이 비어서 옴");
     if (items.length >= r.total) return items;
   }
   throw new Error("마이홈 목록이 잘려서 옴");
@@ -115,7 +118,7 @@ export async function collectLhSales(key: string, now: Date): Promise<LhSalesRes
     const read = async (): Promise<Row> => {
       const o = flatten(await get(path, query));
       // 정상 답에는 늘 결과 표시가 있다. 자료가 없는 유형(050)은 표시만 오고 목록 칸이 없다
-      if ((o.resHeader as Row[] | undefined)?.[0]?.SS_CODE !== "Y") throw new Error("답이 정상이 아님");
+      if (!isOkAnswer(o)) throw new Error("답이 정상이 아님");
       return o;
     };
     return side<Row>(name, read(), {});
@@ -133,16 +136,50 @@ export async function collectLhSales(key: string, now: Date): Promise<LhSalesRes
   return { ok: true, fetchedAt: now.toISOString(), notices, others: buildOthers(myhome, today), news, partial: [...partial] };
 }
 
+// ── 함수 안 기억 ── 창구가 죽은 날 손님마다 다시 부르거나, 주소 꼬리표로 캐시를 비껴가 한도를 쓰는 것을 막는다
+
+const KEEP_MS = 300_000;
+const FAIL_KEEP_MS = 60_000;
+let last: { at: number; body: LhSalesResponse } | null = null;
+let failedAt: number | null = null;
+let running: Promise<LhSalesResponse> | null = null;
+
+/** 시험끼리 기억이 새지 않게 비운다 */
+export function forgetLhSales(): void {
+  last = failedAt = running = null;
+}
+
+/** 5분 안이면 가진 답, 실패한 지 1분 안이면 바로 실패, 받는 중이면 그 답을 같이 기다린다 */
+async function recentLhSales(key: string): Promise<LhSalesResponse> {
+  const now = Date.now();
+  if (last && now - last.at < KEEP_MS) return last.body;
+  if (failedAt != null && now - failedAt < FAIL_KEEP_MS) throw new Error("방금 실패해 1분 쉬는 중");
+  running ??= collectLhSales(key, new Date(now))
+    .then((body) => {
+      last = { at: Date.now(), body };
+      return body;
+    })
+    .catch((err) => {
+      failedAt = Date.now();
+      throw err;
+    })
+    .finally(() => {
+      running = null;
+    });
+  return running;
+}
+
 async function getSales(_req: unknown, res: any) {
   const key = process.env.MOLIT_KEY;
   res.setHeader("Cache-Control", "no-store");
   if (!key) return res.status(500).json({ ok: false, error: "LH 공고 자료 열쇠가 없습니다" });
   try {
-    const body = await collectLhSales(key, new Date());
+    const body = await recentLhSales(key);
     res.setHeader(
       "Cache-Control",
       // 빠진 자료가 있어도 5분을 지킨다 — 1분으로 줄이면 마이홈이 계속 실패하는 날 재시도까지 하루 1,000번을 넘는다
-      body.partial.length ? "public, s-maxage=300" : "public, s-maxage=300, stale-while-revalidate=600"
+      // stale-if-error = 창구가 죽으면 한 시간까지 앞 답을 보인다(502 는 캐시되지 않는다). 받은 시각은 fetchedAt 그대로다
+      `public, s-maxage=300, ${body.partial.length ? "" : "stale-while-revalidate=600, "}stale-if-error=3600`
     );
     return res.status(200).json(body);
   } catch (err) {

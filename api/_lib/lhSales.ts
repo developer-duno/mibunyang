@@ -29,10 +29,14 @@ export function flatten(json: unknown): Row {
   return Array.isArray(json) ? Object.assign({}, ...json) : {};
 }
 
+/** 창구가 「정상」이라고 표시한 답인가. 0건도 정상이면 `Y` 다(2026-12-24 목록·공지 창구에서 확인) */
+export const isOkAnswer = (o: Row): boolean => str(rows(o.resHeader)[0]?.SS_CODE) === "Y";
+
 /**
  * 목록 답에서 줄을 꺼낸다. 아래 어느 하나라도 어긋나면 던진다(빈 목록과 섞지 않는다).
  * - 창구가 되돌려 준 기간이 보낸 기간과 다름 → 기간을 못 알아듣고 최근 자료만 준 것
- * - `dsList` 칸 자체가 없음 → 진짜 0건은 `dsList: []` 로 온다
+ * - 결과 표시가 `Y` 가 아님 → 빈 목록이 같이 와도 0건이 아니라 실패다
+ * - `dsList` 칸 자체가 없음 → 목록 창구의 진짜 0건은 `Y` + `dsList: []` 로 온다
  * - 총 개수보다 적게 받음 → 잘린 목록
  */
 export function readList(json: unknown, sent: Record<string, string>): Row[] {
@@ -41,6 +45,7 @@ export function readList(json: unknown, sent: Record<string, string>): Row[] {
   for (const [k, v] of Object.entries(sent)) {
     if (str(echo[k]) !== v) throw new Error("창구가 다른 조건으로 답함");
   }
+  if (!isOkAnswer(o)) throw new Error("답이 정상이 아님");
   if (!Array.isArray(o.dsList)) throw new Error("창구 답에 목록이 없음");
   const list = rows(o.dsList);
   if (list.length && Number(list[0].ALL_CNT) > list.length) throw new Error("목록이 잘려서 옴");
@@ -61,25 +66,48 @@ export function readMyhome(json: unknown): { items: Row[]; total: number } {
 
 const REMAINDER_RE = /선착순|잔여|일반매각|동\s*[·ㆍ.]?\s*호\s*지정|추가\s*입주자/;
 const LEASE_RE = /행복주택|국민임대|영구임대|공공임대|통합공공임대|매입임대|전세임대|장기전세|임대주택/;
-const CORRECTION_RE = /^(\s*\[\s*정정\s*공고\s*\]\s*)+/;
+/** 제목 머리의 정정 표시 — 「[정정공고]」·「[정정]」·「(정정공고)」·「[정정공고(2차)]」·「[2차 정정공고]」 */
+const CORRECTION_RE =
+  /^(\s*(?:\[\s*(?:\d+차\s*|재)?정정[^\]]{0,20}\]|\(\s*(?:\d+차\s*|재)?정정(?:[^()]|\([^()]*\)){0,20}\))\s*)+/;
+/** 제목 머리의 취소 표시. 「[계약취소주택]」·「취소세대」는 취소된 공고가 아니라 다시 파는 집이다 */
+const CANCEL_RE = /^[[(]?\s*(?:[가-힣]{0,6}\s*공고\s*)?취소(?!\s*(?:주택|세대|분|물량))/;
 
-/** 앞의 「[정정공고]」를 떼고 빈칸을 고른 이름 */
+/** 앞의 정정 표시를 떼고 빈칸을 고른 이름 */
 export const cleanTitle = (v: unknown): string => str(v).replace(CORRECTION_RE, "").replace(/\s+/g, " ").trim();
 
 /** 유형이 임대면 임대. 이름만으로는 「임대주택 분양전환 후 일반매각」처럼 파는 집이 섞여, 판다는 말이 없을 때만 임대로 본다 */
 const isLease = (type: unknown, title: string): boolean =>
   LEASE_RE.test(str(type)) || (LEASE_RE.test(title) && !/매각|분양/.test(title));
 
-/** 지금 살 수 있는 남은 집 공고인가(LH 목록 줄) */
+/** 취소된 공고인가 — 상태나 제목 머리에 적힌다 */
+const isCancelled = (status: unknown, title: unknown): boolean =>
+  /취소/.test(str(status)) || CANCEL_RE.test(cleanTitle(title));
+
+/** 지금 살 수 있는 남은 집 공고인가(LH 목록 줄). 마감일이 없으면(「기한 없음」 포함) 빼지 않는다 */
 export function isOpenSale(n: Row, today: string): boolean {
   const close = toIsoDate(n.CLSG_DT);
   return (
     REMAINDER_RE.test(str(n.PAN_NM)) &&
     str(n.PAN_SS) !== "접수마감" &&
-    close != null &&
-    close >= today &&
+    !isCancelled(n.PAN_SS, n.PAN_NM) &&
+    (close == null || close >= today) &&
     !isLease(n.AIS_TP_CD_NM, str(n.PAN_NM))
   );
+}
+
+/** 「정정공고중」 = 새 정정 공고에 밀려난 **옛** 공고다(2026-12-24 견본 3줄 모두 새 공고가 따로 있었다) */
+const isPushedOut = (n: Row): boolean => str(n.PAN_SS) === "정정공고중";
+
+/**
+ * 목록에서 보일 줄을 고른다. 밀려난 옛 공고는 새 정정 공고가 이미 닫혔으면 같이 뺀다 —
+ * 새 공고만 걸러지면 짝을 잃은 옛 공고가 「정정 중」으로 되살아난다.
+ */
+export function pickOpenSales(list: Row[], today: string): Row[] {
+  const key = (n: Row) => `${cleanTitle(n.PAN_NM).replace(/\s/g, "")}|${str(n.CNP_CD_NM)}`;
+  const stamp = (n: Row) => ({ noticeDate: toIsoDate(n.PAN_NT_ST_DT) ?? "", id: str(n.PAN_ID) });
+  const closedByNewer = (n: Row) =>
+    list.some((m) => !isPushedOut(m) && key(m) === key(n) && !isOpenSale(m, today) && newestFirst(stamp(m), stamp(n)) < 0);
+  return list.filter((n) => isOpenSale(n, today) && !(isPushedOut(n) && closedByNewer(n)));
 }
 
 // ── 지역 ──
@@ -178,8 +206,8 @@ function foldWings(list: Draft[]): Draft[] {
   return out;
 }
 
-/** 상세(단지 목록) + 공급(면적별 세대수) + 마이홈(금액·최신 세대수)을 단지마다 합친다 */
-export function buildComplexes(detail: Row, supply: Row, myhome: Row[]): LhComplex[] {
+/** 상세(단지 목록) + 공급(면적별 세대수) + 마이홈(금액·최신 세대수)을 단지마다 합친다. corrected = 정정 공고 */
+export function buildComplexes(detail: Row, supply: Row, myhome: Row[], corrected = false): LhComplex[] {
   const sites = rows(detail.dsSbd);
   if (!sites.length) return myhome.map(fromMyhome);
 
@@ -213,8 +241,8 @@ export function buildComplexes(detail: Row, supply: Row, myhome: Row[]): LhCompl
       (sites.length === 1 && myhome.length === 1 ? myhome[0] : undefined);
     return {
       ...c,
-      // 정정 공고는 마이홈 세대수만 새로 고쳐진다(공급 창구는 앞 공고 숫자 그대로) → 마이홈 먼저
-      units: (m && Number(m.sumSuplyCo)) || sum(types.map((t) => Number(t.NOW_HSH_CNT) || 0)),
+      // 마이홈 먼저. 정정 공고는 마이홈 세대수만 새로 고쳐지고 공급 창구는 앞 공고 숫자 그대로라, 마이홈이 0이면 모르는 것
+      units: Number(m?.sumSuplyCo) || (corrected ? null : sum(types.map((t) => Number(t.NOW_HSH_CNT) || 0))),
       price: m ? range([myhomePrice(m)]) : null,
     };
   });
@@ -264,18 +292,21 @@ export function buildNotice({ row, detail, supply, myhome }: LhBundle): LhNotice
   const etc = rows(detail.dsEtcInfo);
   const places = [...rows(detail.dsCtrtPlc), ...rows(detail.dsSbdCtrtPlc)];
   const schedule = rows(detail.dsSplScdl);
-  const complexes = buildComplexes(detail, supply, myhome);
   const title = str(row.PAN_NM);
+  const reason = etc.map((e) => str(e.CRC_RSN)).find(Boolean);
+  const corrected = CORRECTION_RE.test(title) || !!reason || myhome.some((m) => str(m.sttusNm) === "정정공고");
+  const complexes = buildComplexes(detail, supply, myhome, corrected);
   const notes = etc.map((e) => e.PAN_DTL_CTS);
   const guides = [...places.map((p) => p.SIL_OFC_GUD_FCTS), ...etc.map((e) => e.ETC_CTS), ...notes];
   return {
     id: str(row.PAN_ID),
     agency: "LH",
     title: cleanTitle(title),
-    corrected: CORRECTION_RE.test(title) || str(row.PAN_SS) === "정정공고중",
-    correctionReason: shortGuide(etc.map((e) => str(e.CRC_RSN)).find(Boolean)?.replace(/^\W*정정사유\s*:?\s*/, "")),
+    corrected,
+    correcting: isPushedOut(row),
+    correctionReason: shortGuide(reason?.replace(/^\W*정정사유\s*:?\s*/, "")),
     noticeDate: toIsoDate(row.PAN_NT_ST_DT) ?? "",
-    closeDate: toIsoDate(row.CLSG_DT) ?? "",
+    closeDate: toIsoDate(row.CLSG_DT),
     contractStart: minDate((schedule.length ? schedule.map((s) => s.SBSC_ACP_ST_DT) : myhome.map((m) => m.beginDe)).map(toIsoDate)),
     contractEnd: maxDate((schedule.length ? schedule.map((s) => s.CTRT_ED_DT) : myhome.map((m) => m.endDe)).map(toIsoDate)),
     phone: findPhone(...places.map((p) => p.SIL_OFC_TLNO), ...notes, ...myhome.map((m) => m.refrnc)),
@@ -287,20 +318,21 @@ export function buildNotice({ row, detail, supply, myhome }: LhBundle): LhNotice
 }
 
 /** 최근 공고 먼저. 같은 날이면 번호가 큰(나중에 올린) 것 먼저 */
-const newestFirst = (a: LhNotice, b: LhNotice): number =>
+const newestFirst = (a: Pick<LhNotice, "noticeDate" | "id">, b: Pick<LhNotice, "noticeDate" | "id">): number =>
   b.noticeDate.localeCompare(a.noticeDate) || b.id.localeCompare(a.id, "en", { numeric: true });
 
 /**
  * 정정 공고 합치기 — 기관·이름·지역이 같으면 한 개. 가장 최근 것을 쓰고, 거기 없는 상세·금액만 앞 공고 것으로 채운다.
  * 세대수는 채우지 않는다 — 앞 공고의 숫자를 「이번 공고」 세대수라고 적게 된다.
+ * 밀려난 옛 공고(correcting)는 날짜와 상관없이 새 공고 뒤에 선다.
  */
 export function mergeCorrections(list: LhNotice[], groupOf: (_n: LhNotice) => string = () => ""): LhNotice[] {
   const groups = new Map<string, LhNotice[]>();
-  for (const n of [...list].sort(newestFirst)) {
+  for (const n of [...list].sort((a, b) => Number(a.correcting) - Number(b.correcting) || newestFirst(a, b))) {
     const key = [n.agency, n.title.replace(/\s/g, ""), groupOf(n)].join("|");
     groups.set(key, [...(groups.get(key) ?? []), n]);
   }
-  return [...groups.values()].map(([latest, ...olds]) => olds.reduce(fillFrom, latest));
+  return [...groups.values()].map(([latest, ...olds]) => olds.reduce(fillFrom, latest)).sort(newestFirst);
 }
 
 function fillFrom(cur: LhNotice, old: LhNotice): LhNotice {
@@ -338,7 +370,7 @@ export function buildOthers(items: Row[], today: string): LhNotice[] {
     const title = str(m.pblancNm);
     const close = toIsoDate(m.endDe);
     if (isLh(str(m.suplyInsttNm)) || !REMAINDER_RE.test(title) || isLease(m.suplyTyNm, title)) continue;
-    if (close == null || close < today) continue;
+    if (isCancelled(m.sttusNm, title) || (close != null && close < today)) continue;
     byNotice.set(str(m.pblancId), [...(byNotice.get(str(m.pblancId)) ?? []), m]);
   }
   return mergeCorrections(
@@ -350,9 +382,10 @@ export function buildOthers(items: Row[], today: string): LhNotice[] {
         agency: str(ms[0].suplyInsttNm),
         title: cleanTitle(title),
         corrected: CORRECTION_RE.test(title) || str(ms[0].sttusNm) === "정정공고",
+        correcting: false,
         correctionReason: null,
         noticeDate: toIsoDate(ms[0].rcritPblancDe) ?? "",
-        closeDate: maxDate(ms.map((m) => toIsoDate(m.endDe))) ?? "",
+        closeDate: maxDate(ms.map((m) => toIsoDate(m.endDe))),
         contractStart: minDate(ms.map((m) => toIsoDate(m.beginDe))),
         contractEnd: maxDate(ms.map((m) => toIsoDate(m.endDe))),
         phone: findPhone(...ms.map((m) => m.refrnc)),

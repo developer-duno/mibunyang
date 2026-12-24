@@ -5,17 +5,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { FAIL_LIMIT, emptyState, readState, runOnce, writeState } from "./lh-sale-watch.mjs";
+import { FAIL_LIMIT, STALE_MIN, emptyState, readState, runOnce, writeState } from "./lh-sale-watch.mjs";
 
 const NOW = new Date("2026-12-24T00:10:00Z"); // 목요일 09:10 KST
 
 /** @param {string} id @param {Record<string, any>} [over] @returns {any} */
 const notice = (id, over = {}) => ({
-  id, agency: "LH", title: `${id} 선착순 공고`, corrected: false, correctionReason: null, noticeDate: "2026-12-01",
+  id, agency: "LH", title: `${id} 선착순 공고`, corrected: false, correcting: false, correctionReason: null, noticeDate: "2026-12-01",
   closeDate: "2027-10-31", contractStart: null, contractEnd: null, phone: null, guide: null, url: `https://apply.lh.or.kr/${id}`,
   regions: ["경북"], complexes: [{ name: `${id}단지` }], units: 37, price: { min: 12550, max: 17500 }, ...over,
 });
-/** @param {any[]} notices @param {Record<string, any>} [over] */
+/** fetchedAt 을 비워 두면 round 가 회차마다 새 시각을 넣는다 @param {any[]} notices @param {Record<string, any>} [over] */
 const answer = (notices, over = {}) => ({ ok: true, fetchedAt: "", notices, others: [], news: [], partial: [], ...over });
 
 /** @type {import("./lh-sale-watch.mjs").WatchState} */
@@ -28,15 +28,19 @@ let send;
 let record;
 const save = vi.fn((s) => void (state = structuredClone(s)));
 
+let tick = 0;
+/** @param {number} minAgo 사이트가 자료를 받은 시각 @param {Date} [now] */
+const at = (minAgo, now = NOW) => new Date(now.getTime() - minAgo * 60000 + ++tick).toISOString();
+
 /** 한 회차. body = 응답 본문 또는 던질 오류 @param {any} body @param {Record<string, any>} [opts] */
 async function round(body, opts = {}) {
-  site = body;
+  site = body?.fetchedAt === "" ? { ...body, fetchedAt: at(5, opts.now) } : body;
   send.mockClear();
   const fetchFn = /** @type {any} */ (async () => {
     if (site instanceof Error) throw site;
     return typeof site === "number" ? { ok: false, status: site } : { ok: true, status: 200, json: async () => site };
   });
-  const r = await runOnce({ now: NOW, load: () => structuredClone(state), save, fetchFn, send, record, ...opts });
+  const r = await runOnce({ now: NOW, load: () => structuredClone(state), save, fetchFn, send, record, telegramReady: true, ...opts });
   return { ...r, texts: send.mock.calls.map((/** @type {any[]} */ c) => c[0]) };
 }
 
@@ -83,6 +87,10 @@ describe("새 공고", () => {
     expect(a.texts[0]).toContain("정선단지(강원개발공사 강원) · 세대수 — 공고문에서 확인 · 금액 — 공고문에서 확인 ·");
     const b = await round(answer([notice("가"), notice("다", { price: null })], { partial: ["myhome"] }));
     expect(b.texts[0]).toContain("금액 — 마이홈이 답하지 않음");
+  });
+  it("마감일을 모르면 그렇게 적고, 새 공고를 못 찾은 옛 공고는 「정정 중」을 붙인다", async () => {
+    const { texts } = await round(answer([notice("가"), notice("나", { closeDate: null, correcting: true })]));
+    expect(texts[0]).toContain(" · 마감일 — 공고문에서 확인 · 정정 중\n");
   });
   it("발송이 실패하면 다음 회차에 다시 보낸다", async () => {
     const body = answer([notice("가"), notice("나")]);
@@ -144,6 +152,19 @@ describe("정정", () => {
     expect((await round(answer([old]))).texts).toEqual([]);
     expect(Object.keys(state.notices)).toEqual(["1"]);
   });
+  it("시도나 기관이 다르면 이름이 같아도 「고친 공고」가 아니라 새 공고이고, 앞 공고는 따로 종료된다", async () => {
+    for (const over of [{ regions: ["충남"] }, { agency: "대전도시공사" }]) {
+      state = emptyState();
+      await round(answer([old]));
+      const other = answer([{ ...fixed, ...over }]);
+      expect((await round(other)).texts[0]).toContain("새 공고 1건이 있습니다.");
+      expect((await round(other)).texts[0]).toContain("판매 종료 1건이 있습니다.");
+    }
+  });
+  it("옛 공고 하나는 새 공고 하나하고만 짝짓는다", async () => {
+    const { texts } = await round(answer([fixed, { ...fixed, id: "3" }]));
+    expect(texts[0]).toContain("새 공고 1건, 고친 공고 1건이 있습니다.");
+  });
   it("제목이 같아도 옛 공고가 그대로 있으면 새 공고다", async () => {
     expect((await round(answer([old, notice("3", { title: "대전 선착순 공고", regions: ["충남"] })]))).texts[0]).toContain("새 공고 1건");
   });
@@ -163,6 +184,30 @@ describe("판매 종료", () => {
   it("한 회차만 빠졌다 돌아오면 처음부터 다시 센다", async () => {
     const both = answer([notice("가"), notice("나")]);
     for (const body of [answer([notice("나")]), both, answer([notice("나")]), both]) expect((await round(body)).texts).toEqual([]);
+  });
+  it("같은 답을 두 번 읽은 것은 한 번이다 — 앞서 본 답보다 오래된 답도 세지 않는다", async () => {
+    const [older, flawed, next] = [at(9), at(5), at(1)];
+    for (const fetchedAt of [flawed, flawed, older, flawed]) expect((await round(answer([], { fetchedAt }))).texts).toEqual([]);
+    expect(state.notices["가"].missed).toBe(1);
+    expect((await round(answer([], { fetchedAt: next }))).texts).toHaveLength(1);
+  });
+  it("종료를 못 보냈으면 같은 답이어도 다음 회차에 다시 보낸다", async () => {
+    await round(answer([]));
+    const again = answer([], { fetchedAt: at(1) });
+    send.mockResolvedValueOnce({ sent: false });
+    await round(again);
+    expect((await round(again)).texts).toHaveLength(1);
+  });
+  it("마감일을 모르던 공고가 사라지면 마감일 이야기를 하지 않는다", async () => {
+    state = emptyState();
+    await round(answer([notice("다", { closeDate: null })]));
+    await round(answer([]));
+    expect((await round(answer([]))).texts[0]).toContain("다단지(경북) · 공고 목록에서 내려감");
+  });
+  it("빠진 자료가 있는 회차의 이름으로 덮지 않는다", async () => {
+    await round(answer([notice("가", { complexes: [] }), notice("나")], { partial: ["detail"] }));
+    await round(answer([notice("나")]));
+    expect((await round(answer([notice("나")]))).texts[0]).toContain("- 가단지(경북) · ");
   });
   it("빠진 자료가 있는 회차는 세지 않는다", async () => {
     const lack = answer([], { partial: ["myhome"] });
@@ -209,6 +254,19 @@ describe("확인 실패", () => {
     expect(back.texts[1]).toContain("새 공고 1건");
     expect((await round(answer([notice("가"), notice("나")]))).texts).toEqual([]);
   });
+  it("「다시 됩니다」를 못 보냈으면 다음 회차에 다시 보낸다", async () => {
+    for (let i = 0; i < FAIL_LIMIT; i++) await round(502);
+    send.mockResolvedValueOnce({ sent: false });
+    await round(answer([]));
+    expect((await round(answer([]))).texts[0]).toContain("다시 됩니다");
+    expect((await round(answer([]))).texts).toEqual([]);
+  });
+  it("사이트가 앞서 받은 답만 주면 성공이 아니라 실패다", async () => {
+    await round(answer([notice("가")]));
+    expect((await round(answer([], { fetchedAt: at(STALE_MIN + 1) }))).ok).toBe(false);
+    expect(state).toMatchObject({ fails: 1, notices: { 가: { missed: 0 } } });
+    expect((await round(answer([notice("가")], { fetchedAt: at(STALE_MIN - 1) }))).ok).toBe(true);
+  });
   it("사이사이 성공하면 처음부터 센다", async () => {
     for (let i = 0; i < 10; i++) expect((await round(i % 5 === 4 ? answer([]) : 502)).texts).toEqual([]);
   });
@@ -220,7 +278,51 @@ describe("확인 실패", () => {
 });
 
 describe("실행 기록과 --dry-run", () => {
-  it("하루 첫 성공 때만 한 줄 — 실패로는 남기지 않는다", async () => {
+  it("못 보낸 알림이 있으면 그날 실패 한 줄, 다시 되면 성공 한 줄", async () => {
+    const body = answer([notice("가"), notice("나")]);
+    await round(answer([notice("가")]), { record: vi.fn() });
+    state.recordedDay = null;
+    send.mockResolvedValueOnce({ sent: false });
+    await round(body);
+    expect(record).toHaveBeenCalledWith("lh-sale-watch", {
+      status: "failure", ok: 2, fail: 1, skip: 0, startedAt: NOW.toISOString(),
+      errorMessage: "텔레그램 알림 1통을 못 보냄 — 까닭은 lh-sale-watch.log",
+    });
+    send.mockResolvedValueOnce({ sent: false });
+    await round(answer([notice("가"), notice("나"), notice("다")]));
+    await round(answer([notice("가"), notice("나"), notice("다")]));
+    expect(record.mock.calls.map((/** @type {any[]} */ c) => c[1].status)).toEqual(["failure", "success"]);
+  });
+  it("성공으로 적은 날에도 뒤에 못 보내면 실패를 남긴다", async () => {
+    await round(answer([notice("가")]));
+    send.mockResolvedValueOnce({ sent: false });
+    await round(answer([notice("가"), notice("나")]));
+    expect(record.mock.calls.map((/** @type {any[]} */ c) => c[1].status)).toEqual(["success", "failure"]);
+  });
+  it("확인 실패 알림조차 못 보내도 실패로 남긴다", async () => {
+    for (let i = 1; i < FAIL_LIMIT; i++) await round(502);
+    send.mockResolvedValueOnce({ sent: false });
+    await round(502);
+    expect(record).toHaveBeenCalledWith("lh-sale-watch", expect.objectContaining({ status: "failure", ok: 0, fail: 1 }));
+  });
+  it("기준을 못 잡은 날은 실패다 — 무엇이 빠졌는지 적는다", async () => {
+    await round(answer([notice("가")], { partial: ["myhome"] }));
+    await round(answer([notice("가")], { partial: ["myhome"] }));
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0][1]).toMatchObject({ status: "failure", errorMessage: "알림 기준을 아직 못 잡음 — 빠진 자료: myhome" });
+  });
+  it("텔레그램 설정이 없으면 첫 회차에 바로 실패 — 창구도 안 부르고 기준도 안 잡는다", async () => {
+    const fetchFn = vi.fn();
+    const r = await round(answer([notice("가")]), { telegramReady: false, fetchFn });
+    expect(r.ok).toBe(false);
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(state.ready).toBe(false);
+    expect(record).toHaveBeenCalledWith("lh-sale-watch", expect.objectContaining({ status: "failure", errorMessage: "텔레그램 설정이 없어 알릴 수 없음" }));
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "");
+    expect((await round(answer([notice("가")]), { telegramReady: undefined, fetchFn })).ok).toBe(false);
+    vi.unstubAllEnvs();
+  });
+  it("하루 첫 성공 때만 한 줄 — 한 번 확인 못 한 것은 기록하지 않는다", async () => {
     await round(502);
     expect(record).not.toHaveBeenCalled();
     await round(answer([notice("가")]));

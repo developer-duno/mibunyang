@@ -92,12 +92,15 @@ function NoticeCard({ notice: n }: { notice: LhNotice }) {
         {join([n.regions.join("·"), fmtAreaRange(areaOf(complexes)), !many && first && moveInText(first)])}
       </div>
       <div style={{ fontSize: F.sm, fontWeight: 700, color: C.indigo, marginTop: 4 }}>
-        {join([n.units != null && `이번 공고 ${n.units.toLocaleString()}세대`, price ?? "금액은 공고문에서 확인"])}
+        {join([
+          n.units != null ? `이번 공고 ${n.units.toLocaleString()}세대` : "세대수는 공고문에서 확인",
+          price ?? "금액은 공고문에서 확인",
+        ])}
       </div>
       {price && <div style={muted}>마이홈에 적힌 금액 · 계약금+중도금+잔금</div>}
       <div style={muted}>
         {join([
-          `${dot(n.closeDate)}까지`,
+          n.closeDate ? `${dot(n.closeDate)}까지` : "마감일은 공고문에서 확인",
           n.title.includes("선착순") && "선착순",
           n.contractStart && `계약 ${dot(n.contractStart)}부터`,
         ])}
@@ -124,7 +127,7 @@ function NoticeCard({ notice: n }: { notice: LhNotice }) {
       )}
 
       <div style={{ ...muted, marginTop: 8 }}>
-        {n.corrected && <b>정정 공고 · </b>}
+        {(n.correcting || n.corrected) && <b>{n.correcting ? "정정 중" : "정정 공고"} · </b>}
         {n.title}
       </div>
       <div style={muted}>{join([`공고일 ${dot(n.noticeDate)}`, n.phone && `문의 ${n.phone}`])}</div>

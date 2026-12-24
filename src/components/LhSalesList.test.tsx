@@ -19,6 +19,7 @@ const notice = (over: Partial<LhNotice> = {}): LhNotice => ({
   agency: "LH",
   title: "포항권 잔여세대 선착순 일반매각 공고",
   corrected: false,
+  correcting: false,
   correctionReason: null,
   noticeDate: "2026-12-04",
   closeDate: "2027-10-31",
@@ -60,15 +61,31 @@ describe("LhSalesList", () => {
     expect(card.getByRole("link", { name: "LH 공고 보기" })).toHaveAttribute("href", "https://apply.lh.or.kr/a");
   });
 
-  it("모르는 값은 지어내지 않는다 — 금액은 공고문으로, 세대수·면적은 뺀다", () => {
+  it("모르는 값은 지어내지 않는다 — 금액·세대수·마감일은 공고문으로, 면적은 뺀다", () => {
     show({
       notices: [
-        notice({ units: null, price: null, complexes: [complex("가단지", { area: null, units: null, price: null })] }),
+        notice({
+          units: null,
+          price: null,
+          closeDate: null,
+          complexes: [complex("가단지", { area: null, units: null, price: null })],
+        }),
       ],
     });
-    expect(screen.getByText("금액은 공고문에서 확인")).toBeInTheDocument();
+    expect(screen.getByText("세대수는 공고문에서 확인 · 금액은 공고문에서 확인")).toBeInTheDocument();
+    expect(screen.getByText(/^마감일은 공고문에서 확인 · /)).toBeInTheDocument();
     expect(screen.queryByText(/마이홈에 적힌 금액/)).toBeNull();
     expect(screen.queryByText(/이번 공고|㎡/)).toBeNull();
+  });
+
+  it("세대수만 모르면 금액은 그대로 보인다", () => {
+    show({ notices: [notice({ units: null })] });
+    expect(screen.getByText("세대수는 공고문에서 확인 · 1억 7,500만")).toBeInTheDocument();
+  });
+
+  it("새 공고를 못 찾은 옛 공고는 「정정 중」, 고친 공고는 「정정 공고」", () => {
+    show({ notices: [notice({ corrected: true, correcting: true })], others: [notice({ id: "2", corrected: true })] });
+    expect(screen.getAllByText(/^정정 (중|공고) ·/).map((e) => e.textContent)).toEqual(["정정 중 · ", "정정 공고 · "]);
   });
 
   it("단지가 여럿이면 3곳까지 보이고 나머지는 눌러서 편다", async () => {

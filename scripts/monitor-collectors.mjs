@@ -473,7 +473,7 @@ export const EXTERNAL_API_COLLECTORS = [
   //   시도 불일치 표시(SGIS_SIDO_MISMATCH=N)는 ⑱ checkSgisMapMarkers 가 읽는다 — 대기가 since + stale_days 를 넘으면 ⑱ 이 운다.
   //   ⑤ 가 여기서 잡는 것은 "러너가 화요일에 아예 안 돈다"(행 자체가 14일 넘게 없음)뿐이다.
   { collector: "sgis-map-emd",     stale_days: 14, since: "2026-10-08", owner: "SGIS 좌표→행정동 매핑 (로컬 매주 화요일)" },
-  // lh-sale-watch = LH 선착순 공고 감시(세션576). Windows 작업 07:00~21:00 10분마다 · 그날 첫 성공 때만 1행을 남긴다 →
+  // lh-sale-watch = LH 선착순 공고 감시(세션576). Windows 작업 07:00~21:00 10분마다 · 하루에 성공 1행(못 보낸 알림이 있거나 기준을 못 잡으면 실패 1행 → ⑬) →
   //   정상 간격 하루. GH run 이 없어 신선도가 유일한 "안 돌면 알림" — 이틀 비면 울린다. since = 등재일(작업 등록을 잊어도 울린다).
   { collector: "lh-sale-watch",    stale_days: 2,  since: "2026-12-24", owner: "LH 선착순 공고 감시 (로컬 매일 07~21시 10분마다)" },
   // ── KOSIS 10종 = 집서버 로컬 러너 수집기 (kosis-local-runner.mjs, 매일 05:30 KST 일자 디스패치).
@@ -910,10 +910,17 @@ export function scopeCompetitionToAh(categories, fields, ahCounts) {
 /**
  * ⑤-b 미발화 조치 문구(2줄). naver- 접두 수집기는 KOSIS 로컬 러너가 아니라 네이버 로컬 파이프라인(예약 작업
  * MibunyangNaverCollect, 월·목 08:00)이 돌린다 — 조치 문구도 그쪽을 가리켜야 한다(세션570).
+ * lh-sale-watch 는 제 예약 작업(MibunyangLhSaleWatch)이 따로 있다(세션576).
  * @param {string} collector
  * @returns {string[]}
  */
 function staleActionLines(collector) {
+  if (collector === "lh-sale-watch") {
+    return [
+      `[조치 1] 예약 작업 MibunyangLhSaleWatch(매일 07~21시 10분마다) 결과 확인 — schtasks /query /tn MibunyangLhSaleWatch`,
+      `[조치 2] lh-sale-watch.log 확인 → 한 회차 수동 실행 node scripts/lh-sale-watch.mjs`,
+    ];
+  }
   return collector.startsWith("naver-")
     ? [
         `[조치 1] 예약 작업 MibunyangNaverCollect(월·목 08:00) 결과 확인 — schtasks /query /tn MibunyangNaverCollect`,

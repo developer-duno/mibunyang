@@ -1251,6 +1251,18 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
     expect(issues[0].lines?.join("\n")).toContain("record-pipeline-run.mjs done --collector=naver-pipeline");
   });
 
+  it("미발화 — lh-sale-watch 는 제 예약 작업과 로그를 가리킨다(기록 0행·오래된 기록 둘 다, 세션576)", () => {
+    const lh = [{ collector: "lh-sale-watch", stale_days: 2, since: "2026-05-20", owner: "LH 선착순 공고 감시" }];
+    for (const rows of [[], [{ status: "success", ok_count: 11, finished_at: "2026-05-20T00:00:00Z" }]]) {
+      const issues = checkExternalApiStale(lh, { "lh-sale-watch": rows }, now);
+      expect(issues).toHaveLength(1);
+      const text = issues[0].lines?.join("\n");
+      expect(text).toContain("schtasks /query /tn MibunyangLhSaleWatch");
+      expect(text).toContain("lh-sale-watch.log");
+      expect(text).not.toMatch(/Kosis/i);
+    }
+  });
+
   it("미발화(F3) — housing-permits(naver- 아님) 는 기존 KOSIS 로컬 러너 문구 그대로", () => {
     const issues = checkExternalApiStale(
       targets,

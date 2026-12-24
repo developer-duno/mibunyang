@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import sample from "./lhSales.fixture.json";
 import {
   buildComplexes, buildLhNotices, buildNews, buildOthers, classifyNews, isOpenSale, kstDate, mergeCorrections,
-  myhomeByPanId, readList, readMyhome, regionOf, shortGuide, toIsoDate,
+  cleanTitle, myhomeByPanId, pickOpenSales, readList, readMyhome, regionOf, shortGuide, toIsoDate,
 } from "./lhSales";
 import type { LhBundle, Row } from "./lhSales";
 import type { LhNotice } from "../../src/types/lhSales";
@@ -26,7 +26,7 @@ const row = (over: Row = {}): Row => ({
   PAN_NM: "예시권 잔여세대 선착순 일반매각 공고", PAN_SS: "공고중", CLSG_DT: "2027.01.31", AIS_TP_CD_NM: "분양주택", ...over,
 });
 const notice = (over: Partial<LhNotice>): LhNotice => ({
-  id: "1", agency: "LH", title: "공고", corrected: false, correctionReason: null, noticeDate: "2026-12-01", closeDate: "2027-01-31",
+  id: "1", agency: "LH", title: "공고", corrected: false, correcting: false, correctionReason: null, noticeDate: "2026-12-01", closeDate: "2027-01-31",
   contractStart: null, contractEnd: null, phone: null, guide: null, url: null, regions: [], complexes: [], units: null, price: null, ...over,
 });
 
@@ -45,9 +45,14 @@ describe("날짜", () => {
 
 describe("readList — 실패와 0건을 섞지 않는다", () => {
   const sent = { PAN_ST_DT: "20241224", PAN_ED_DT: "20261224" };
-  const answer = (sch: Row, body: Row) => [{ dsSch: [sch] }, body];
-  it("진짜 0건은 빈 배열", () => {
+  const Y = { resHeader: [{ SS_CODE: "Y" }] };
+  const answer = (sch: Row, body: Row) => [{ dsSch: [sch] }, { ...Y, ...body }];
+  it("진짜 0건은 빈 배열(실제 신혼희망 0건 답 = Y + 빈 목록)", () => {
     expect(readList(answer(sent, { dsList: [] }), sent)).toEqual([]);
+  });
+  it("결과 표시가 Y 가 아니면 빈 목록이 와도 던진다", () => {
+    expect(() => readList(answer(sent, { dsList: [], resHeader: [{ SS_CODE: "N" }] }), sent)).toThrow("정상");
+    expect(() => readList([{ dsSch: [sent] }, { dsList: [] }], sent)).toThrow("정상");
   });
   it("창구가 다른 기간으로 답하면 던진다", () => {
     expect(() => readList(answer({ ...sent, PAN_ST_DT: "20261024" }, { dsList: [row()] }), sent)).toThrow();
@@ -86,6 +91,20 @@ describe("isOpenSale — 고르는 기준", () => {
   it("마감일 당일까지 보이고 다음 날 빠진다", () => {
     expect(isOpenSale(row({ CLSG_DT: "2026.12.24" }), TODAY)).toBe(true);
     expect(isOpenSale(row({ CLSG_DT: "2026.12.23" }), TODAY)).toBe(false);
+  });
+  it("마감일이 없거나 「기한 없음」이면 보인다", () => {
+    for (const CLSG_DT of ["", undefined, "9999.12.31"]) expect(isOpenSale(row({ CLSG_DT }), TODAY)).toBe(true);
+    expect(isOpenSale(row({ CLSG_DT: "", PAN_SS: "접수마감" }), TODAY)).toBe(false);
+  });
+  it.each<[Row, boolean]>([
+    [{ PAN_NM: "[취소공고]예시권 잔여세대 선착순 공고" }, false],
+    [{ PAN_NM: "[정정공고] (공고취소) 예시권 잔여세대 선착순 공고" }, false],
+    [{ PAN_NM: "[입주자모집공고 취소] 예시권 잔여세대" }, false],
+    [{ PAN_SS: "공고취소" }, false],
+    [{ PAN_NM: "[계약취소주택] 예시권 선착순 공고" }, true],
+    [{ PAN_NM: "취소세대 잔여분 선착순 공고" }, true],
+  ])("취소된 공고만 뺀다 %o → %s", (over, open) => {
+    expect(isOpenSale(row(over), TODAY)).toBe(open);
   });
   it("임대는 빼되, 임대였던 집을 파는 공고는 남긴다", () => {
     expect(isOpenSale(row({ AIS_TP_CD_NM: "행복주택(신혼희망)" }), TODAY)).toBe(false);
@@ -127,17 +146,35 @@ describe("견본 14줄 → 공고", () => {
     expect(find(only, "대구노원").units).toBe(19);
   });
   it("동 이름만 다른 세 줄은 한 곳 — 공고 이름의 「7개단지」와 맞고 57세대를 세 번 세지 않는다", () => {
-    for (const list of [out, buildLhNotices(bundles([]))]) {
-      const n = find(list, "7개단지");
-      expect(n.complexes).toHaveLength(7);
-      expect(n.complexes.find((c) => c.name === "문화그린빌")?.units).toBe(57);
+    const b = bundles().find((x) => x.row.PAN_ID === "2015122300019178") as LhBundle;
+    for (const complexes of [find(out, "7개단지").complexes, buildComplexes(b.detail, b.supply, [])]) {
+      expect(complexes).toHaveLength(7);
+      expect(complexes.find((c) => c.name === "문화그린빌")?.units).toBe(57);
     }
   });
   it("정정으로 줄어든 세대수는 마이홈 값을 쓴다(덕진리버빌 공급 33 · 마이홈 31)", () => {
     expect(find(out, "7개단지").complexes.find((c) => c.name === "덕진리버빌")?.units).toBe(31);
   });
-  it("마이홈이 0세대면 공급 창구의 합을 쓴다", () => {
-    expect(find(out, "전북권 임대주택").complexes.find((c) => c.name === "남중노블빌")?.units).toBe(14);
+  it("정정 공고인데 마이홈이 0세대면 세대수는 모르는 것 — 앞 공고 숫자(공급 합 109)로 메우지 않는다. 금액은 남는다", () => {
+    const n = find(out, "전북권 임대주택");
+    expect(n.complexes).toHaveLength(6);
+    expect(n.complexes.map((c) => c.units)).toEqual(Array(6).fill(null));
+    expect(n).toMatchObject({ corrected: true, units: null, price: { min: 5080, max: 7950 } });
+  });
+  it("정정이 아닌 공고는 마이홈이 0세대면 공급 합을 쓴다", () => {
+    const zero = MYHOME.map((m) => ({ ...m, sumSuplyCo: 0 }));
+    expect(find(buildLhNotices(bundles(zero)), "포항권").units).toBe(37);
+  });
+  it("모르는 단지가 하나라도 섞이면 공고 합계는 null — 일부만 더하지 않는다", () => {
+    const one = MYHOME.map((m) => (m.hsmpNm === "금암행복빌" ? { ...m, sumSuplyCo: 0 } : m));
+    const n = find(buildLhNotices(bundles(one)), "7개단지");
+    expect(n.complexes.filter((c) => c.units == null)).toHaveLength(1);
+    expect(n.units).toBeNull();
+  });
+  it("이름이 같아도 시도가 다르면 다른 공고다", () => {
+    const [b] = bundles();
+    const other = { ...b, row: { ...b.row, PAN_ID: "9", CNP_CD_NM: "충청남도" } };
+    expect(buildLhNotices([b, other]).map((n) => n.id).sort()).toEqual(["0000061234", "9"]);
   });
   it("상세 주소 칸으로 넘어간 번지를 붙인다", () => {
     expect(find(out, "전북권 임대주택").complexes.find((c) => c.name === "더푸른채")?.address).toBe(
@@ -179,6 +216,39 @@ describe("mergeCorrections", () => {
   });
 });
 
+describe("「정정공고중」 = 밀려난 옛 공고", () => {
+  const bundle = (over: Row): LhBundle => ({ row: row({ CNP_CD_NM: "대전광역시", ...over }), detail: {}, supply: {}, myhome: [] });
+  const old = { PAN_ID: "1", PAN_SS: "정정공고중", PAN_NT_ST_DT: "2026.12.10" };
+
+  it.each(["[정정공고]", "[정정]", "(정정공고)", "[정정공고(2차)]", "(정정공고(2차)) ", "[2차 정정공고]", "[정정공고][정정공고]"])(
+    "「%s」 꼴도 옛 공고와 한 묶음 — 새 공고만 보인다",
+    (mark) => {
+      expect(cleanTitle(`${mark}가 공고`)).toBe("가 공고");
+      const title = `${mark}예시권 잔여세대 선착순 일반매각 공고`;
+      const out = buildLhNotices([bundle(old), bundle({ PAN_ID: "2", PAN_NM: title, PAN_NT_ST_DT: "2026.12.10" })]);
+      expect(out.map((n) => [n.id, n.corrected, n.correcting])).toEqual([["2", true, false]]);
+    }
+  );
+  it("날짜가 옛 공고 쪽이 늦게 적혀도 새 공고를 쓴다", () => {
+    const out = buildLhNotices([bundle({ ...old, PAN_NT_ST_DT: "2026.12.20" }), bundle({ PAN_ID: "2", PAN_NM: `[정정]${row().PAN_NM}`, PAN_NT_ST_DT: "2026.12.15" })]);
+    expect(out.map((n) => n.id)).toEqual(["2"]);
+  });
+  it("짝을 못 찾으면 보이되 「정정 중」이고, 고친 공고로 치지 않는다", () => {
+    expect(buildLhNotices([bundle(old)])).toMatchObject([{ id: "1", corrected: false, correcting: true }]);
+  });
+  it("새 정정 공고가 이미 닫혔으면 옛 공고도 뺀다. 더 오래된 같은 이름 공고가 닫힌 것은 상관없다", () => {
+    const rows = (date: string) => [
+      bundle(old).row,
+      bundle({ PAN_ID: "2", PAN_NM: `[정정공고]${row().PAN_NM}`, PAN_NT_ST_DT: date, PAN_SS: "접수마감" }).row,
+    ];
+    expect(pickOpenSales(rows("2026.12.15"), TODAY)).toEqual([]);
+    expect(pickOpenSales(rows("2025.12.15"), TODAY).map((n) => n.PAN_ID)).toEqual(["1"]);
+  });
+  it("마감일을 모르면 null 로 둔다", () => {
+    expect(buildLhNotices([bundle({ CLSG_DT: "9999.12.31" })])[0].closeDate).toBeNull();
+  });
+});
+
 describe("다른 기관", () => {
   it("LH 를 빼고 정정을 합쳐 두 곳, 기관 이름을 붙인다", () => {
     const out = buildOthers(MYHOME, TODAY);
@@ -186,6 +256,11 @@ describe("다른 기관", () => {
       ["광주광역시도시공사", ["광주"], 1, true],
       ["강원개발공사", ["강원"], 60, false],
     ]);
+  });
+  it("마감일이 없으면 보이고, 취소된 공고는 뺀다", () => {
+    const own = MYHOME.filter((m) => m.suplyInsttNm === "강원개발공사");
+    expect(buildOthers(own.map((m) => ({ ...m, endDe: "" })), TODAY)).toMatchObject([{ closeDate: null }]);
+    expect(buildOthers(own.map((m) => ({ ...m, sttusNm: "공고취소" })), TODAY)).toEqual([]);
   });
   it("마감이 지나면 빠진다", () => {
     expect(buildOthers(MYHOME, "2027-01-01").map((n) => n.agency)).toEqual(["광주광역시도시공사"]);
