@@ -21,7 +21,7 @@ import {
   PricePositionBox,
 } from "@/components/detail/PricePositionBox";
 import { AreaTradeTable, areaTableRows, areaTableHead } from "@/components/detail/AreaTradeTable";
-import { NaverListingLine, NAVER_LISTING_SHOW_DAYS } from "@/components/detail/NaverListingLine";
+import { DongTradeLine } from "@/components/detail/DongTradeLine";
 import { DistanceDots, fmtDist, parseKmText } from "@/components/charts/DistanceDots";
 import { SchoolInfo } from "@/components/detail/SchoolInfo";
 import { PresaleTimeline, isMoveInPast, fmtRate } from "@/components/charts/PresaleTimeline";
@@ -67,12 +67,9 @@ import { parseCompletionMonth } from "@/scoring/scorePrice";
 
 /** @type {Array<Record<string, any>>} */
 const APTS = FIX.data;
-/** 시험 PC 시간대(분) — 부품은 브라우저 시간대로 날짜를 그린다. 사본 기본값(KST)은 따로 시험한다. */
-const LOCAL_TZ = -new Date().getTimezoneOffset();
-/**
- * 「지금」을 픽스처를 뽑은 이튿날로 고정한다 — 네이버 매물 수는 확인한 지 30일이 지나면 숨으므로(2u 세션574),
- * 진짜 시각으로 돌리면 픽스처 매물 줄이 양쪽 다 비어 같음 시험이 아무것도 안 맞댄다.
- */
+/** 화면은 머리(굵은 글씨) 뒤가 빈칸, 정적 본문은 「: 」 — 그 한 자리만 바꿔 맞댄다(건축연도만이면 머리가 없어 그대로) */
+const DONG_HEAD = /^(.+? 아파트 매매 실거래) /;
+/** 「지금」을 픽스처를 뽑은 이튿날로 고정한다 — 입주 시기 지남 판정이 시험을 돌린 날에 따라 갈리지 않게. */
 vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-28T03:00:00Z") });
 afterAll(() => {
   vi.useRealTimers();
@@ -152,7 +149,7 @@ function refTrade(m) {
   const out = [];
   const box = draw(<PricePositionBox priceCat={m.catsCache?.price ?? null} apt={m} />);
   const head = txt(box.querySelector('[data-testid="price-scope-head"]'));
-  if (head && head !== "비교할 실거래가 아직 없어요") out.push(head);
+  if (head && head !== "연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요") out.push(head);
   // 비교 표 줄은 범위와 무관하게 부품이 그리면 싣는다(세션673 — none 에서도 「전세가율」 줄을 그린다)
   for (const row of box.querySelectorAll('[data-testid="price-compare-table"] [data-row]')) {
     const [l, v] = [...row.children].map(txt);
@@ -187,9 +184,9 @@ function refTrade(m) {
     }
   }
   cleanup();
-  const nl = draw(<NaverListingLine apt={m} />);
-  const line = txt(nl.querySelector('[data-testid="naver-listing-line"]'));
-  if (line) out.push(line.replace(/^네이버 매물 현황 /, "네이버 매물 현황: ")); // 건축연도만이면 머리 없이 그대로
+  const dt = draw(<DongTradeLine apt={m} />);
+  const line = txt(dt.querySelector('[data-testid="dong-trade-line"]'));
+  if (line) out.push(line.replace(DONG_HEAD, "$1: "));
   cleanup();
   return out;
 }
@@ -344,7 +341,7 @@ describe("정적 본문 = 화면 부품 글자 (픽스처 진짜 단지 전부)"
   it.each(APTS.map((a) => [a.id, a]))("%s — 절·순서·글자까지 같다", (_id, m) => {
     const ref = refSections(m);
     expect(ref.length).toBeGreaterThan(0);
-    expect(N.buildAptSections(m, { tzOffsetMin: LOCAL_TZ })).toEqual(ref);
+    expect(N.buildAptSections(m)).toEqual(ref);
   });
 
   it("출처 글 = 상세 창 종합 탭 맨 아래 글자 그대로(소스 대조)", () => {
@@ -426,22 +423,22 @@ describe("규칙 — 빈 줄·빈 절·빈칸 글자", () => {
     expect(titles).not.toContain("학교");
   });
   it("평형 표 제목(h3)만 남고 줄이 없으면 그 절도 빠진다", () => {
-    const m = { ...base, cmpScope: "none", complexTable: [], complexJeonseTable: [], naverSellCount: null };
-    Object.assign(m, { naverJeonseCount: null, naverWolseCount: null, naverBuildYear: null, complexJeonseRate: null });
+    const m = { ...base, cmpScope: "none", complexTable: [], complexJeonseTable: [], dongSale6m: null };
+    Object.assign(m, { naverBuildYear: null, complexJeonseRate: null });
     m.dongFact = null; // none 에서도 동네 사실 줄은 실리므로(세션673) 이 시험은 그 줄도 비운다
     expect(sec(m, "실거래 비교")).toBeUndefined();
   });
-  it("비교 범위 none(「비교할 실거래가 아직 없어요」) → 머리 문장만 빠지고 「전세가율」 줄·동네 사실 줄은 실린다(세션673)", () => {
+  it("비교 범위 none(「연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요」) → 머리 문장만 빠지고 「전세가율」 줄·동네 사실 줄은 실린다(세션673)", () => {
     const m = { ...base, cmpScope: "none", complexJeonseRate: 66.5, dongFact: { n: 3, min: 50000, max: 60000 } };
     const t = all(m);
-    expect(t).not.toContain("비교할 실거래가 아직 없어요");
+    expect(t).not.toContain("연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요");
     const trade = (sec(m, "실거래 비교")?.lines ?? []).map((l) => l.text);
     // 전세가율 줄 = 화면 부품이 그린 글자 그대로(complexJeonseText) · none 이면 비교 줄은 이 한 줄뿐
     const jt = complexJeonseText(/** @type {any} */ (m));
     expect(jt).toBeTruthy();
     expect(trade.slice(0, 2)).toEqual([`전세가율 ${jt}`, "같은 동·같은 평수 실거래 3건 · 최저 5억 ~ 최고 6억"]);
     // 같음 시험 — 화면 부품 DOM 으로 만든 절과 그대로 같다
-    expect(N.buildAptSections(m, { tzOffsetMin: LOCAL_TZ })).toEqual(refSections(m));
+    expect(N.buildAptSections(m)).toEqual(refSections(m));
     // 범위 칸이 없으면(effectiveScope null) 화면처럼 동네 사실도 없다
     const n = { ...m, cmpScope: null };
     expect(all(n)).not.toContain("같은 동·같은 평수");
@@ -472,7 +469,7 @@ describe("규칙 — 빈 줄·빈 절·빈칸 글자", () => {
     };
     const line = N.basicLinesNode(d).find((l) => l.includes("미분양"));
     expect(line).toMatch(/미분양 비공개 \(대구시 2026년 9월말 명단\)$/);
-    expect(N.buildAptSections(d, { tzOffsetMin: LOCAL_TZ })).toEqual(refSections(d));
+    expect(N.buildAptSections(d)).toEqual(refSections(d));
   });
   it("「추가 모집 —」 은 안 나온다(횟수 0 · ap-)", () => {
     expect(all({ ...base, unsoldEventCount: 0 })).not.toContain("추가 모집");
@@ -558,60 +555,40 @@ describe("규칙 — 점수·등급 낱말이 픽스처 전 장에 없다", () =
   });
 });
 
-describe("매물 확인 날짜 — 기본은 KST(빌드 시간대와 무관)", () => {
-  it("19:05 UTC 확인 = KST 다음 날", () => {
-    const a = { naverSellCount: 3, naverFetchedAt: "2026-10-27T19:05:00+00:00" };
-    expect(N.naverListingTextNode(a)).toBe("네이버 매물 현황: 매매 3건 (10/28 마지막 확인)");
-    expect(N.naverListingTextNode(a, 0)).toBe("네이버 매물 현황: 매매 3건 (10/27 마지막 확인)");
-    expect(N.naverListingTextNode({ naverFetchedAt: "2026-10-27T19:05:00+00:00" })).toBeNull();
-  });
-});
-
-// 2u 세션574 (사장님 결정 2026-12-24 「가. 실제 날짜 + 30일 뒤 숨김」) — 화면 부품과 정적 본문이 같은 규칙인지
-describe("네이버 매물 수 — 확인한 지 30일까지만 (화면 = 정적 본문)", () => {
-  const SEEN = "2026-12-14T03:00:00+00:00";
-  const FULL = "네이버 매물 현황: 매매 21건 · 전세 3건 (12/14 마지막 확인) · 주변 단지 평균 건축연도 2008년";
+// 세션 578 (👤 2026-12-25 「동네 실거래 수로 바꾸기」) — 화면 부품과 정적 본문이 같은 규칙인지
+describe("같은 동 최근 6개월 매매 실거래 줄 (화면 = 정적 본문)", () => {
   const YEAR = "주변 단지 평균 건축연도 2008년";
-  /** @param {Record<string, unknown>} [f] */
-  const row = (f = {}) => ({
-    ...base,
-    naverSellCount: 21,
-    naverJeonseCount: 3,
-    naverWolseCount: null,
-    naverBuildYear: 2008,
-    naverFetchedAt: SEEN,
-    ...f,
-  });
-
-  it("두 벌의 보이는 기간이 같고 30일이다", () => {
-    expect(N.NAVER_LISTING_SHOW_DAYS).toBe(30);
-    expect(NAVER_LISTING_SHOW_DAYS).toBe(N.NAVER_LISTING_SHOW_DAYS);
-  });
+  const DONG = { n: 53, dong: "장안동" };
 
   it.each([
-    ["확인 10일 뒤", {}, "2026-12-24T03:00:00Z", FULL],
-    ["정확히 30일", {}, "2027-01-13T03:00:00Z", FULL],
-    ["30일 + 1분", {}, "2027-01-13T03:01:00Z", YEAR],
-    ["확인 시각이 40일 미래", {}, "2026-11-04T03:00:00Z", FULL],
-    ["확인 시각 없음", { naverFetchedAt: null }, "2026-12-24T03:00:00Z", YEAR],
-    ["못 읽는 확인 시각", { naverFetchedAt: "모름" }, "2026-12-24T03:00:00Z", YEAR],
-    ["매물 수 없음", { naverSellCount: null, naverJeonseCount: null }, "2026-12-24T03:00:00Z", YEAR],
-    ["30일 지남 + 건축연도 없음", { naverBuildYear: null }, "2027-01-14T03:00:00Z", null],
-  ])("%s", (_label, f, at, want) => {
-    const now = new Date(at);
-    const m = row(f);
-    expect(N.naverListingTextNode(m, LOCAL_TZ, now)).toBe(want);
-    const el = draw(<NaverListingLine apt={/** @type {any} */ (m)} now={now} />);
-    expect(txt(el).replace(/^네이버 매물 현황 /, "네이버 매물 현황: ")).toBe(want ?? "");
-    // 정적 장 절에도 같은 줄이 실린다 — now 를 buildAptSections 가 끝까지 넘긴다
-    const trade = N.buildAptSections(m, { now, tzOffsetMin: LOCAL_TZ }).find((s) => s.title === "실거래 비교");
-    const naverLines = (trade?.lines ?? []).map((l) => l.text).filter((t) => /네이버|주변 단지 평균/.test(t));
-    expect(naverLines).toEqual(want ? [want] : []);
-  });
-
-  it("픽스처 같음 시험이 빈 비교가 아니다 — 매물 수가 보이는 단지가 있다", () => {
-    const shown = APTS.filter((a) => N.naverListingTextNode(a)?.includes("마지막 확인"));
-    expect(shown.length).toBeGreaterThan(0);
+    ["건수 + 건축연도", { dongSale6m: DONG }, `장안동 아파트 매매 실거래: 53건 (최근 6개월) · ${YEAR}`],
+    ["건수만", { dongSale6m: DONG, naverBuildYear: null }, "장안동 아파트 매매 실거래: 53건 (최근 6개월)"],
+    [
+      "0건",
+      { dongSale6m: { n: 0, dong: "장안동" } },
+      `장안동 아파트 매매 실거래: 신고된 거래 없음 (최근 6개월) · ${YEAR}`,
+    ],
+    ["이름 없음", { dongSale6m: { n: 3, dong: null } }, `같은 동 아파트 매매 실거래: 3건 (최근 6개월) · ${YEAR}`],
+    [
+      "천 단위",
+      { dongSale6m: { n: 1234, dong: "장안동" } },
+      `장안동 아파트 매매 실거래: 1,234건 (최근 6개월) · ${YEAR}`,
+    ],
+    ["모름(null)", { dongSale6m: null }, YEAR],
+    ["칸 없음", { dongSale6m: undefined }, YEAR],
+    ["n 이 글자", { dongSale6m: { n: "53", dong: "장안동" } }, YEAR],
+    ["n 이 음수", { dongSale6m: { n: -1, dong: "장안동" } }, YEAR],
+    ["n 이 소수", { dongSale6m: { n: 2.5, dong: "장안동" } }, YEAR],
+    ["둘 다 없음", { dongSale6m: null, naverBuildYear: null }, null],
+  ])("%s", (_label, f, want) => {
+    // 네이버 매물 칸이 남아 있어도 줄에 나오지 않는다
+    const m = { ...base, naverSellCount: 21, naverFetchedAt: "2026-10-27T03:00:00Z", naverBuildYear: 2008, ...f };
+    expect(N.dongTradeTextNode(m)).toBe(want);
+    const el = draw(<DongTradeLine apt={/** @type {any} */ (m)} />);
+    expect(txt(el).replace(DONG_HEAD, "$1: ")).toBe(want ?? "");
+    // 정적 장 「실거래 비교」 절에도 같은 줄이 한 번 실린다
+    const lines = (sec(m, "실거래 비교")?.lines ?? []).map((l) => l.text);
+    expect(lines.filter((l) => /매매 실거래: |주변 단지 평균|네이버/.test(l))).toEqual(want ? [want] : []);
   });
 });
 

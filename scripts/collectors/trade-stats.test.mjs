@@ -533,6 +533,14 @@ describe("매물 폴백 폐지 · 구 전세가율 폐지 (세션648)", () => {
     expect(body).toMatch(/^\s+\.\.\.\(scope \? scope\.cols : \{\}\),\s*$/m);
     expect(body).not.toMatch(/\bcomplex_jeonse_rate\s*:/);
   });
+
+  // 세션 578 — 재료 조회가 계약일(deal_day)을 안 읽으면 모든 거래가 그 달 1일이 되고, 빠진 달 목록을 안 넘기면
+  // 덜 받은 시군구가 「신고된 거래 없음」으로 나간다. 둘 다 에러 없이 틀린다.
+  it("같은 동 6개월 매매의 재료 — 거래 조회에 deal_day·umd_nm·umd_cd · 계산에 droppedKeys 를 넘긴다", () => {
+    const cols = code.match(/fetchTradeDealsWindow\(sbMibunyang, \{ fromMonth: cutoff12mYM, cols: "([^"]+)" \}\)/)?.[1]?.split(",");
+    expect(cols).toEqual(expect.arrayContaining(["deal_month", "deal_day", "umd_nm", "umd_cd", "sgg_cd", "cancel_date"]));
+    expect(code).toMatch(/\.\.\.scopeIndex, droppedKeys: scopeDeals\?\.droppedKeys \?\? \[\], now: scopeNow \}/);
+  });
 });
 
 // ── 세션590 새 칸 배선(보완 F3·F4·F11) ─────────────────────────────────────
@@ -581,7 +589,8 @@ describe("새 칸 배선 — 옛 칸이 전부 빈 행은 옛 칸 키 없이 따
     expect("_medianSource" in full[0]).toBe(false);
     expect(Object.keys(scopeOnly[0]).sort()).toEqual(["apartment_id", "cmp_fair_price", "cmp_scope", "dong_fact", "updated_at"]);
     for (const k of OLD_STAT_KEYS) expect(k in scopeOnly[0]).toBe(false);
-    expect(SCOPE_COLS.length).toBe(18);
+    expect(SCOPE_COLS.length).toBe(19);
+    expect(SCOPE_COLS).toContain("dong_sale_6m"); // 세션 578 — 같은 동 최근 6개월 매매 건수
     expect(SCOPE_COLS).toContain("complex_area"); // 세션650 — 2u 전세율 라벨의 평수
     // 세션661 실거래 범위 4칸 — 빠지면 계산은 되는데 upsert 에 안 실려 화면이 옛 모양으로 남는다
     for (const k of ["cmp_min", "cmp_max", "complex_jeonse_min", "complex_jeonse_max"]) expect(SCOPE_COLS).toContain(k);

@@ -337,6 +337,8 @@ function sanitizeTransaction(row: any) {
     dongFact: row.dongFact ?? null,
     complexTable: row.complexTable ?? null,
     complexJeonseTable: row.complexJeonseTable ?? null,
+    // 같은 동 최근 6개월 매매 건수(세션 578, VIEW 20261225000002 끝 칸) — null = 모름. 0 으로 지어내면 「신고된 거래 없음」이라는 없는 사실이 된다
+    dongSale6m: row.dongSale6m ?? null,
     // 실거래 범위(세션661) — 화면 칸 4개(VIEW 20261026000002 끝 4줄). null 보존: 없으면 화면이 지금 모양(중앙값)으로 그린다
     //   (0 을 지어 넣으면 "0원~0원" 이라는 없는 범위가 된다). 점수는 읽지 않는다.
     cmpMin: row.cmpMin ?? null,

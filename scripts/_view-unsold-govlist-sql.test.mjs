@@ -327,8 +327,8 @@ describe("20261102000002 VIEW 마이그 — 직전 VIEW 대비 바뀐 자리 3�
     expect(code(sql)).not.toMatch(/DROP\s+VIEW/i);
     expect(sql.trim().endsWith("NOTIFY pgrst, 'reload schema';")).toBe(true);
     const views = readdirSync(new URL("../supabase/migrations/", import.meta.url)).filter((f) => f.endsWith(".sql") && f.includes("view") && !f.includes("rollback")).sort();
-    // 세션697: 가장 새 판은 FUTURE_NAME(아래 「20261104000000」 묶음이 잠금) — 이 판은 그 직전
-    expect(views[views.length - 2]).toBe(NEW_NAME);
+    // 세션697: 다음 판은 FUTURE_NAME(아래 「20261104000000」 묶음이 잠금) — 이 판은 그 직전 · 세션 578 판이 하나 더 붙어 뒤에서 셋째
+    expect(views[views.length - 3]).toBe(NEW_NAME);
     // 칸 마이그가 VIEW 마이그보다 앞 번호(적용 순서 — VIEW 가 새 칸을 읽는다)
     expect("20261102000000_unsold_gov_list.sql" < NEW_NAME).toBe(true);
   });
@@ -596,13 +596,13 @@ describe("20261104000000 VIEW 마이그 — 직전 판(20261102000002) 대비 �
     expect((c.match(RESPECT_RE) ?? []).length).toBe(7);
     expect((c.match(NOT_FUTURE_RE) ?? []).length).toBe(7);
   });
-  it("칸 187개 그대로 · security_invoker 명시 · DROP 없음 · NOTIFY 로 끝 · 가장 새 view 마이그", () => {
+  it("칸 187개 그대로 · security_invoker 명시 · DROP 없음 · NOTIFY 로 끝 · 다음 판(20261225000002) 바로 앞 view 마이그", () => {
     expect(selectCols(futureSql)).toEqual(selectCols(sql));
     expect(futureSql).toMatch(/CREATE OR REPLACE VIEW apartments_flat WITH \(security_invoker = on\) AS/);
     expect(code(futureSql)).not.toMatch(/DROP\s+VIEW/i);
     expect(futureSql.trim().endsWith("NOTIFY pgrst, 'reload schema';")).toBe(true);
     const views = readdirSync(new URL("../supabase/migrations/", import.meta.url)).filter((f) => f.endsWith(".sql") && f.includes("view") && !f.includes("rollback")).sort();
-    expect(views[views.length - 1]).toBe(FUTURE_NAME);
+    expect(views[views.length - 2]).toBe(FUTURE_NAME); // 세션 578: 가장 새 판은 _view-dong-sale-sql.test.mjs 가 잠금
   });
   it("되돌림 20261104000001 = 직전 판(20261102000002) 본문 그대로 · CREATE OR REPLACE(DROP 없음) · NOTIFY 로 끝", () => {
     expect(viewLines(futureRollback)).toEqual(viewLines(sql));

@@ -4,6 +4,8 @@
  * (scripts/static-outputs.mjs DETAIL_ONLY). 표가 병합본(mergedApt)을 읽는지, 그리고 창을 닫지 않고 단지를 바꿀 때
  * 옛 버킷(detail)이 새 단지에 붙지 않는지 지킨다.
  *
+ * 세션 578: 같은 동 6개월 매매 건수(dongSale6m)도 상세 버킷 전용 — 같은 두 시험에서 함께 본다.
+ *
  * 상세 버킷 조회(fetchApartmentDetail)만 가짜로 바꾸므로 다른 DetailModal 시험과 섞이지 않게 새 파일로 둔다.
  * ⚠️ 뮤테이션 대상: DetailModal.tsx 의 AreaTradeTable apt 를 `apt` 로 바꾸면 ① 빨강 · 가드를 빼면(`mergedApt ?? apt`) ② 빨강 ·
  *   가드를 옛 `detail.id === apt.id` 로 되돌리면 ① 빨강(버킷 행엔 id 가 없다).
@@ -71,6 +73,7 @@ const bucket = () => ({
     { area: 84.99, n: 6, min: 74000, median: 77000, max: 80000, last_month: "202608" },
   ],
   complexJeonseTable: [],
+  dongSale6m: { n: 53, dong: "장안동" },
 });
 
 const openPrice = () => fireEvent.click(screen.getByRole("tab", { name: "시세" }));
@@ -85,6 +88,7 @@ describe("DetailModal 평형별 실거래 표 — 상세 버킷의 complexTable 
     expect(bucket()).not.toHaveProperty("id");
     const table = await screen.findByTestId("area-trade-table");
     expect(table.querySelectorAll("[data-area-group]")).toHaveLength(2);
+    expect(screen.getByTestId("dong-trade-line").textContent).toBe("장안동 아파트 매매 실거래 53건 (최근 6개월)");
   });
 
   it("② 창을 닫지 않고 다른 단지로 바꾸면, 새 버킷이 오기 전엔 옛 단지 표를 붙이지 않는다", async () => {
@@ -100,5 +104,6 @@ describe("DetailModal 평형별 실거래 표 — 상세 버킷의 complexTable 
     expect(screen.getAllByText("ah-2").length).toBeGreaterThan(0);
     if (!document.querySelector("#sec-price:not([style*='display: none'])")) openPrice();
     expect(screen.queryByTestId("area-trade-table")).toBeNull();
+    expect(screen.queryByTestId("dong-trade-line")).toBeNull(); // 앞 단지의 동 이름·건수가 새 단지에 붙지 않는다
   });
 });

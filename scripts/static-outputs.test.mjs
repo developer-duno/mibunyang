@@ -40,6 +40,7 @@ function makeApt(id, over = {}) {
     priceByFloor: [{ floor: 10, price: 50000 }],
     // 세션609 라) 상세 전용 3칸(시세 탭 — 동네 사실 줄·같은 단지 면적별 표)
     dongFact: { n: 4, min: 30000, median: 35000, max: 40000, build_year_min: 1996, build_year_max: 2004, age_gap_years: 22, peer_n: 0, peer_median: null },
+    dongSale6m: { n: 53, dong: "장안동" },
     complexTable: [{ area: 84, n: 5, min: 48000, median: 50000, max: 52000, last_month: "202609" }],
     complexJeonseTable: undefined,
     // 세션661 실거래 범위 — cmpMin·cmpMax 는 목록에 남고, 전세 최저·최고는 상세 꾸러미에만
@@ -102,8 +103,8 @@ describe("buildListData", () => {
   });
 
   // 세션609 라) — 시세 탭 전용 3칸은 목록 JSON 에 싣지 않는다(단지마다 배열·객체 — 공개 JSON 크기).
-  it("시세 비교 상세 3칸(dongFact·complexTable·complexJeonseTable) 키 삭제", () => {
-    for (const k of ["dongFact", "complexTable", "complexJeonseTable"]) {
+  it("시세 비교 상세 3칸(dongFact·complexTable·complexJeonseTable) · 같은 동 6개월 매매(dongSale6m) 키 삭제", () => {
+    for (const k of ["dongFact", "dongSale6m", "complexTable", "complexJeonseTable"]) {
       expect(k in list[0]).toBe(false);
     }
   });
@@ -161,7 +162,7 @@ describe("buildDetailBuckets", () => {
   it("각 원소 = 상세 필드 + 가격배열 + full catsCache", () => {
     const el = buckets.flatMap((b) => b.data)[0];
     expect(Object.keys(el).sort()).toEqual(
-      ["benefits", "catsCache", "complexJeonseMax", "complexJeonseMin", "complexJeonseTable", "complexTable", "dongFact", "id", "jeonseByArea", "nearbyChildcare", "nearbyFacilities", "nearbySchools", "noticeName", "priceByArea", "priceByFloor", "rentByArea"].sort()
+      ["benefits", "catsCache", "complexJeonseMax", "complexJeonseMin", "complexJeonseTable", "complexTable", "dongFact", "dongSale6m", "id", "jeonseByArea", "nearbyChildcare", "nearbyFacilities", "nearbySchools", "noticeName", "priceByArea", "priceByFloor", "rentByArea"].sort()
     );
     // full catsCache — 슬림 안 됨 (product subs 도 전량)
     expect(/** @type {any} */ (el).catsCache.product.subs.length).toBeGreaterThan(0);
@@ -177,6 +178,7 @@ describe("buildDetailBuckets", () => {
     const el = /** @type {any} */ (buckets.flatMap((b) => b.data)[0]);
     expect(el.dongFact.age_gap_years).toBe(22);
     expect(el.complexTable).toHaveLength(1);
+    expect(el.dongSale6m).toEqual({ n: 53, dong: "장안동" }); // 세션 578
   });
 
   it("목록에서 지운 칸(DETAIL_ONLY_FIELDS)은 전부 꾸러미에 실린다 — 전세 범위 2칸 값 그대로(세션661 · D7 과 같은 함정 가드)", () => {

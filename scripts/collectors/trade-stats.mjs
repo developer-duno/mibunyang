@@ -25,10 +25,10 @@ import { existsSync, writeFileSync } from "node:fs";
 import { calcLTV, zoneOf } from "../../src/constants/regulations.ts";
 
 // ── 세션590 새 칸 배선 도우미(보완 F3·F4·F11 — 시험이 직접 부른다) ──────────────
-/** 새 칸 18개(trade_stats `cmp_*`·`complex_*`·`dong_fact` · 세션650 complex_area · 세션661 범위 4칸 cmp_min/max·complex_jeonse_min/max 추가). 옛 칸 행에 펼치는 칸이자, 옛 칸이 전부 빈 행만 따로 쓸 때 담는 칸. */
+/** 새 칸 19개(trade_stats `cmp_*`·`complex_*`·`dong_fact` · 세션650 complex_area · 세션661 범위 4칸 cmp_min/max·complex_jeonse_min/max · 세션 578 dong_sale_6m 추가 — ⚠ 여기 넣은 칸은 DB 에 먼저 있어야 한다, 없으면 upsert 가 통째로 실패한다). 옛 칸 행에 펼치는 칸이자, 옛 칸이 전부 빈 행만 따로 쓸 때 담는 칸. */
 export const SCOPE_COLS = Object.freeze([
   "cmp_scope", "cmp_fair_price", "cmp_n", "cmp_months", "cmp_area_mode", "cmp_src", "cmp_min", "cmp_max",
-  "complex_jeonse_rate", "complex_jeonse_n", "complex_jeonse_min", "complex_jeonse_max", "complex_sale_n", "complex_area", "complex_table", "complex_jeonse_table", "complex_src", "dong_fact",
+  "complex_jeonse_rate", "complex_jeonse_n", "complex_jeonse_min", "complex_jeonse_max", "complex_sale_n", "complex_area", "complex_table", "complex_jeonse_table", "complex_src", "dong_fact", "dong_sale_6m",
 ]);
 /** "모든 값 null 이면 건너뜀"이 보는 옛 칸 여섯(결과 행 이름). */
 export const OLD_STAT_KEYS = Object.freeze(["nearby_median", "jeonse_rate", "pir", "psr", "recent_trades_6m", "cancel_ratio_6m"]);
@@ -83,7 +83,7 @@ export function skipStatRow(oldVals, scopeCols) {
 
 /**
  * 결과 행을 두 줄기로 가른다(보완 F3) — 옛 칸이 하나라도 있는 행은 지금처럼 전부 · 옛 칸이 전부 null 인데 새 칸이 있는 행은
- * `{apartment_id, 새 칸 18, updated_at}` 만. 옛 조건이면 건너뛰었을 행이 옛 칸 null 을 덮어쓰지 않게 한다.
+ * `{apartment_id, 새 칸 19, updated_at}` 만. 옛 조건이면 건너뛰었을 행이 옛 칸 null 을 덮어쓰지 않게 한다.
  * PostgREST 일괄 upsert 는 한 배치 안 키가 같아야 하므로 두 줄기를 한 배열에 섞지 않는다.
  * @param {Array<Record<string, any>>} results
  * @returns {{ full: Array<Record<string, any>>, scopeOnly: Array<Record<string, any>> }}
@@ -440,7 +440,7 @@ async function main() {
       return [];
     }),
     // 세션590 새 칸 재료 — 실패하면 null(새 칸만 건너뛰고 옛 칸은 그대로, 아래 scopeSkipReason)
-    fetchTradeDealsWindow(sbMibunyang, { fromMonth: cutoff12mYM, cols: "trade_type,sgg_cd,umd_cd,umd_nm,jibun,apt_seq,apt_name,area,price,build_year,contract_type,cancel_date,deal_month" })
+    fetchTradeDealsWindow(sbMibunyang, { fromMonth: cutoff12mYM, cols: "trade_type,sgg_cd,umd_cd,umd_nm,jibun,apt_seq,apt_name,area,price,build_year,contract_type,cancel_date,deal_month,deal_day" })
       .catch(/** @param {any} e */ (e) => { logError("load", `trade_deals 조회 실패 — 새 칸 건너뜀: ${e?.message ?? e}`); return null; }),
     selectAll((s) => s.from("apartment_trade_links").select("id,apartment_id,link_kind,link_key").eq("status", "active"), sbMibunyang, "id")
       .catch(/** @param {any} e */ (e) => { logError("load", `연결 표 조회 실패 — 새 칸 건너뜀: ${e?.message ?? e}`); return null; }),
@@ -686,7 +686,7 @@ async function main() {
 
     // 세션590 새 칸 — 건너뛰는 회차면 null(행에 새 칸을 아예 넣지 않는다 → upsert 가 지난 값을 그대로 둔다)
     const scope = scopeForApt(scopeSkipReason, () =>
-      computeScopeStats({ id: apt.id, area: aptArea, completion: apt.completion, bjd_code: apt.bjd_code }, { links: scopeLinksByApt.get(apt.id) ?? [], ...scopeIndex, now: scopeNow }));
+      computeScopeStats({ id: apt.id, area: aptArea, completion: apt.completion, bjd_code: apt.bjd_code }, { links: scopeLinksByApt.get(apt.id) ?? [], ...scopeIndex, droppedKeys: scopeDeals?.droppedKeys ?? [], now: scopeNow }));
 
     // 모든 값이 null이면 스킵(세션590: 새 칸도 전부 비었을 때만 — skipStatRow)
     if (skipStatRow({ nearbyMedian, jeonseRate, pir, psr, recentTrades6m, cancelRatio6m }, scope?.cols)) {
@@ -765,6 +765,9 @@ async function main() {
     const rangeN = sc.filter((r) => r.cmp_min != null && r.cmp_max != null).length;
     const jRangeN = sc.filter((r) => r.complex_jeonse_min != null && r.complex_jeonse_max != null).length;
     log("summary", `범위 있음 ${rangeN} · 전세 범위 ${jRangeN}`);
+    // 세션 578 같은 동 최근 6개월 매매 — 모름(null)이 갑자기 늘면 시군구 자료가 빠진 것
+    const ds = sc.filter((r) => r.dong_sale_6m != null);
+    log("summary", `같은 동 6개월 매매: 1건 이상 ${ds.filter((r) => r.dong_sale_6m.n > 0).length} · 0건 ${ds.filter((r) => r.dong_sale_6m.n === 0).length} · 모름 ${sc.length - ds.length}`);
     log("summary", `진단: 입주 후 매매<3·분양권≥3 단지 ${movedInPresale}곳(판정엔 안 씀 — R2)`);
     if (jrOver.length) logError("summary", `같은 단지 전세가율 100% 초과 ${jrOver.length}곳 — 예: ${jrOver.slice(0, 5).map((r) => `${r.apartment_id} ${r.complex_jeonse_rate}%`).join(", ")}`);
   }

@@ -34,7 +34,7 @@ import { BuilderCard } from "./detail/BuilderCard";
 import { BuildingInfoCard } from "./detail/BuildingInfoCard";
 import { PriceChart } from "./detail/PriceChart";
 import { UnsoldChart } from "./detail/UnsoldChart";
-import { NaverListingLine } from "./detail/NaverListingLine";
+import { DongTradeLine } from "./detail/DongTradeLine";
 import { RegionStats } from "./detail/RegionStats";
 import { NearbyBlock } from "./detail/NearbyBlock";
 import { HelpHint } from "./HelpHint";
@@ -741,11 +741,11 @@ export const DetailModal = memo(function DetailModal({
                   />
                 </div>
 
-                {/* 네이버 매물 현황 한 줄 (세션589 V10) — 옛 두 출처 대조표("같은 값을 두 곳에서 재봤어요")를
-                  대체한다. 면적이 섞인 '주변 시세' 비교와 위 막대가 이미 말하는 '전세가율'은 걷어내고
-                  매물 개수·주변 건축연도 사실만 남겼다. 옛 접힘 "이 동네 거래 시세"(PIR·PSR·공시가격)도
+                {/* 같은 동 최근 6개월 매매 실거래 건수 한 줄 (세션 578 👤 — 옛 「네이버 매물 현황」 줄 자리 · 세션589 V10 에
+                  두 출처 대조표를 걷어낸 자리). 건수(dongSale6m)는 상세 버킷 전용이라 위 평형표와 같은 이유로
+                  그 버킷이 지금 단지 것(detailForId)일 때만 읽는다 — 앞 단지의 동 이름이 붙지 않게. 옛 접힘 "이 동네 거래 시세"(PIR·PSR·공시가격)도
                   없앴다 — PIR 은 종합 탭 편차 줄, PSR 은 축째 삭제(세션607 다), 공시가격은 손님 화면에서 뺐다(V11). */}
-                <NaverListingLine apt={mergedApt ?? apt} />
+                <DongTradeLine apt={detail && detailForId === apt.id ? (mergedApt ?? apt) : apt} />
                 <ExtraFieldsAccordion apt={mergedApt ?? apt} tab="sec-price" />
               </section>
             )}
