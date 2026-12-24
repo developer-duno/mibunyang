@@ -77,6 +77,7 @@ export interface AptDetailFields {
   benefits?: unknown[] | null;
   /** 세션609 라) 시세 탭 상세 전용 3칸 — 모양은 `types/scoring.ts` Apt 의 같은 이름 칸 */
   dongFact?: unknown;
+  dongSale6m?: unknown;
   complexTable?: unknown[] | null;
   complexJeonseTable?: unknown[] | null;
   /** 세션661 실거래 범위 — 같은 단지 전세 최저·최고(만원, 상세 전용) */

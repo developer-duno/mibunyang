@@ -71,6 +71,12 @@ const INTENTIONALLY_UNRENDERED: Record<string, string> = {
     "전세가율은 시세 탭 비교 상자의 이 단지 값(complexJeonseRate)이 말한다 — 대조 줄을 뺐다 (V10 · 세션675 면적별 막대 PriceTable 삭제)",
   nearbyBuildYear: "대조 줄이 없어져 우리측 건축연도는 짝을 잃었다 — 한 줄에는 네이버 값만 남는다 (V10)",
   naverNearbyCount: "대조표 각주('주변 N개 단지 기준')였다 — 표와 함께 빠졌다 (V10)",
+  // 세션 578 (👤 2026-12-25 「동네 실거래 수로 바꾸기」) — 시세 탭 줄이 같은 동 6개월 매매 실거래 건수로 바뀌었다
+  naverSellCount:
+    "네이버 매물 수(매매) — 네이버 옛 주소가 닫혀 새로 안 채워진다. 같은 동 실거래 건수가 그 줄을 대신한다",
+  naverJeonseCount: "〃 전세",
+  naverWolseCount: "〃 월세",
+  naverFetchedAt: "매물 수 확인 시각 — 매물 수와 함께 뺐다",
   jeonseRate:
     "구 전체 전세가율 — 편차 줄·칩·정렬이 같은 단지 값(complexJeonseRate)으로 옮겼다. 서랍에 내면 이 단지 값으로 읽힌다 (세션609 라)",
 };
@@ -218,26 +224,14 @@ describe("전용 카드가 그린다고 적어둔 필드는 실제로 그 카드
       { file: "../components/detail/LocationEnvBlock.tsx", re: new RegExp(`apt\\.${f}\\b`), why: "치안·환경 칩" },
     ];
 
-  /**
-   * 세션 507 — 두 출처 대조표 10필드(세션508 PR-3b B3 로 12 → 10, 아래 주석 참조).
-   *
-   * 이 표는 값을 `apt.<필드>` 로 직접 읽지 않고 **행 정의 상수(`ROWS`)의 필드명 문자열**로
-   * 읽는다(`apt[r.ours]`). 그래서 대조는 그 정의에 이름이 적혀 있는지를 본다.
-   * ⚠️ 정규식 좌변을 `ours:`/`theirs:`/`field:` 같은 **키까지** 고정한다 — 그냥 필드명만
-   *    찾으면 파일 위쪽 주석·타입 선언에도 걸려 실제로 안 그려도 통과한다(가짜 초록불).
-   */
-  //
-  // ⚠️ 세션589: 그 대조표는 `detail/NaverListingLine`(네이버 매물 현황 한 줄)로 바뀌었다(사장님 결정
-  //    V10). 10필드 중 5필드만 남고, 나머지 5필드는 `INTERNAL_ONLY_FIELDS` 로 내려갔다(위
-  //    INTENTIONALLY_UNRENDERED). 매물 수는 여전히 정의 상수의 `field: "…"` 로 읽는다.
-  const NAVER_LISTING_LINE = "../components/detail/NaverListingLine.tsx";
-  for (const f of ["naverSellCount", "naverJeonseCount", "naverWolseCount"])
-    CARD_SOURCE[f] = [{ file: NAVER_LISTING_LINE, re: new RegExp(`field: "${f}"`), why: "네이버 매물 현황 — 매물 수" }];
+  // 옛 두 출처 대조표(세션 507) → 네이버 매물 현황 한 줄(세션589 V10) → 같은 동 6개월 매매 실거래 줄(세션 578).
+  // 마지막 줄에 남은 네이버 값은 주변 건축연도 하나 — 매물 수 3칸·확인 시각은 위 INTENTIONALLY_UNRENDERED.
   CARD_SOURCE.naverBuildYear = [
-    { file: NAVER_LISTING_LINE, re: /apt\.naverBuildYear\b/, why: "네이버 매물 현황 — 주변 단지 평균 건축연도" },
-  ];
-  CARD_SOURCE.naverFetchedAt = [
-    { file: NAVER_LISTING_LINE, re: /apt\.naverFetchedAt\b/, why: "네이버 매물 현황 — 수집 시점" },
+    {
+      file: "../components/detail/DongTradeLine.tsx",
+      re: /apt\.naverBuildYear\b/,
+      why: "같은 동 매매 줄 — 주변 단지 평균 건축연도",
+    },
   ];
 
   // (세션589 의 PSR 게이지 줄 `CARD_SOURCE.psr` 는 세션609 라) 에 줄째 지웠다 — PSR 축 삭제(세션607 다) · R4).)

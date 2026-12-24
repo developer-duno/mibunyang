@@ -384,7 +384,7 @@ describe("DetailModal StickyJumpNav", () => {
   // ── 세션589 "접힘 없이 한눈에" — 시세 탭 ─────────────────────────────────────────────
   // 접힘 "이 동네 거래 시세"(PIR·PSR·공시가격)와 두 출처 대조표를 없앴다. 아래 시험들은 세션 408·507 의
   // "그 접힘/표가 보인다" 를 뒤집은 것이다 — 되살아나면 red.
-  /** 값이 다 있는 단지로 시세 탭을 연다 (매물 수·건축연도·공시가격·PIR·PSR·주변 시세)
+  /** 값이 다 있는 단지로 시세 탭을 연다 (같은 동 매매 건수·옛 매물 수·건축연도·공시가격·PIR·PSR·주변 시세)
    * @param {Record<string, unknown>} [aptOver] */
   const openPriceTab = (aptOver = {}) => {
     const item = makeScoredItem(
@@ -395,7 +395,8 @@ describe("DetailModal StickyJumpNav", () => {
         naverSellCount: 12,
         naverJeonseCount: 5,
         naverWolseCount: 3,
-        naverFetchedAt: new Date().toISOString(), // 매물 수는 확인한 지 30일까지만 보인다(2u 세션574)
+        naverFetchedAt: new Date().toISOString(),
+        dongSale6m: { n: 53, dong: "장안동" },
         housingPrice: 570,
         ...aptOver,
       },
@@ -481,10 +482,13 @@ describe("DetailModal StickyJumpNav", () => {
     expect(box?.nextElementSibling).toBe(table);
   });
 
-  it("시세 탭에 네이버 매물 현황 한 줄이 보이고 두 출처 대조표는 없다 (V10)", () => {
+  it("시세 탭에 같은 동 6개월 매매 실거래 한 줄이 보이고 네이버 매물 수(세션 578)·두 출처 대조표(V10)는 없다", () => {
     const price = openPriceTab();
-    expect(price.textContent).toContain("네이버 매물 현황");
-    expect(price.textContent).toContain("매매 12건 · 전세 5건 · 월세 3건");
+    expect(price.querySelector('[data-testid="dong-trade-line"]')?.textContent).toBe(
+      "장안동 아파트 매매 실거래 53건 (최근 6개월) · 주변 단지 평균 건축연도 2012년"
+    );
+    expect(price.textContent).not.toContain("네이버 매물 현황");
+    expect(price.textContent).not.toContain("마지막 확인");
     expect(price.textContent).not.toContain("같은 값을 두 곳에서 재봤어요");
     expect(price.textContent).not.toContain("네이버 교차검증");
     // 대조표의 '주변 시세'·'전세가율' 줄과 열 머리가 되살아나면 red
