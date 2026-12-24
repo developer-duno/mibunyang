@@ -1,10 +1,10 @@
 // @ts-check
 import { describe, it, expect } from "vitest";
-import crypto from "node:crypto";
 import {
   pickEvents, addDays, normalizeRegionKey, matchPairs, dedupeByPhone,
-  maskPhone, optOutToken, buildMessage, isNightKst, kstHour, hasLiveEnv,
-  e164ToLocal, SMS_ADAPTER_READY, rosterIds, makeBundleOf,
+  maskPhone, stopSignature, stopUrl, buildMessage, isNightKst, kstHour, hasLiveEnv, isLiveOn,
+  e164ToLocal, rosterIds, makeBundleOf, filterConsented, AD_CONSENT_SOURCE,
+  toSmsText, smsBytes, koreanDay, solapiAuth, readSolapiResult,
 } from "./notify-subscribers.mjs";
 
 const TODAY = "2026-07-06";
@@ -171,30 +171,48 @@ describe("maskPhone", () => {
   });
 });
 
-describe("optOutToken — api/subscribers.ts DELETE 와 동일 HMAC", () => {
-  it("같은 secret+E.164 로 서버 검증값과 일치한다", () => {
-    const secret = "test-secret";
-    const e164 = "+821012345678";
-    const serverSide = crypto.createHmac("sha256", secret).update(e164).digest("hex");
-    expect(optOutToken(secret, e164)).toBe(serverSide);
+describe("거부 주소 — 전화번호 대신 신청 번호 + 서명 (2u 세션578)", () => {
+  it("서명 = 고정 값(파이썬 hmac 으로 따로 셈 · api/subscribers.test.ts 와 같은 값)", () => {
+    expect(stopSignature("test-opt-out-secret", 42)).toBe("2c232893106d9eacef05196f64d3909f");
+  });
+  it("주소 꼴 = /stop/<신청 번호>-<서명>", () => {
+    expect(stopUrl("test-opt-out-secret", 42)).toBe(
+      "https://미분양아파트.com/stop/42-2c232893106d9eacef05196f64d3909f",
+    );
+  });
+  it("신청 번호나 비밀값이 다르면 서명도 다르다", () => {
+    const base = stopSignature("s", 42);
+    expect(stopSignature("s", 43)).not.toBe(base);
+    expect(stopSignature("t", 42)).not.toBe(base);
   });
 });
 
-describe("e164ToLocal — 수신거부 URL phone 파라미터 계약 (리뷰 P1-2)", () => {
-  it("E.164 를 국내 표기로 되돌린다", () => {
-    expect(e164ToLocal("+821012345678")).toBe("01012345678");
-  });
-  it("변환값은 서버 normalizeToE164 의 수용 패턴(010 시작 digits)을 통과한다", () => {
-    // api/subscribers.ts:126-131 계약 복제 — digits 스트립 후 ^010\d{7,8}$ 이어야 검증 도달
-    const local = e164ToLocal("+821012345678");
-    const digits = local.replace(/\D/g, "");
-    expect(/^010\d{7,8}$/.test(digits)).toBe(true);
+describe("e164ToLocal — 솔라피는 숫자만인 국내 번호를 받는다", () => {
+  it.each([
+    ["+821000000000", "01000000000"], ["010-0000-0000", "01000000000"], ["01000000000", "01000000000"],
+  ])("%s → %s", (from, to) => {
+    expect(e164ToLocal(from)).toBe(to);
   });
 });
 
-describe("SMS_ADAPTER_READY — 어댑터 스텁 상태 live 차단 (리뷰 P1-1)", () => {
-  it("PR3 전에는 false — Secrets 만 먼저 주입돼도 live 진입 불가", () => {
-    expect(SMS_ADAPTER_READY).toBe(false);
+describe("filterConsented — 새 동의 글로 신청했고 2년이 안 된 사람만", () => {
+  const now = new Date("2028-12-25T05:00:00Z");
+  /** @param {string|null} consent_source @param {string|null} consent_at */
+  const sub = (consent_source, consent_at) => ({ consent_source, consent_at });
+  it("2년 되기 바로 전은 남고, 꼭 2년이 되면 빠진다", () => {
+    const fresh = sub(AD_CONSENT_SOURCE, "2026-12-25T05:00:01+00:00");
+    const old = sub(AD_CONSENT_SOURCE, "2026-12-25T05:00:00+00:00");
+    expect(filterConsented([fresh, old], now)).toEqual({ eligible: [fresh], oldConsent: 0, expired: 1 });
+  });
+  it("옛 동의 글(upcoming-page)로 신청한 사람은 최근이라도 빠진다", () => {
+    const r = filterConsented([sub("upcoming-page", "2028-12-24T00:00:00Z"), sub(null, "2028-12-24T00:00:00Z")], now);
+    expect(r).toEqual({ eligible: [], oldConsent: 2, expired: 0 });
+  });
+  it("새 값의 글자 = 신청 API 가 적는 값(api/subscribers.test.ts 와 같은 글자)", () => {
+    expect(AD_CONSENT_SOURCE).toBe("upcoming-page-ad-v1");
+  });
+  it("동의 시각을 모르면 보내지 않는다", () => {
+    expect(filterConsented([sub(AD_CONSENT_SOURCE, null)], now).eligible).toEqual([]);
   });
 });
 
@@ -224,20 +242,119 @@ describe("hasLiveEnv — 실발송 게이트", () => {
   });
 });
 
-describe("buildMessage", () => {
-  const ev = { receiptDate: "2026-07-08", url: "https://apply/1" };
-  it("단지명·접수일·공고·수신거부 링크를 포함한다", () => {
-    const text = buildMessage(ev, { name: "테스트단지" }, "https://site/unsubscribe?p=x&t=y");
-    expect(text).toContain("테스트단지");
-    expect(text).toContain("2026-07-08");
-    expect(text).toContain("https://apply/1");
-    expect(text).toContain("수신거부");
+describe("isLiveOn — 열쇠만으로는 켜지지 않는다", () => {
+  const keys = {
+    SOLAPI_API_KEY: "k", SOLAPI_API_SECRET: "s", SOLAPI_SENDER: "0212345678", SUBSCRIBERS_OPT_OUT_SECRET: "x",
+  };
+  it("스위치가 정확히 true + 열쇠 → 켜짐", () => {
+    expect(isLiveOn({ ...keys, NOTIFY_LIVE_ON: "true" })).toBe(true);
   });
-  it("공고 URL·수신거부가 없으면 해당 줄을 생략한다", () => {
-    const text = buildMessage({ receiptDate: "2026-07-08", url: null }, { name: "단지" }, null);
-    expect(text).not.toContain("공고:");
-    expect(text).not.toContain("수신거부");
+  it.each([undefined, "", "false", "TRUE", "1", " true"])("스위치 %j → 꺼짐", (v) => {
+    expect(isLiveOn({ ...keys, NOTIFY_LIVE_ON: v })).toBe(false);
   });
+  it("스위치만 있고 거부 주소 비밀값이 없으면 꺼짐", () => {
+    expect(isLiveOn({ ...keys, NOTIFY_LIVE_ON: "true", SUBSCRIBERS_OPT_OUT_SECRET: "" })).toBe(false);
+  });
+});
+
+describe("buildMessage — 사장님이 확인하신 견본 글자 그대로", () => {
+  const stop = "https://미분양아파트.com/stop/42-abc";
+  it("공고 주소가 있을 때", () => {
+    const text = buildMessage({ receiptDate: "2026-12-29", url: "https://www.applyhome.co.kr/x" }, { name: "예시마을 1단지" }, stop);
+    expect(text).toBe([
+      "(광고) 미분양아파트",
+      "예시마을 1단지 청약 접수가 12월 29일(화)에 시작됩니다.",
+      "",
+      "모집 공고",
+      "https://www.applyhome.co.kr/x",
+      "",
+      "문의 010-9829-8888",
+      "알림 그만 받기",
+      "https://미분양아파트.com/stop/42-abc",
+      "무료수신거부 080-500-4233",
+    ].join("\n"));
+  });
+  it("공고 주소가 없으면 그 두 줄만 빠진다", () => {
+    const text = buildMessage({ receiptDate: "2026-12-29", url: null }, { name: "예시마을 1단지" }, stop);
+    expect(text).toBe([
+      "(광고) 미분양아파트",
+      "예시마을 1단지 청약 접수가 12월 29일(화)에 시작됩니다.",
+      "",
+      "문의 010-9829-8888",
+      "알림 그만 받기",
+      "https://미분양아파트.com/stop/42-abc",
+      "무료수신거부 080-500-4233",
+    ].join("\n"));
+  });
+  it("거부 주소가 없으면 글을 만들지 않는다", () => {
+    expect(() => buildMessage({ receiptDate: "2026-12-29", url: null }, { name: "단지" }, "")).toThrow(/거부 주소/);
+  });
+  it("날짜 — 해가 바뀌어도 요일이 맞다", () => {
+    expect(koreanDay("2027-01-01")).toBe("1월 1일(금)");
+  });
+});
+
+describe("toSmsText · smsBytes — 문자에 못 쓰는 글자(완성형 한글 밖)", () => {
+  it("쓸 수 있는 글자는 그대로 둔다", () => {
+    const text = "e편한세상 Ⅱ·㎡ 「가」 A1~!\n둘째 줄";
+    expect(toSmsText(text)).toBe(text);
+  });
+  it("비슷한 글자로 바꾸거나 뺀다", () => {
+    expect(toSmsText("힐스\u00A0테이트\u2013더🏠 Ⓐ")).toBe("힐스 테이트-더 A");
+  });
+  it("영문 1 · 한글 2 바이트로 센다 (제목은 40바이트 안)", () => {
+    expect(smsBytes("A1 가")).toBe(5);
+    expect(smsBytes("(광고) 미분양아파트 청약 알림")).toBe(29);
+  });
+});
+
+describe("solapiAuth — 솔라피 인증 머리말", () => {
+  it("서명 = HMAC-SHA256(비밀값, date+salt) — 파이썬으로 따로 셈한 고정 값", () => {
+    expect(solapiAuth("KEY", "SECRET", "2026-12-25T05:00:00.000Z", "0123456789abcdef0123456789abcdef")).toBe(
+      "HMAC-SHA256 apiKey=KEY, date=2026-12-25T05:00:00.000Z, salt=0123456789abcdef0123456789abcdef, signature=f405a7bad540ca5f7afdc827834054a5cc3f9127cecafccb904025a94a9ca841",
+    );
+  });
+  it("salt 는 부를 때마다 다르고 32자다", () => {
+    const salt = () => /salt=([0-9a-f]+),/.exec(solapiAuth("k", "s"))?.[1] ?? "";
+    expect(salt()).toHaveLength(32);
+    expect(salt()).not.toBe(salt());
+  });
+});
+
+// 응답 꼴 = https://solapi.com/developers/api/messages 의 예시에서 우리가 보는 칸만
+describe("readSolapiResult — 접수됐다고 분명히 적혀 있을 때만 보냄", () => {
+  /** @param {string} statusCode @param {string} statusMessage */
+  const rejected = (statusCode, statusMessage) => ({
+    groupInfo: { count: { total: 1, registeredFailed: 1, registeredSuccess: 0 } },
+    failedMessageList: [{ to: "01000000000", from: "0212345678", type: "LMS", statusCode, statusMessage }],
+    messageList: [],
+  });
+  it("2000 = 보냄", () => {
+    const body = {
+      groupInfo: { count: { total: 1, registeredFailed: 0, registeredSuccess: 1 } },
+      failedMessageList: [],
+      messageList: [{ messageId: "M4V", statusCode: "2000", statusMessage: "정상 접수" }],
+    };
+    expect(readSolapiResult(200, body)).toEqual({ sent: true });
+  });
+  it.each(["1061", "2061"])("%s = 080 거부", (code) => {
+    expect(readSolapiResult(200, rejected(code, "수신거부"))).toMatchObject({ sent: false, refused: true, halt: undefined });
+  });
+  it.each(["1030", "2230"])("%s = 잔액 부족 → 회차 멈춤", (code) => {
+    expect(readSolapiResult(200, rejected(code, "잔액 부족"))).toMatchObject({ sent: false, refused: false, halt: "잔액 부족" });
+  });
+  it("그 밖의 거절은 그 한 통만 실패 — 까닭에 전화번호를 남기지 않는다", () => {
+    const r = readSolapiResult(200, rejected("1062", "발신번호 미등록 010-0000-0000"));
+    expect(r).toMatchObject({ sent: false, refused: false, halt: undefined, reason: "1062 발신번호 미등록 (번호)" });
+  });
+  it.each([[401, "솔라피 열쇠 거절"], [403, "솔라피 열쇠 거절"], [402, "잔액 부족"], [500, undefined]])(
+    "HTTP %i → 멈춤 = %s", (status, halt) => {
+      expect(readSolapiResult(status, { errorCode: "X", errorMessage: "m" })).toMatchObject({ sent: false, halt });
+    });
+  it.each([[null], [{}], [[]], [{ failedMessageList: [] }], [{ failedMessageList: [], messageList: [] }], [{ messageList: [{ statusCode: "2000" }] }]])(
+    "모르는 꼴 %j = 실패", (body) => {
+      expect(readSolapiResult(200, body).sent).toBe(false);
+    });
 });
 
 describe("rosterIds — 단지 정보를 읽을 id(세션635 다)", () => {

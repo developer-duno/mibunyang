@@ -38,8 +38,8 @@ describe("privacy.html — 업체 문의 고지", () => {
     expect(privacyHtml).toContain("국외 이전");
   });
 
-  it("시행일이 2026년 12월 23일로 갱신되어 있다", () => {
-    expect(privacyHtml).toContain("시행일: 2026년 12월 23일");
+  it("시행일이 2026년 12월 25일로 갱신되어 있다", () => {
+    expect(privacyHtml).toContain("시행일: 2026년 12월 25일");
   });
 });
 
@@ -57,6 +57,22 @@ describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
     const sec3 = privacyHtml.slice(privacyHtml.indexOf("<h2>3."), privacyHtml.indexOf("<h2>4."));
     expect(sec3).toContain("수신을 거부하거나 파기를 요청할 때까지 보관");
     expect(sec3).toContain("거부하거나 요청하면 지체 없이 삭제");
+  });
+
+  it("분양 알림은 문자이고 광고성 정보라고 밝히며, 거부 방법에 080 번호가 있다 (2u 세션578)", () => {
+    expect(privacyHtml).not.toContain("알림톡");
+    expect(privacyHtml).toContain("<td>분양 알림 신청: 휴대폰 번호</td><td>분양 시작 알림 문자(광고성 정보) 발송</td>");
+    const sec2 = privacyHtml.slice(privacyHtml.indexOf("<h2>2."), privacyHtml.indexOf("<h2>3."));
+    expect(sec2).toContain("문자(광고성 정보)");
+    const sec3 = privacyHtml.slice(privacyHtml.indexOf("<h2>3."), privacyHtml.indexOf("<h2>4."));
+    expect(sec3).toContain("080-500-4233");
+  });
+
+  it("5항에 문자를 보내는 솔라피(주)와 맡기는 정보·하는 일이 있다 (2u 세션578)", () => {
+    const sec5 = privacyHtml.slice(privacyHtml.indexOf("<h2>5."), privacyHtml.indexOf("<h2>6."));
+    const item = /<li><strong>솔라피\(주\)<\/strong>[\s\S]*?<\/li>/.exec(sec5)?.[0] ?? "";
+    expect(item).toContain("휴대폰 번호, 문자 글");
+    expect(item).toContain("문자 보내기와 수신거부 접수");
   });
 
   it("1항에 카카오 회원번호와 분양 알림의 관심 단지가 있다", () => {

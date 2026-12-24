@@ -1,12 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import crypto from "crypto";
 
-const mockEq = vi.fn().mockResolvedValue({ error: null });
-const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq });
+const mockMaybeSingle = vi.fn();
+const mockFindEq = vi.fn(() => ({ maybeSingle: mockMaybeSingle }));
+const mockSelect = vi.fn(() => ({ eq: mockFindEq }));
+const mockDeleteEq = vi.fn();
+const mockDelete = vi.fn(() => ({ eq: mockDeleteEq }));
+const mockUpdate = vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: null }) }));
 const mockUpsert = vi.fn().mockResolvedValue({ error: null });
 const mockFrom = vi.fn((table) => {
   if (table === "subscribers") {
-    return { update: mockUpdate, upsert: mockUpsert };
+    return { select: mockSelect, delete: mockDelete, update: mockUpdate, upsert: mockUpsert };
   }
   return {};
 });
@@ -19,7 +23,7 @@ vi.mock("./_lib/rateLimit.js", () => ({
   checkRateLimit: vi.fn().mockResolvedValue({ limited: false }),
 }));
 
-const { default: handlerImport, normalizeToE164 } = await import("./subscribers.js");
+const { default: handlerImport, normalizeToE164, stopSignature } = await import("./subscribers.js");
 const { checkRateLimit } = await import("./_lib/rateLimit.js");
 const handler = handlerImport as any;
 
@@ -27,14 +31,21 @@ function makeRes() {
   return { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), setHeader: vi.fn(), end: vi.fn() } as any;
 }
 
-function makeOptOutToken(phone: string, secret: string) {
-  return crypto.createHmac("sha256", secret).update(normalizeToE164(phone) as string).digest("hex");
+const SECRET = "test-opt-out-secret";
+// 파이썬 hmac 으로 따로 셈한 값 — scripts/notify-subscribers.test.mjs 도 같은 값으로 잠근다(한쪽만 바뀌면 문자 속 주소가 전부 죽는다)
+const STOP_42 = "42-2c232893106d9eacef05196f64d3909f";
+
+async function callDelete(body: unknown) {
+  const res = makeRes();
+  await handler({ method: "DELETE", headers: {}, body }, res);
+  return res;
 }
 
 beforeEach(() => {
-  process.env.SUBSCRIBERS_OPT_OUT_SECRET = "test-opt-out-secret";
+  process.env.SUBSCRIBERS_OPT_OUT_SECRET = SECRET;
   vi.clearAllMocks();
-  mockEq.mockResolvedValue({ error: null });
+  mockMaybeSingle.mockResolvedValue({ data: { phone: "+821000000000" }, error: null });
+  mockDeleteEq.mockResolvedValue({ error: null });
   mockUpsert.mockResolvedValue({ error: null });
   (checkRateLimit as any).mockResolvedValue({ limited: false });
 });
@@ -44,44 +55,65 @@ afterEach(() => {
   delete process.env.SUBSCRIBERS_OPT_OUT_SECRET;
 });
 
-describe("subscribers DELETE opt-out", () => {
-  it("returns 500 when opt-out secret is missing", async () => {
-    delete process.env.SUBSCRIBERS_OPT_OUT_SECRET;
-    const res = makeRes();
-    await handler({
-      method: "DELETE",
-      headers: {},
-      body: { phone: "010-1234-5678", token: "abc123" },
-    }, res);
-    expect(res.status).toHaveBeenCalledWith(500);
+describe("subscribers DELETE — 문자 속 주소로 거부", () => {
+  it("서명 = 고정 값(발송기와 같은 식)", () => {
+    expect(`42-${stopSignature(SECRET, "42")}`).toBe(STOP_42);
   });
 
-  it("returns 401 before timingSafeEqual for malformed token length", async () => {
-    const timingSafeEqual = vi.spyOn(crypto, "timingSafeEqual");
-    const res = makeRes();
-    await handler({
-      method: "DELETE",
-      headers: {},
-      body: { phone: "010-1234-5678", token: "not-hex" },
-    }, res);
-    expect(res.status).toHaveBeenCalledWith(401);
-    expect(timingSafeEqual).not.toHaveBeenCalled();
-  });
-
-  it("opts out with a valid token", async () => {
-    const phone = "010-1234-5678";
-    const token = makeOptOutToken(phone, process.env.SUBSCRIBERS_OPT_OUT_SECRET as string);
-    const res = makeRes();
-    await handler({
-      method: "DELETE",
-      headers: {},
-      body: { phone, token },
-    }, res);
-    expect(mockFrom).toHaveBeenCalledWith("subscribers");
-    expect(mockUpdate).toHaveBeenCalledWith({ opt_out_at: expect.any(String) });
-    expect(mockEq).toHaveBeenCalledWith("phone", "+821012345678");
+  it("맞는 주소면 같은 번호의 신청을 표시가 아니라 정말 지우고 처리 시각을 준다", async () => {
+    const res = await callDelete({ token: STOP_42 });
+    expect(mockFindEq).toHaveBeenCalledWith("id", "42");
+    expect(mockDeleteEq).toHaveBeenCalledWith("phone", "+821000000000");
+    expect(mockUpdate).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json).toHaveBeenCalledWith({ ok: true });
+    const body = res.json.mock.calls[0][0];
+    expect(body.ok).toBe(true);
+    expect(Math.abs(Date.now() - Date.parse(body.processed_at))).toBeLessThan(60_000);
+    expect(JSON.stringify(body)).not.toContain("0000000"); // 번호를 돌려주지 않는다
+  });
+
+  it("다른 신청 번호에 그 서명을 붙이면 401 — 지우지 않는다", async () => {
+    const res = await callDelete({ token: STOP_42.replace("42-", "43-") });
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, "", "42", "42-zz", `${STOP_42}0`, `a${STOP_42}`, 42, { $gt: "" }])("꼴이 틀린 주소(%j)는 400", async (token) => {
+    const res = await callDelete({ token });
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: "bad_link" }));
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it("옛 방식(전화번호 + 서명)은 받지 않는다", async () => {
+    const token = crypto.createHmac("sha256", SECRET).update("+821000000000").digest("hex");
+    const res = await callDelete({ phone: "010-0000-0000", token });
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("이미 지워진 신청은 404 gone", async () => {
+    mockMaybeSingle.mockResolvedValue({ data: null, error: null });
+    const res = await callDelete({ token: STOP_42 });
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: "gone" }));
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("찾기·지우기가 실패하면 500 (지웠다고 말하지 않는다)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockMaybeSingle.mockResolvedValueOnce({ data: null, error: { message: "x" } });
+    expect((await callDelete({ token: STOP_42 })).status).toHaveBeenCalledWith(500);
+    mockDeleteEq.mockResolvedValueOnce({ error: { message: "x" } });
+    expect((await callDelete({ token: STOP_42 })).status).toHaveBeenCalledWith(500);
+  });
+
+  it("비밀값이 없으면 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    delete process.env.SUBSCRIBERS_OPT_OUT_SECRET;
+    const res = await callDelete({ token: STOP_42 });
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(mockFrom).not.toHaveBeenCalled();
   });
 });
 
@@ -98,6 +130,7 @@ describe("subscribers POST signup", () => {
         gu: " 강동구 ",
         apartment_id: "apt-123",
         consent: true,
+        ad_consent: true,
       },
     }, res);
 
@@ -108,23 +141,32 @@ describe("subscribers POST signup", () => {
         region: "서울특별시",
         gu: "강동구",
         apartment_id: "apt-123",
-        consent_source: "upcoming-page",
+        consent_at: expect.any(String),
+        consent_source: "upcoming-page-ad-v1",
         opt_out_at: null,
       }),
       { onConflict: "phone,region_key,gu_key,apartment_key" }
     );
     expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json).toHaveBeenCalledWith({ ok: true });
+    // 화면이 보여 줄 동의 시각 = 저장한 시각 그대로
+    const saved = (mockUpsert.mock.calls[0] as any)[0].consent_at;
+    expect(res.json).toHaveBeenCalledWith({ ok: true, consent_at: saved });
   });
 
-  it("rejects signup without consent", async () => {
+  it.each([
+    [{ consent: false, ad_consent: true }, "개인정보"],
+    [{ consent: true }, "광고성 정보"],
+    [{ consent: true, ad_consent: false }, "광고성 정보"],
+    [{ consent: true, ad_consent: "true" }, "광고성 정보"],
+  ])("동의 둘 중 하나라도 true 가 아니면 400 — %j", async (consents, word) => {
     const res = makeRes();
 
     await handler({
       method: "POST",
       headers: {},
-      body: { phone: "010-1234-5678", consent: false },
+      body: { phone: "010-1234-5678", ...consents },
     }, res);
+    expect(res.json).toHaveBeenCalledWith({ ok: false, error: expect.stringContaining(word) });
 
     expect(mockUpsert).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(400);
@@ -136,7 +178,7 @@ describe("subscribers POST signup", () => {
     await handler({
       method: "POST",
       headers: {},
-      body: { phone: "01012345678", consent: true },
+      body: { phone: "01012345678", consent: true, ad_consent: true },
     }, res);
 
     expect(mockUpsert).toHaveBeenCalledWith(
@@ -158,7 +200,7 @@ describe("subscribers POST signup", () => {
     await handler({
       method: "POST",
       headers: {},
-      body: { phone: "010-1234-5678", consent: true },
+      body: { phone: "010-1234-5678", consent: true, ad_consent: true },
     }, res);
 
     expect(checkRateLimit).toHaveBeenCalledWith(expect.objectContaining({ method: "POST" }), "subscribers");

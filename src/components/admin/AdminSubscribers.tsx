@@ -96,7 +96,11 @@ export const AdminSubscribers = memo(function AdminSubscribers() {
       >
         <span style={{ fontSize: F.sm, fontWeight: 700, color: C.indigo }}>분양 알림 구독자</span>
         <span style={{ fontSize: F.xs, color: C.indigo }}>
-          {loading ? "..." : stats ? `활성 ${stats.active}명 / 철회 ${stats.optedOut}명` : ""}
+          {loading
+            ? "..."
+            : stats
+              ? `활성 ${stats.active}명${stats.optedOut > 0 ? ` / 철회 ${stats.optedOut}명` : ""}`
+              : ""}
         </span>
       </div>
 

@@ -3,8 +3,9 @@ name: Notify Subscribers (분양 알림 발송)
 # 분양 알림 발송기 (세션 467) — subscribers × presale_schedule_official 접수 시작 D-0~7 대조.
 # 매주 월 14:00 KST = collect-applyhome(11:30 seed·경쟁률) → collect-applyhome-detail(12:30 일정)
 # 완료 후. 야간 전송 금지(08~21 KST)는 스크립트 내부 가드가 이중 방어.
-# 활성화 = PR3(sendSms 실구현 + SMS_ADAPTER_READY=true) 머지 + SOLAPI_* 3종 Secrets 주입 둘 다.
-# 어느 한쪽만으로는 live 진입 불가 — 어댑터 스텁 상태에서 Secrets 먼저 넣어도 dry-run 유지 (P1-1 가드).
+# 실제로 보내기 = 저장소 변수 NOTIFY_LIVE_ON=true + SOLAPI_* 3종 + SUBSCRIBERS_OPT_OUT_SECRET 이 모두 있을 때만(2u 세션578).
+# 하나라도 없으면 dry-run 으로 강등 — 열쇠를 넣는 것만으로는 나가지 않는다. 끄기 = NOTIFY_LIVE_ON 을 지우거나 false.
+# 시험 1통 = 손 실행에서 test=true → NOTIFY_TEST_PHONE 으로 견본 문자 한 통(변수 없이도 됨 · DB 안 건드림).
 # ⚠️ scripts/notify-subscribers.mjs 는 collectors/ 밖이라 audit-env-keys 3-way 자동 가드 대상이
 # 아님 — 아래 env block 과 스크립트 필수 env 검사를 수동 동기화할 것.
 
@@ -15,6 +16,10 @@ on:
     inputs:
       live:
         description: 'Live send (true/false) — false = dry-run 판정만'
+        required: false
+        default: 'false'
+      test:
+        description: 'Send one sample SMS to NOTIFY_TEST_PHONE (true/false) — true 면 live 는 무시'
         required: false
         default: 'false'
 
@@ -51,12 +56,16 @@ jobs:
           SOLAPI_API_KEY: ${{ secrets.SOLAPI_API_KEY }}
           SOLAPI_API_SECRET: ${{ secrets.SOLAPI_API_SECRET }}
           SOLAPI_SENDER: ${{ secrets.SOLAPI_SENDER }}
+          NOTIFY_LIVE_ON: ${{ vars.NOTIFY_LIVE_ON }}
+          NOTIFY_TEST_PHONE: ${{ secrets.NOTIFY_TEST_PHONE }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           FLAGS=""
-          # cron 은 항상 --live (Secrets 없으면 스크립트가 dry-run 강등), 수동은 live=true 일 때만
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event.inputs.live }}" = "true" ]; then
+          # cron 은 항상 --live (스위치·열쇠가 없으면 스크립트가 dry-run 강등), 수동은 live=true 일 때만 · test=true 가 먼저
+          if [ "${{ github.event.inputs.test }}" = "true" ]; then
+            FLAGS="--test"
+          elif [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event.inputs.live }}" = "true" ]; then
             FLAGS="--live"
           fi
           node scripts/notify-subscribers.mjs $FLAGS
