@@ -149,7 +149,7 @@ function refTrade(m) {
   const out = [];
   const box = draw(<PricePositionBox priceCat={m.catsCache?.price ?? null} apt={m} />);
   const head = txt(box.querySelector('[data-testid="price-scope-head"]'));
-  if (head && head !== "연식과 평수가 비슷한 집의 실거래가 아직 없어요") out.push(head);
+  if (head && head !== "연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요") out.push(head);
   // 비교 표 줄은 범위와 무관하게 부품이 그리면 싣는다(세션673 — none 에서도 「전세가율」 줄을 그린다)
   for (const row of box.querySelectorAll('[data-testid="price-compare-table"] [data-row]')) {
     const [l, v] = [...row.children].map(txt);
@@ -428,10 +428,10 @@ describe("규칙 — 빈 줄·빈 절·빈칸 글자", () => {
     m.dongFact = null; // none 에서도 동네 사실 줄은 실리므로(세션673) 이 시험은 그 줄도 비운다
     expect(sec(m, "실거래 비교")).toBeUndefined();
   });
-  it("비교 범위 none(「연식과 평수가 비슷한 집의 실거래가 아직 없어요」) → 머리 문장만 빠지고 「전세가율」 줄·동네 사실 줄은 실린다(세션673)", () => {
+  it("비교 범위 none(「연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요」) → 머리 문장만 빠지고 「전세가율」 줄·동네 사실 줄은 실린다(세션673)", () => {
     const m = { ...base, cmpScope: "none", complexJeonseRate: 66.5, dongFact: { n: 3, min: 50000, max: 60000 } };
     const t = all(m);
-    expect(t).not.toContain("연식과 평수가 비슷한 집의 실거래가 아직 없어요");
+    expect(t).not.toContain("연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요");
     const trade = (sec(m, "실거래 비교")?.lines ?? []).map((l) => l.text);
     // 전세가율 줄 = 화면 부품이 그린 글자 그대로(complexJeonseText) · none 이면 비교 줄은 이 한 줄뿐
     const jt = complexJeonseText(/** @type {any} */ (m));
