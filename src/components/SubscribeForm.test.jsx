@@ -9,7 +9,7 @@ vi.mock("@/lib/analytics", () => ({ trackEvent: vi.fn() }));
 
 const privacyBox = () =>
   screen.getByRole("checkbox", {
-    name: "(필수) 개인정보 수집·이용에 동의합니다. 휴대폰 번호와 관심 지역·단지를 알림 문자를 보내는 데 쓰고, 알림을 거부하면 바로 지웁니다.",
+    name: "(필수) 개인정보 수집·이용에 동의합니다. 휴대폰 번호와 관심 지역·단지를 알림 문자를 보내는 데 쓰고, 알림을 거부하면 바로 지웁니다(080 전화로 거부하시면 다음 월요일까지).",
   });
 const adBox = () =>
   screen.getByRole("checkbox", {
@@ -27,6 +27,15 @@ describe("SubscribeForm — 휴대폰 알림 신청", () => {
       "관심 지역이나 단지의 청약 접수가 시작되기 전에 문자로 알려드립니다. 이 문자는 광고성 정보라 (광고) 표시가 붙습니다."
     );
     expect(container.textContent).not.toContain("알림톡");
+  });
+
+  it("동의하지 않을 수 있고 그러면 문자를 못 받는다고 동의 칸 아래에 알린다", () => {
+    render(<SubscribeForm />);
+    const note = screen.getByText("동의하지 않으셔도 됩니다. 다만 알림 문자는 받으실 수 없습니다.");
+    expect(adBox().compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      note.compareDocumentPosition(screen.getByRole("button", { name: /알림 받기/ })) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
   it.each([

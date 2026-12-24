@@ -22,12 +22,14 @@ const AD_CONSENT_SOURCE = "upcoming-page-ad-v1";
 /** 문자 속 거부 주소의 `<신청 번호>-<서명 32자>` */
 const STOP_TOKEN_RE = /^(\d{1,18})-([0-9a-f]{32})$/;
 
-export default withHandler({
-  method: ["POST", "DELETE"],
-  cors: {},
-  rateLimit: "subscribers",
-  handler: { POST: handlePost, DELETE: handleDelete },
-});
+const shared = { method: ["POST", "DELETE"], cors: {} };
+const subscribe = withHandler({ ...shared, rateLimit: "subscribers", handler: { POST: handlePost } });
+/** 거부 단추는 신청과 횟수를 따로 센다 — 여럿이 한 IP 를 쓰는 휴대폰에서 남의 신청 때문에 거부가 막히지 않게(2u 세션578) */
+const stop = withHandler({ ...shared, rateLimit: "subscribers_stop", handler: { DELETE: handleDelete } });
+
+export default function handler(req: any, res: any) {
+  return req.method === "DELETE" ? stop(req, res) : subscribe(req, res);
+}
 
 async function handlePost(req: any, res: any) {
   const { phone, region, gu, apartment_id, consent, ad_consent } = req.body || {};

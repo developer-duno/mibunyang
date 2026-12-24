@@ -95,7 +95,7 @@ describe("분양 알림 그만 받기 화면", () => {
     arrange();
     fireEvent.click(/** @type {HTMLElement} */ (button()));
     await waitFor(() => expect(title()).toBe("알림을 끄지 못했습니다"));
-    expect(text()).toContain("080-500-4233");
+    expect(text()).toContain("문자를 받은 날부터 14일 안이면 무료 전화 080-500-4233");
     expect(button()).not.toBeNull();
     expect(button()).toBeEnabled();
   });

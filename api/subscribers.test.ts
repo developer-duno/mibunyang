@@ -108,10 +108,11 @@ describe("subscribers DELETE — 문자 속 주소로 거부", () => {
     expect((await callDelete({ token: STOP_42 })).status).toHaveBeenCalledWith(500);
   });
 
-  it("비밀값이 없으면 500", async () => {
+  it.each([undefined, ""])("비밀값이 없거나 비면(%j) 500 — 빈 비밀값으로 만든 서명도 안 통한다", async (secret) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    delete process.env.SUBSCRIBERS_OPT_OUT_SECRET;
-    const res = await callDelete({ token: STOP_42 });
+    if (secret === undefined) delete process.env.SUBSCRIBERS_OPT_OUT_SECRET;
+    else process.env.SUBSCRIBERS_OPT_OUT_SECRET = secret;
+    const res = await callDelete({ token: `42-${stopSignature("", "42")}` });
     expect(res.status).toHaveBeenCalledWith(500);
     expect(mockFrom).not.toHaveBeenCalled();
   });
@@ -207,6 +208,15 @@ describe("subscribers POST signup", () => {
     expect(res.setHeader).toHaveBeenCalledWith("Retry-After", "300");
     expect(mockUpsert).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(429);
+  });
+
+  it("거부 단추는 신청과 따로 센다 — 신청 횟수가 찼어도 거부는 된다", async () => {
+    (checkRateLimit as any).mockImplementation(async (_req: unknown, key: string) =>
+      key === "subscribers" ? { limited: true, retryAfter: 300 } : { limited: false });
+    const res = makeRes();
+    await handler({ method: "DELETE", headers: {}, body: { token: "틀린 주소" } }, res);
+    expect(checkRateLimit).toHaveBeenLastCalledWith(expect.objectContaining({ method: "DELETE" }), "subscribers_stop");
+    expect(res.status).toHaveBeenCalledWith(400); // 429 가 아니라 거부 처리까지 갔다
   });
 });
 

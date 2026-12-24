@@ -1,7 +1,7 @@
 // @ts-check
 import { describe, it, expect } from "vitest";
 import {
-  pickEvents, addDays, normalizeRegionKey, matchPairs, dedupeByPhone,
+  pickEvents, addDays, normalizeRegionKey, matchPairs, dedupeByPhone, noticeKey,
   maskPhone, stopSignature, stopUrl, buildMessage, isNightKst, kstHour, hasLiveEnv, isLiveOn,
   e164ToLocal, rosterIds, makeBundleOf, filterConsented, AD_CONSENT_SOURCE,
   toSmsText, smsBytes, koreanDay, solapiAuth, readSolapiResult,
@@ -27,14 +27,21 @@ describe("addDays", () => {
   });
 });
 
-describe("pickEvents — 접수 시작 D-0~+7, 미래만", () => {
+describe("pickEvents — 접수 시작 내일~+7일, 미래만", () => {
   it("과거 접수일은 절대 포함하지 않는다 (늦은 알림 0·콜드스타트 차단)", () => {
     const rows = [schedRow({ special_receipt_bgnde: "2026-07-05" })];
     expect(pickEvents(rows, TODAY)).toHaveLength(0);
   });
-  it("오늘 시작은 포함한다", () => {
-    const rows = [schedRow({ special_receipt_bgnde: TODAY })];
-    expect(pickEvents(rows, TODAY)).toHaveLength(1);
+  it("오늘 시작은 빼고 내일 시작은 넣는다 — 「시작됩니다」가 맞는 말이 되게", () => {
+    expect(pickEvents([schedRow({ special_receipt_bgnde: TODAY })], TODAY)).toHaveLength(0);
+    expect(pickEvents([schedRow({ special_receipt_bgnde: "2026-07-07" })], TODAY)).toHaveLength(1);
+  });
+  it("월요일 두 회차를 이으면 14일이 빠짐도 겹침도 없이 한 번씩 잡힌다", () => {
+    const days = Array.from({ length: 16 }, (_, i) => addDays(TODAY, i)); // 07-06(월) ~ 07-21
+    const caught = (/** @type {string} */ monday) => days.filter(
+      (d) => pickEvents([schedRow({ special_receipt_bgnde: d })], monday).length === 1);
+    expect(caught("2026-07-06")).toEqual(days.slice(1, 8)); // 07-07 ~ 07-13(다음 월요일)
+    expect(caught("2026-07-13")).toEqual(days.slice(8, 15)); // 07-14 ~ 07-20
   });
   it("D+7 은 포함, D+8 은 제외한다", () => {
     const rows = [
@@ -58,8 +65,8 @@ describe("pickEvents — 접수 시작 D-0~+7, 미래만", () => {
   });
   it("apartment_id 또는 house_manage_no 없으면 제외한다", () => {
     const rows = [
-      schedRow({ apartment_id: null, special_receipt_bgnde: TODAY }),
-      schedRow({ house_manage_no: null, special_receipt_bgnde: TODAY }),
+      schedRow({ apartment_id: null, special_receipt_bgnde: "2026-07-08" }),
+      schedRow({ house_manage_no: null, special_receipt_bgnde: "2026-07-08" }),
     ];
     expect(pickEvents(rows, TODAY)).toHaveLength(0);
   });
@@ -159,6 +166,24 @@ describe("dedupeByPhone — 같은 번호 다중 구독행은 발송 1건·로�
       { sub: { id: 1, phone: "+821011112222", region: null, apartment_id: null }, ev: ev2 },
     ];
     expect(dedupeByPhone(pairs)).toHaveLength(2);
+  });
+  it("한 공고가 단지 두 행에 붙어도 1건 — 같은 신청 행은 한 번만 적는다", () => {
+    const s = { id: 1, phone: "+821000001111", region: null, apartment_id: null };
+    const units = dedupeByPhone([{ sub: s, ev }, { sub: s, ev: { ...ev, aptId: "ap-2" } }]);
+    expect(units).toHaveLength(1);
+    expect(units[0]?.subRows).toEqual([{ id: 1, phone: "+821000001111" }]);
+  });
+});
+
+describe("noticeKey — 전화번호 + 공고번호", () => {
+  it("단지 id 가 달라도 공고번호가 같으면 같다 · 번호나 공고가 다르면 다르다", () => {
+    expect(noticeKey("p1", "h1", "ap-1")).toBe(noticeKey("p1", "h1", "ap-2"));
+    expect(noticeKey("p1", "h1", "ap-1")).not.toBe(noticeKey("p2", "h1", "ap-1"));
+    expect(noticeKey("p1", "h1", "ap-1")).not.toBe(noticeKey("p1", "h2", "ap-1"));
+  });
+  it.each([null, undefined, ""])("공고번호가 없으면(%s) 단지 id 로 물러난다", (house) => {
+    expect(noticeKey("p1", house, "ap-1")).not.toBe(noticeKey("p1", house, "ap-2"));
+    expect(noticeKey("p1", house, "ap-1")).toBe(noticeKey("p1", house, "ap-1"));
   });
 });
 

@@ -2,7 +2,7 @@
 // 여는 것만으로는 아무것도 지우지 않는다(문자 앱의 미리보기 로봇이 주소를 먼저 열어 본다) — 단추를 눌러야 DELETE 를 부른다.
 // CSP script-src 'self' 라 인라인이 아닌 외부 파일이다.
 (function () {
-  var CALL = "무료 전화 080-500-4233으로도 거부하실 수 있습니다.";
+  var CALL = "문자를 받은 날부터 14일 안이면 무료 전화 080-500-4233으로도 거부하실 수 있습니다.";
   var title = document.getElementById("title");
   var text = document.getElementById("text");
   var receipt = document.getElementById("receipt");

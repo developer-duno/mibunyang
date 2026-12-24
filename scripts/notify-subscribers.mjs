@@ -3,13 +3,16 @@
  * 분양 알림 발송기 (세션 467 — "분양 시작 시 알려드립니다" 약속 이행 PR1)
  *
  * 이벤트 = presale_schedule_official 의 접수 시작일(특별공급 우선, 없으면 1순위)이
- *   [KST 오늘, 오늘+7일] 인 공고 — 미래만. 과거 공고는 절대 발송하지 않는다(늦은 알림 0
+ *   [KST 내일, 오늘+7일] 인 공고 — 미래만. 매주 월요일 한 번이라 빠지거나 겹치는 날이 없다(오늘 시작한 공고는
+ *   지난주 회차 몫 — 「시작됩니다」가 늦은 말이 된다). 과거 공고는 절대 발송하지 않는다(늦은 알림 0
  *   + 과거 984행 콜드스타트 폭탄 차단). fetched_at 류 수집시각은 신규성 판정에 쓰지 않는다
  *   (매월 전량 upsert 로 갱신되는 값 — applyhome_events.recorded_at 주석 답습).
  * 대상 = 활성 구독자(opt_out_at IS NULL) 중 광고성 정보 수신 동의를 따로 받았고(consent_source = AD_CONSENT_SOURCE)
  *   동의한 지 2년이 안 된 사람(정보통신망법 시행령 제62조의3) × 이벤트 단지 매칭
  *   (단지 구독 = id 정확 일치 / 지역 구독 = REGION_MAP 정규화 후 일치 / 둘 다 null = 전국).
- * dedup = notification_logs UNIQUE(subscriber_id, apartment_id, house_manage_no, event_type).
+ * dedup = 「전화번호 + 공고번호」 하나에 한 통(`noticeKey`). 같은 번호가 지역을 달리해 또 신청했거나 공고의 단지 id 가
+ *   바뀌어도 한 번만 간다. 기록 표에는 전화번호가 없으므로 신청 행을 거쳐 푼다. 표의 UNIQUE(subscriber_id,
+ *   apartment_id, house_manage_no, event_type) 는 같은 행을 두 번 적지 않게 하는 데만 쓴다.
  *   sent/pending/failed 는 재발송 금지(at-most-once — 광고성 메시지는 중복이 누락보다 나쁨),
  *   dry_run 행은 live 전환 시 upsert 로 sent 승격 허용.
  *
@@ -23,13 +26,24 @@
  * 안전장치:
  *   - KST 08~21시 밖이면 발송 전체 보류 (정보통신망법 §50 야간 전송 금지 — cron 이 아니라
  *     코드에 박아 수동 dispatch·재시도까지 방어)
- *   - MAX_SENDS_PER_RUN 초과 시 발송 0건 + 텔레그램 경보 + exit 1 (조인 버그 과금 폭탄 차단)
- *   - 이벤트당 대상 상한 EVENT_TARGET_MAX 동일 처리
+ *   - 회차 첫머리에 솔라피 080 거부 목록을 받아 그 번호의 신청을 지운다(보낼 공고가 없는 주에도) — 못 받으면 발송 0건
+ *   - 한 회차 MAX_SENDS_PER_RUN 통까지만, 먼저 신청한 사람부터. 못 보낸 수는 기록·텔레그램에(같은 날 다시 돌리면 이어서 나간다)
+ *   - 보내기 전에 솔라피 잔액을 조회 — 보낼 수만큼 안 되거나 조회에 실패하면 발송 0건
+ *     (잔액이 모자라도 솔라피는 2000 「발송대기」로 받아 두어, 응답만으로는 알 수 없다)
+ *   - 연속 FAIL_STREAK_MAX 건 실패하면 멈춤 — 발신번호 미등록·솔라피 장애에 전원을 실패로 적지 않게
  *   - provider 호출 직전 opt_out_at 재확인 (큐 생성~발송 사이 철회 레이스)
  *   - 같은 phone 다중 구독행(지역+단지)은 이벤트당 1건만 발송, 로그는 전 행 기록
  *   - phone 은 콘솔·Actions 로그에 마스킹(+8210****5678)만 출력, notification_logs 엔 미저장
  *   - 솔라피 응답이 끊기거나 늦으면 failed 로 적고 다시 보내지 않는다(두 번 가는 것이 더 나쁘다)
  *   - 솔라피가 080 거부 번호라고 답하면 그 번호의 신청을 지운다 · 잔액 부족·열쇠 거절이면 그 회차를 멈추고 텔레그램
+ *
+ * 알려진 한계(2u 세션578 에 고치지 않기로 함):
+ *   - 080 으로 거부한 뒤 다시 신청하면 화면은 「마쳤습니다」인데 솔라피가 계속 막고, 다음 회차에 그 신청이 지워진다
+ *   - 080 번호는 솔라피 공용이라 문자를 받은 날부터 14일 안에 건 전화만 거부가 된다(전용 번호는 쓰지 않는다)
+ *   - 동의한 지 2년이 지나면 보내지만 않는다(재동의를 받는 길은 없다)
+ *   - 신청을 지웠다가 같은 번호로 다시 신청하면 옛 기록도 지워져 있어 같은 공고 문자가 한 번 더 갈 수 있다
+ *   - 솔라피 하루 발송 한도를 넘어도 2000 「발송대기」로 받아 두어 「보냄」으로 적힌다 — 켜기 전에 콘솔에서 한도가
+ *     MAX_SENDS_PER_RUN 이상인지 본다
  *
  * 위치가 scripts/ (collectors/ 밖)인 이유: audit-env-keys 3-way 와 _graceful-coverage 는
  *   scripts/collectors/ 만 스캔한다 (notify-telegram.mjs 관행). env 3-way 자동 가드 밖이므로
@@ -50,7 +64,7 @@
 import crypto from "node:crypto";
 import {
   loadEnv, getSupabase, log, logError, createReporter,
-  recordCollectorRun, selectAll, REGION_MAP, today,
+  recordCollectorRun, selectAll, sleep, REGION_MAP, today,
 } from "./collectors/_shared.mjs";
 import { sendTelegram } from "./notify-telegram.mjs";
 import { isOffName } from "./collectors/_same-complex.mjs";
@@ -58,12 +72,12 @@ import { isOffName } from "./collectors/_same-complex.mjs";
 loadEnv();
 
 const PHASE = "notify-subscribers";
-/** 접수 시작 D-0~+7 윈도우 (일). 주간 월요일 cron 이 "이번 주 청약 시작" 을 커버. */
+/** 접수 시작 윈도우 = 내일부터 이 날수 뒤까지 (일). 주간 cron 간격과 같아야 빠지거나 겹치는 날이 없다. */
 const WINDOW_DAYS = 7;
-/** 실행당 발송 상한 — 초과 = 조인 버그 의심, 발송 0건 + 경보 + exit 1. */
+/** 실행당 발송 상한 — 넘으면 먼저 신청한 사람부터 여기까지만. 매칭이 잘못돼도 한 회차 요금이 여기서 멈춘다. */
 const MAX_SENDS_PER_RUN = 100;
-/** 이벤트(공고) 1건당 대상 phone 상한 — 초과 = 매칭 버그 의심. */
-const EVENT_TARGET_MAX = 500;
+/** 연속으로 이만큼 실패하면 회차를 멈춘다. */
+const FAIL_STREAK_MAX = 5;
 /** 야간 전송 금지 (정보통신망법 §50): KST [8, 21) 밖이면 발송 보류. */
 const SEND_HOUR_MIN = 8;
 const SEND_HOUR_MAX = 21;
@@ -76,8 +90,11 @@ const CONSENT_YEARS = 2;
 const SMS_SUBJECT = "(광고) 미분양아파트 청약 알림";
 /** 솔라피 제한(EUC-KR 바이트): 제목 40 · 긴 문자 2000. */
 const LMS_MAX_BYTES = 2000;
-const SOLAPI_URL = "https://api.solapi.com/messages/v4/send-many/fast";
+const SOLAPI_BASE = "https://api.solapi.com";
+const SOLAPI_URL = `${SOLAPI_BASE}/messages/v4/send-many/fast`;
 const SOLAPI_TIMEOUT_MS = 15000;
+/** 긴 문자 한 통 값(원) — 표준 단가 45원 + 부가세 = 49.5 를 올림(https://solapi.com/pricing, 2026-12-25). 단가가 오르면 같이 고친다. */
+const LMS_PRICE_WON = 50;
 
 // ── 순수 함수 (테스트 대상) ─────────────────────────────────
 
@@ -105,7 +122,7 @@ export function addDays(ymd, days) {
 }
 
 /**
- * 접수 시작일이 [todayStr, todayStr+WINDOW_DAYS] 인 공고만 이벤트로 뽑는다.
+ * 접수 시작일이 (todayStr, todayStr+WINDOW_DAYS] — 내일부터 7일 뒤까지 — 인 공고만 이벤트로 뽑는다.
  * 접수 시작일 = 특별공급·1순위 중 "윈도우 안의 가장 이른 날짜" — 특공이 이미 지났어도
  * 1순위가 이번 주면 알린다 (리뷰 P2-3). 과거만 남은 공고는 절대 포함하지 않는다
  * (늦은 알림 0 보장 + 과거 984행 콜드스타트 차단).
@@ -121,7 +138,7 @@ export function pickEvents(rows, todayStr) {
   const byKey = new Map();
   for (const r of rows) {
     const inWindow = [r.special_receipt_bgnde, r.general_rank1_bgnde]
-      .filter((d) => d != null && d >= todayStr && d <= until)
+      .filter((d) => d != null && d > todayStr && d <= until)
       .sort();
     const receiptDate = inWindow[0] ?? null;
     if (!r.apartment_id || !r.house_manage_no || !receiptDate) continue;
@@ -211,8 +228,16 @@ export function rosterIds(events, subs) {
 }
 
 /**
- * 발송 단위 산출 — 같은 phone 이 다중 구독행(지역+단지)으로 같은 공고에 2회 매칭돼도
- * 발송은 1건. 로그는 매칭된 전 구독행에 기록한다 (dedup 이력 보존).
+ * 「이 사람에게 이 공고」의 열쇠 = 전화번호 + 공고번호. 공고번호가 없으면 단지 id 로 물러난다.
+ * @param {string} phone @param {string|null|undefined} houseNo @param {string} aptId
+ */
+export function noticeKey(phone, houseNo, aptId) {
+  return houseNo ? `${phone} ${houseNo}` : `${phone} apt:${aptId}`;
+}
+
+/**
+ * 발송 단위 산출 — 같은 phone 이 다중 구독행(지역+단지)이나 한 공고의 두 단지 행으로 2회 매칭돼도
+ * 발송은 1건. 로그는 매칭된 전 구독행에 한 줄씩 기록한다 (dedup 이력 보존).
  * @param {ReturnType<typeof matchPairs>} pairs
  * @returns {Array<{ phone: string, ev: ReturnType<typeof pickEvents>[number],
  *   subRows: Array<{ id: number, phone: string }> }>}
@@ -221,10 +246,11 @@ export function dedupeByPhone(pairs) {
   /** @type {Map<string, { phone: string, ev: any, subRows: Array<{ id: number, phone: string }> }>} */
   const byKey = new Map();
   for (const { sub, ev } of pairs) {
-    const key = `${sub.phone} ${ev.aptId} ${ev.houseNo}`;
+    const key = noticeKey(sub.phone, ev.houseNo, ev.aptId);
     const unit = byKey.get(key);
-    if (unit) unit.subRows.push({ id: sub.id, phone: sub.phone });
-    else byKey.set(key, { phone: sub.phone, ev, subRows: [{ id: sub.id, phone: sub.phone }] });
+    if (unit) {
+      if (!unit.subRows.some((r) => r.id === sub.id)) unit.subRows.push({ id: sub.id, phone: sub.phone });
+    } else byKey.set(key, { phone: sub.phone, ev, subRows: [{ id: sub.id, phone: sub.phone }] });
   }
   return [...byKey.values()];
 }
@@ -426,6 +452,56 @@ export async function sendSms(phone, text, env = process.env) {
 }
 
 /**
+ * 솔라피 조회 한 번. 200 이 아니면 던진다.
+ * @param {string} path @param {NodeJS.ProcessEnv} env @returns {Promise<any>}
+ */
+async function solapiGet(path, env) {
+  const res = await fetch(`${SOLAPI_BASE}${path}`, {
+    headers: { Authorization: solapiAuth(env.SOLAPI_API_KEY ?? "", env.SOLAPI_API_SECRET ?? "") },
+    signal: AbortSignal.timeout(SOLAPI_TIMEOUT_MS),
+  });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+/**
+ * 우리 발신번호를 080 으로 거부한 번호 전부(E.164) — https://solapi.com/developers/api/kisa-getBlacks
+ * 한 번에 20개씩이라 nextKey 가 없을 때까지 이어 받는다. 답의 꼴이 다르거나 쪽이 제자리를 돌면 던진다(반만 받고 보내지 않게).
+ * @returns {Promise<string[]>}
+ */
+export async function fetchRefusedPhones(env = process.env) {
+  /** @type {Set<string>} */
+  const phones = new Set();
+  /** @type {Set<string>} */
+  const seenKeys = new Set();
+  const query = new URLSearchParams({ type: "DENIAL", senderNumber: e164ToLocal(env.SOLAPI_SENDER ?? "") });
+  while (true) {
+    const body = await solapiGet(`/iam/v1/black?${query}`, env);
+    if (!Array.isArray(body?.blackList)) throw new Error("답을 알아볼 수 없음");
+    for (const b of body.blackList) {
+      if (typeof b?.recipientNumber !== "string") throw new Error("답에 수신번호가 없음");
+      phones.add(e164ToLocal(b.recipientNumber).replace(/^0/, "+82"));
+    }
+    if (!body.nextKey) return [...phones];
+    if (seenKeys.has(body.nextKey)) throw new Error("다음 쪽 열쇠가 되풀이됨");
+    seenKeys.add(body.nextKey);
+    query.set("startKey", body.nextKey);
+    await sleep(300); // 조회 창구는 5초에 20번까지(https://solapi.com/pricing Rate Limits)
+  }
+}
+
+/**
+ * 솔라피 잔액(원, 예치금 포함) — https://solapi.com/developers/api/getBalance
+ * 포인트(`point`)는 문자값으로 쓰이는지 문서에 분명하지 않아 세지 않는다(모자라다고 멈추는 쪽이 안전).
+ * @returns {Promise<number>}
+ */
+export async function fetchBalance(env = process.env) {
+  const body = await solapiGet("/cash/v1/balance", env);
+  if (typeof body?.balance !== "number") throw new Error("답을 알아볼 수 없음");
+  return body.balance;
+}
+
+/**
  * 시험 문자 한 통(`--test`) — 사장님 번호로 견본을 보낸다. DB 는 건드리지 않는다.
  * 거부 주소의 신청 번호 0 은 없는 신청이라, 눌러 보면 「이미 지워진 신청」이 나온다.
  * @param {boolean} previewOnly 글만 보여 주고 보내지 않음
@@ -456,6 +532,19 @@ async function sendTestMessage(previewOnly) {
   else logError(PHASE, `시험 문자 실패 — ${r.reason}`);
   return r.sent;
 }
+
+/**
+ * 많은 값을 200개씩 나눠 묻는다(주소 길이 한도).
+ * @param {any[]} values @param {(chunk: any[]) => Promise<any[]>} read @returns {Promise<any[]>}
+ */
+async function inChunks(values, read) {
+  const rows = [];
+  for (let i = 0; i < values.length; i += 200) rows.push(...(await read(values.slice(i, i + 200))));
+  return rows;
+}
+
+/** @param {unknown} err */
+const errText = (err) => (err instanceof Error ? err.message : String(err));
 
 // ── main ────────────────────────────────────────────────────
 
@@ -494,7 +583,32 @@ export async function main(argv = process.argv.slice(2)) {
     return;
   }
 
-  // 1. 이벤트 — 접수 시작 D-0~+7 (미래만)
+  /** 한 통도 보내지 않고 끝낸다 — 기록·텔레그램에 까닭을 남기고 exit 1. @param {string} why */
+  const stopBeforeSending = async (why) => {
+    logError(PHASE, `회차 멈춤 — ${why}. 발송 0건`);
+    await sendTelegram(`🚨 분양알림 멈춤 — ${why}. 이번 회차는 한 통도 보내지 않았습니다. 고친 뒤 접수일 전에 다시 돌려 주세요`);
+    rpt.fail(1);
+    await recordCollectorRun(PHASE, { ...rpt.summary(), errorMessage: `회차 멈춤: ${why}` });
+    process.exit(1);
+  };
+
+  // 0. 080 으로 거부한 번호의 신청부터 지운다 — 보낼 공고가 없는 주에도(개인정보 처리방침 3항)
+  let refused = 0;
+  if (live) {
+    try {
+      const phones = await fetchRefusedPhones();
+      for (let i = 0; i < phones.length; i += 200) {
+        const { data, error } = await sb.from("subscribers").delete().in("phone", phones.slice(i, i + 200)).select("id");
+        if (error) throw new Error(`신청 삭제 실패: ${error.message}`);
+        refused += data?.length ?? 0;
+      }
+    } catch (err) {
+      return stopBeforeSending(`080 거부 목록을 처리하지 못함(${errText(err)})`);
+    }
+    if (refused > 0) log(PHASE, `080 거부 번호의 신청 ${refused}건 삭제`);
+  }
+
+  // 1. 이벤트 — 접수 시작 내일~+7일 (미래만)
   const schedRows = await selectAll(
     (s) => s.from("presale_schedule_official")
       .select("id, apartment_id, house_manage_no, special_receipt_bgnde, general_rank1_bgnde, pblanc_url"),
@@ -503,7 +617,7 @@ export async function main(argv = process.argv.slice(2)) {
   );
   rpt.skip(schedRows.length); // 스캔 행 수 — 대상 0건 주간에도 skip>0 → monitor ②·⑤ 빈성공 오탐 차단
   const events = pickEvents(/** @type {any} */ (schedRows), todayStr);
-  log(PHASE, `일정 스캔 ${schedRows.length}행 → 윈도우(${todayStr}~+${WINDOW_DAYS}일) 이벤트 ${events.length}건`);
+  log(PHASE, `일정 스캔 ${schedRows.length}행 → 윈도우(${addDays(todayStr, 1)}~${addDays(todayStr, WINDOW_DAYS)}) 이벤트 ${events.length}건`);
 
   // 2. 활성 구독자
   const allSubs = /** @type {Array<{ id: number, phone: string, region: string|null, apartment_id: string|null, consent_source: string|null, consent_at: string|null }>} */ (
@@ -520,7 +634,9 @@ export async function main(argv = process.argv.slice(2)) {
   if (events.length === 0 || subs.length === 0) {
     log(PHASE, "이벤트 또는 구독자 0 — 발송 없음, 정상 종료");
     await sendTelegram(
-      `📨 분양알림(${mode}) — 일정 스캔 ${schedRows.length} · 이벤트 ${events.length} · 구독자 ${subs.length} · 발송 0${excluded && ` · ${excluded}`}`,
+      `📨 분양알림(${mode}) — 일정 스캔 ${schedRows.length} · 이벤트 ${events.length} · 구독자 ${subs.length} · 발송 0`
+      + (refused > 0 ? ` · 080 거부로 삭제 ${refused}` : "")
+      + (excluded && ` · ${excluded}`),
     );
     const result = rpt.summary();
     if (!noDb) await recordCollectorRun(PHASE, { ...result, errorMessage: excluded || undefined });
@@ -531,76 +647,66 @@ export async function main(argv = process.argv.slice(2)) {
   //   세션635 다: 단지 구독자의 apartment_id 도 같이 읽어 묶음 열쇠(complex_key)를 안다 — 이벤트 단지만 읽으면
   //   옛 카드 id 로 구독한 손님의 열쇠를 몰라 같은 묶음 공고를 놓친다. 200개씩 나눠 묻는다.
   //   aptById 에 이벤트 아닌 단지가 들어가도 matchPairs 는 ev.aptId 로만 찾으므로 무해.
-  const rosterIdList = rosterIds(events, subs);
-  /** @type {Array<{ id: string, name: string, region: string|null, complex_key: string|null }>} */
-  const aptRows = [];
-  for (let i = 0; i < rosterIdList.length; i += 200) {
-    const chunk = rosterIdList.slice(i, i + 200);
-    aptRows.push(
-      .../** @type {Array<{ id: string, name: string, region: string|null, complex_key: string|null }>} */ (
-        await selectAll((s) => s.from("apartments").select("id, name, region, complex_key").in("id", chunk), sb, "id")
-      ),
-    );
-  }
+  const aptRows = /** @type {Array<{ id: string, name: string, region: string|null, complex_key: string|null }>} */ (
+    await inChunks(rosterIds(events, subs), (chunk) => selectAll(
+      (s) => s.from("apartments").select("id, name, region, complex_key").in("id", chunk), sb, "id")));
   const aptById = new Map(aptRows.map((a) => [a.id, { name: a.name, region: a.region }]));
   const pairs = matchPairs(subs, events, aptById, makeBundleOf(aptRows));
 
-  // 4. 기존 로그 제외 (멱등키) — sent/pending/failed 재발송 금지, dry_run 은 live 승격 허용
-  const subIds = [...new Set(pairs.map((p) => p.sub.id))];
+  // 4. 이미 보낸 「전화번호 + 공고」 제외 — sent/pending/failed 재발송 금지, dry_run 은 live 승격 허용.
+  //   같은 번호의 신청 행을 전부 거쳐 본다 — 이번에 매칭된 행이 아니라 다른 행으로 보냈을 수 있다.
+  const matchedPhones = new Set(pairs.map((p) => p.sub.phone));
+  const phoneById = new Map(allSubs.filter((s) => matchedPhones.has(s.phone)).map((s) => [s.id, s.phone]));
   /** @type {Set<string>} */
   const blocked = new Set();
-  if (subIds.length > 0) {
-    const logs = await selectAll(
-      (s) => s.from("notification_logs")
-        .select("id, subscriber_id, apartment_id, house_manage_no, event_type, status")
-        .in("subscriber_id", subIds),
-      sb,
-      "id",
-    );
-    for (const l of /** @type {any[]} */ (logs)) {
-      const finalized = l.status === "sent" || l.status === "pending" || l.status === "failed";
-      if (finalized || (!live && l.status === "dry_run")) {
-        // dry_run 모드 재실행은 dry_run 행도 제외 — 주간 반복 재기록(잡음) 방지.
-        // 키에 event_type 포함 = DB UNIQUE 4열과 동일 (리뷰 P2-4 — 제2 이벤트 유형 교차 차단 방지)
-        blocked.add(`${l.subscriber_id} ${l.apartment_id} ${l.house_manage_no} ${l.event_type}`);
-      }
+  const logs = await inChunks([...phoneById.keys()], (chunk) => selectAll(
+    (s) => s.from("notification_logs")
+      .select("id, subscriber_id, apartment_id, house_manage_no, event_type, status")
+      .in("subscriber_id", chunk),
+    sb,
+    "id",
+  ));
+  for (const l of logs) {
+    if (l.event_type !== "receipt_start") continue; // 제2 이벤트 유형이 생겨도 서로 막지 않게 (리뷰 P2-4)
+    const finalized = l.status === "sent" || l.status === "pending" || l.status === "failed";
+    // dry_run 모드 재실행은 dry_run 행도 제외 — 주간 반복 재기록(잡음) 방지.
+    if (finalized || (!live && l.status === "dry_run")) {
+      blocked.add(noticeKey(phoneById.get(l.subscriber_id) ?? "", l.house_manage_no, l.apartment_id));
     }
   }
-  const fresh = pairs.filter(
-    (p) => !blocked.has(`${p.sub.id} ${p.ev.aptId} ${p.ev.houseNo} receipt_start`),
-  );
-  const units = dedupeByPhone(fresh);
-  log(PHASE, `매칭 ${pairs.length}쌍 → 신규 ${fresh.length}쌍 → 발송 단위 ${units.length}건 (phone dedupe)`);
+  const fresh = pairs.filter((p) => !blocked.has(noticeKey(p.sub.phone, p.ev.houseNo, p.ev.aptId)));
+  // 먼저 신청한 사람부터 — allSubs 는 신청 번호 순이라 번호마다 처음 나온 자리가 신청 차례다.
+  const order = new Map([...new Set(allSubs.map((s) => s.phone))].map((phone, i) => [phone, i]));
+  const allUnits = dedupeByPhone(fresh)
+    .sort((a, b) => (order.get(a.phone) ?? 0) - (order.get(b.phone) ?? 0));
+  const units = allUnits.slice(0, MAX_SENDS_PER_RUN);
+  const overCap = allUnits.length - units.length;
+  const capNote = overCap > 0 ? `상한 ${MAX_SENDS_PER_RUN}통을 넘어 못 보낸 ${overCap}건` : "";
+  log(PHASE, `매칭 ${pairs.length}쌍 → 신규 ${fresh.length}쌍 → 발송 단위 ${allUnits.length}건 (phone dedupe)${capNote && ` — ${capNote}`}`);
 
-  // 5. 폭주 가드 — 초과 시 발송 0건 (조인 버그로 전 구독자 × 전 단지 과금 폭탄 차단)
-  const perEvent = new Map();
-  for (const u of units) {
-    const k = `${u.ev.aptId} ${u.ev.houseNo}`;
-    perEvent.set(k, (perEvent.get(k) ?? 0) + 1);
-  }
-  const maxPerEvent = Math.max(0, ...perEvent.values());
-  if (units.length > MAX_SENDS_PER_RUN || maxPerEvent > EVENT_TARGET_MAX) {
-    const detail = `발송 단위 ${units.length}건(상한 ${MAX_SENDS_PER_RUN}) / 최대 이벤트 대상 ${maxPerEvent}건(상한 ${EVENT_TARGET_MAX})`;
-    logError(PHASE, `🚨 폭주 가드 발동 — ${detail}. 발송 0건, 수동 확인 필요`);
-    await sendTelegram(`🚨 분양알림 폭주 가드 — ${detail}. 발송 중단, 매칭 로직 점검 필요`);
-    rpt.fail(units.length);
-    const result = rpt.summary();
-    if (!noDb) await recordCollectorRun(PHASE, { ...result, errorMessage: `폭주 가드: ${detail}` });
-    process.exit(1);
+  // 5. 잔액 — 모자라면 한 통도 보내지 않는다
+  if (live && units.length > 0) {
+    const need = units.length * LMS_PRICE_WON;
+    let balance;
+    try {
+      balance = await fetchBalance();
+    } catch (err) {
+      return stopBeforeSending(`솔라피 잔액을 조회하지 못함(${errText(err)})`);
+    }
+    if (balance < need) {
+      return stopBeforeSending(`솔라피 잔액 부족 — ${units.length}통에 약 ${need}원이 드는데 ${balance}원 남음`);
+    }
   }
 
   // 6. 발송 직전 opt-out 재확인 (큐 생성~발송 사이 철회 레이스)
   const stillActive = new Set(
-    /** @type {any[]} */ (await selectAll(
-      (s) => s.from("subscribers").select("id").in("id", subIds).is("opt_out_at", null),
-      sb,
-      "id",
-    )).map((r) => r.id),
+    (await inChunks([...new Set(units.flatMap((u) => u.subRows.map((r) => r.id)))], (chunk) => selectAll(
+      (s) => s.from("subscribers").select("id").in("id", chunk).is("opt_out_at", null), sb, "id"))).map((r) => r.id),
   );
 
   // 7. 발송 루프
   const secret = process.env.SUBSCRIBERS_OPT_OUT_SECRET || null;
-  let sentCount = 0, failCount = 0, optedOut = 0, refused = 0, halt = "";
+  let sentCount = 0, failCount = 0, failStreak = 0, optedOut = 0, halt = "";
   /** @type {Set<string>} 이 회차에 080 거부로 지운 번호 */
   const removedPhones = new Set();
   for (const unit of units) {
@@ -636,6 +742,7 @@ export async function main(argv = process.argv.slice(2)) {
       if (error) throw new Error(`notification_logs upsert 실패: ${error.message}`);
     };
 
+    let failure = "";
     try {
       if (!live) {
         await writeLogs("dry_run", null);
@@ -661,25 +768,26 @@ export async function main(argv = process.argv.slice(2)) {
         sentCount++;
       } else if (r.refused) {
         // 080 으로 거부한 번호 — 번호를 갖고 있을 까닭이 없다. 발송 기록은 FK CASCADE 로 같이 지워진다.
-        const { error } = await sb.from("subscribers").delete().eq("phone", unit.phone);
+        const { data, error } = await sb.from("subscribers").delete().eq("phone", unit.phone).select("id");
         if (error) throw new Error(`080 거부 번호 삭제 실패: ${error.message}`);
         removedPhones.add(unit.phone);
         log(PHASE, `  [080 거부 → 신청 삭제] ${maskPhone(unit.phone)}`);
         rpt.skip(activeRows.length);
-        refused++;
+        refused += data?.length ?? 0;
       } else {
-        await writeLogs("failed", r.reason ?? "unknown");
-        logError(PHASE, `  [실패] ${maskPhone(unit.phone)} — ${r.reason}`);
-        rpt.fail(activeRows.length);
-        failCount++;
-        if (r.halt) { halt = r.halt; break; }
+        failure = r.reason ?? "unknown";
+        halt = r.halt ?? "";
+        await writeLogs("failed", failure);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logError(PHASE, `  [오류] ${maskPhone(unit.phone)} — ${msg}`);
-      rpt.fail(activeRows.length);
-      failCount++;
+      failure = errText(err);
     }
+    if (!failure) { failStreak = 0; continue; }
+    logError(PHASE, `  [실패] ${maskPhone(unit.phone)} — ${failure}`);
+    rpt.fail(activeRows.length);
+    failCount++;
+    if (++failStreak >= FAIL_STREAK_MAX && !halt) halt = `연속 ${failStreak}건 실패(마지막 까닭: ${failure})`;
+    if (halt) break;
   }
 
   // 8. 운영 요약 + 기록
@@ -692,10 +800,11 @@ export async function main(argv = process.argv.slice(2)) {
     + `매칭 ${pairs.length} · 신규 ${fresh.length} · ${live ? "발송" : "기록"} ${sentCount} · 실패 ${failCount}`
     + (optedOut > 0 ? ` · 철회제외 ${optedOut}` : "")
     + (refused > 0 ? ` · 080 거부로 삭제 ${refused}` : "")
+    + (capNote && ` · ${capNote}(오늘 다시 돌리면 이어서 나갑니다)`)
     + (excluded && ` · ${excluded}`),
   );
   const result = rpt.summary();
-  const note = [halt && `회차 멈춤: ${halt}`, excluded].filter(Boolean).join(" · ");
+  const note = [halt && `회차 멈춤: ${halt}`, capNote, excluded].filter(Boolean).join(" · ");
   if (!noDb) await recordCollectorRun(PHASE, { ...result, errorMessage: note || undefined });
   if (result.fail > 0) process.exit(1);
 }

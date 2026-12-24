@@ -31,7 +31,7 @@ const REGIONS = [
 
 /** 동의 칸 글 — 사장님이 확인하신 글자 그대로(2u 세션578). 광고 수신 동의는 개인정보 동의와 따로 받는다 */
 const PRIVACY_CONSENT_TEXT =
-  "(필수) 개인정보 수집·이용에 동의합니다. 휴대폰 번호와 관심 지역·단지를 알림 문자를 보내는 데 쓰고, 알림을 거부하면 바로 지웁니다.";
+  "(필수) 개인정보 수집·이용에 동의합니다. 휴대폰 번호와 관심 지역·단지를 알림 문자를 보내는 데 쓰고, 알림을 거부하면 바로 지웁니다(080 전화로 거부하시면 다음 월요일까지).";
 const AD_CONSENT_TEXT =
   "(필수) 광고성 정보 수신에 동의합니다. 분양 시작 알림을 문자로 받으며, 언제든지 무료로 거부할 수 있습니다.";
 
@@ -199,6 +199,9 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
           <span>{box.text}</span>
         </label>
       ))}
+      <p style={{ fontSize: F.xs, color: C.sub, margin: "0 0 12px", lineHeight: 1.5 }}>
+        동의하지 않으셔도 됩니다. 다만 알림 문자는 받으실 수 없습니다.
+      </p>
 
       <button
         type="submit"

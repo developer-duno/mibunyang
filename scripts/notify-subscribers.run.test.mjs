@@ -30,15 +30,23 @@ const A = "+821000000001";
 const B = "+821000000002";
 const C = "+821000000003";
 
-/** @param {any[]} subs @param {any[]} [logs] 있던 발송 기록 */
-function fakeDb(subs, logs = []) {
-  const subscribers = makeFakeSupabase(subs);
+/** @param {Record<string, any>} [o] */
+const notice = (o = {}) => ({
+  id: 1, apartment_id: "ah-1", house_manage_no: "2026000001",
+  special_receipt_bgnde: "2026-12-29", general_rank1_bgnde: null, pblanc_url: "https://www.applyhome.co.kr/x", ...o,
+});
+const apt = (/** @type {string} */ id, region = "서울") => ({ id, name: `예시마을 ${id}`, region, complex_key: id });
+
+/**
+ * @param {any[]} subs
+ * @param {{ notices?: any[], apts?: any[], logs?: any[], subsOpts?: any, onApartments?: () => void }} [o]
+ *   logs = 있던 발송 기록 · onApartments = 신청을 읽은 뒤·보내기 전에 끼어드는 일
+ */
+function fakeDb(subs, { notices = [notice()], apts = [apt("ah-1"), apt("ah-2")], logs = [], subsOpts = {}, onApartments } = {}) {
+  const subscribers = makeFakeSupabase(subs, subsOpts);
   const others = /** @type {Record<string, any>} */ ({
-    presale_schedule_official: makeFakeSupabase(/** @type {any} */ ([{
-      id: 1, apartment_id: "ah-1", house_manage_no: "2026000001",
-      special_receipt_bgnde: "2026-12-29", general_rank1_bgnde: null, pblanc_url: "https://www.applyhome.co.kr/x",
-    }])),
-    apartments: makeFakeSupabase(/** @type {any} */ ([{ id: "ah-1", name: "예시마을 1단지", region: "서울", complex_key: "K" }])),
+    presale_schedule_official: makeFakeSupabase(/** @type {any} */ (notices)),
+    apartments: makeFakeSupabase(/** @type {any} */ (apts)),
   });
   /** @type {any[]} */
   let logRows = [...logs];
@@ -46,20 +54,26 @@ function fakeDb(subs, logs = []) {
   return {
     from: (/** @type {string} */ t) => {
       if (t === "subscribers") return subscribers.from(t);
+      if (t === "apartments") onApartments?.();
       if (t !== "notification_logs") return others[t].from(t);
       logRows = logRows.filter((l) => alive().has(l.subscriber_id)); // ON DELETE CASCADE
       return {
         select: () => makeFakeSupabase(/** @type {any} */ (logRows)).from(t).select("*"),
         upsert: async (/** @type {any[]} */ rows) => {
           if (rows.some((r) => !alive().has(r.subscriber_id))) return { error: { message: "FK 위반" } };
+          // 진짜 표와 같게: UNIQUE 4칸이 같으면 고치고, 한 문장에 같은 열쇠가 두 번이면 거절한다
+          const key = (/** @type {any} */ r) => [r.subscriber_id, r.apartment_id, r.house_manage_no, r.event_type].join("|");
+          if (new Set(rows.map(key)).size < rows.length) return { error: { message: "ON CONFLICT 같은 행 두 번" } };
           for (const r of rows) {
-            logRows = logRows.filter((l) => l.subscriber_id !== r.subscriber_id || l.house_manage_no !== r.house_manage_no);
-            logRows.push({ id: r.subscriber_id, ...r });
+            const old = logRows.find((l) => key(l) === key(r));
+            if (old) Object.assign(old, r);
+            else logRows.push({ id: logRows.length + 1, ...r });
           }
           return { error: null };
         },
       };
     },
+    update: (/** @type {Record<string, any>} */ v, /** @type {number} */ id) => subscribers.from("subscribers").update(v).in("id", [id]),
     ids: () => subscribers.snapshot().map((r) => r.id),
     logs: () => logRows.filter((l) => alive().has(l.subscriber_id)).map((l) => [l.subscriber_id, l.channel, l.status]),
     logRows: () => logRows,
@@ -73,7 +87,35 @@ const solapi = (code) => ({
     ? { failedMessageList: [], messageList: [{ messageId: "M", statusCode: "2000", statusMessage: "정상 접수" }] }
     : { failedMessageList: [{ to: "x", statusCode: code, statusMessage: "사유" }], messageList: [] }),
 });
+/** 문자 보내기 창구 */
 const fetchMock = vi.fn();
+/** 조회 창구 둘(080 거부 목록 · 잔액) — 부른 주소가 lookups 에 남는다 */
+/** @type {string[]} */
+let lookups = [];
+/** @type {Array<any>} 거부 목록의 쪽들. 숫자 = HTTP 오류 */
+let blackPages = [];
+/** @type {any} 잔액 답. 숫자 = HTTP 오류 */
+let balanceReply = {};
+/** 거부 목록 한 쪽(공식 문서 예시 꼴) @param {string[]} phones @param {string|null} [nextKey] */
+const blackPage = (phones, nextKey = null) => ({
+  startKey: null, nextKey, limit: 20,
+  blackList: phones.map((p) => ({
+    handleKey: "IM01BL", type: "DENIAL", senderNumber: "01000000000", recipientNumber: p,
+    dateCreated: "2026-12-20T14:00:00.000Z", dateUpdated: "2026-12-20T14:00:00.000Z",
+  })),
+});
+const reply = (/** @type {any} */ v) => (typeof v === "number"
+  ? { status: v, json: async () => ({ errorCode: "InternalError", blackList: [], balance: 1e9 }) } // 본문이 멀쩡해 보여도 오류는 오류
+  : { status: 200, json: async () => v });
+const fakeFetch = async (/** @type {any} */ url, /** @type {any} */ init) => {
+  const u = new URL(String(url));
+  if (u.pathname === "/iam/v1/black") {
+    lookups.push(String(url));
+    return reply(blackPages[lookups.filter((l) => l.includes("/black")).length - 1]);
+  }
+  if (u.pathname === "/cash/v1/balance") { lookups.push(String(url)); return reply(balanceReply); }
+  return fetchMock(url, init);
+};
 /** 보낸 문자들 */
 const sentTo = () => fetchMock.mock.calls.map((c) => JSON.parse(c[1].body).messages[0].to);
 
@@ -92,7 +134,10 @@ beforeEach(() => {
   h.runs = [];
   h.telegram = [];
   fetchMock.mockReset();
-  vi.stubGlobal("fetch", fetchMock);
+  lookups = [];
+  blackPages = Array(9).fill(blackPage([]));
+  balanceReply = { balance: 240000, point: 3000, deposit: 0 };
+  vi.stubGlobal("fetch", fakeFetch);
   vi.spyOn(process, "exit").mockImplementation((code) => { throw new Error(`exit ${code}`); });
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-25T14:00:00+09:00") });
   for (const [k, v] of Object.entries({
@@ -144,7 +189,7 @@ describe("실발송 회차", () => {
     expect(await run(["--live"])).toBe(0);
     expect(h.sb.ids()).toEqual([3]);
     expect(h.sb.logs()).toEqual([[3, "sms", "sent"]]);
-    expect(h.telegram.at(-1)).toContain("080 거부로 삭제 1");
+    expect(h.telegram.at(-1)).toContain("080 거부로 삭제 2");
   });
 
   it.each(["1030", "2230"])("잔액 부족(%s)이면 회차를 멈추고 알린다 — 남은 사람은 시도한 적이 없는 채로 남는다", async (code) => {
@@ -191,6 +236,7 @@ describe("실발송 회차", () => {
       h.sb = fakeDb([sub(1, A)]);
       expect(await run(["--live"])).toBe(0);
       expect(fetchMock).not.toHaveBeenCalled();
+      expect(lookups).toEqual([]);
       expect(h.sb.logs()).toEqual([[1, "dry_run", "dry_run"]]);
     });
 
@@ -215,6 +261,243 @@ describe("실발송 회차", () => {
   });
 });
 
+const MON1 = new Date("2026-12-28T14:00:00+09:00");
+const MON2 = new Date("2027-01-04T14:00:00+09:00");
+
+describe("같은 사람에게 같은 공고는 한 통", () => {
+  /** 두 월요일 회차에 다 잡히는 공고 — 특별공급은 첫 주, 1순위는 다음 주 */
+  const spans = notice({ special_receipt_bgnde: "2027-01-04", general_rank1_bgnde: "2027-01-05" });
+  beforeEach(() => { fetchMock.mockResolvedValue(solapi("2000")); });
+
+  it("대조: 새 신청 없이 두 회차", async () => {
+    h.sb = fakeDb([sub(1, A)], { notices: [spans] });
+    vi.setSystemTime(MON1);
+    expect(await run(["--live"])).toBe(0);
+    vi.setSystemTime(MON2);
+    expect(await run(["--live"])).toBe(0);
+    expect(sentTo()).toEqual(["01000000001"]);
+  });
+
+  it("첫 회차 뒤 같은 번호가 지역을 달리해 또 신청", async () => {
+    vi.setSystemTime(MON1);
+    h.sb = fakeDb([sub(1, A)], { notices: [spans] });
+    expect(await run(["--live"])).toBe(0);
+    h.sb = fakeDb([sub(1, A), sub(2, A, { region: "서울특별시" })], { notices: [spans], logs: h.sb.logRows() });
+    vi.setSystemTime(MON2);
+    expect(await run(["--live"])).toBe(0);
+    expect(sentTo()).toEqual(["01000000001"]);
+  });
+
+  it("첫 회차에 보낸 신청 행이 이번엔 안 맞아도(다른 행으로만 맞음) 안 보낸다", async () => {
+    vi.setSystemTime(MON2);
+    h.sb = fakeDb([sub(1, A, { region: "부산광역시" }), sub(2, A)], {
+      notices: [spans],
+      logs: [{ id: 1, subscriber_id: 1, apartment_id: "ah-9", house_manage_no: "2026000001", event_type: "receipt_start", channel: "sms", status: "sent" }],
+    });
+    expect(await run(["--live"])).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("첫 회차 뒤 같은 공고의 단지 id 가 바뀜", async () => {
+    vi.setSystemTime(MON1);
+    h.sb = fakeDb([sub(1, A)], { notices: [spans] });
+    expect(await run(["--live"])).toBe(0);
+    h.sb = fakeDb([sub(1, A)], { notices: [{ ...spans, apartment_id: "ah-2" }], logs: h.sb.logRows() });
+    vi.setSystemTime(MON2);
+    expect(await run(["--live"])).toBe(0);
+    expect(sentTo()).toEqual(["01000000001"]);
+  });
+
+  it("한 공고가 단지 두 행에 붙음, 같은 회차", async () => {
+    h.sb = fakeDb([sub(1, A), sub(2, A, { region: "서울" })], { notices: [notice(), notice({ id: 2, apartment_id: "ah-2" })] });
+    expect(await run(["--live"])).toBe(0);
+    expect(sentTo()).toEqual(["01000000001"]);
+    expect(h.sb.logs()).toEqual([[1, "sms", "sent"], [2, "sms", "sent"]]);
+  });
+
+  it("공고가 다르면 각각 보낸다", async () => {
+    h.sb = fakeDb([sub(1, A)], { notices: [notice(), notice({ id: 2, house_manage_no: "2026000002" })] });
+    expect(await run(["--live"])).toBe(0);
+    expect(sentTo()).toHaveLength(2);
+  });
+
+  it("보내기 전에 pending 부터 적는다 — 보내다 죽어도 흔적이 남게", async () => {
+    h.sb = fakeDb([sub(1, A)]);
+    /** @type {any[]} */
+    let atSend = [];
+    fetchMock.mockImplementation(async () => { atSend = h.sb.logs(); return solapi("2000"); });
+    expect(await run(["--live"])).toBe(0);
+    expect(atSend).toEqual([[1, "sms", "pending"]]);
+  });
+
+  it.each(["pending", "sent", "failed"])("%s 로 남은 기록이 있으면 다시 보내지 않는다", async (status) => {
+    h.sb = fakeDb([sub(1, A)], {
+      logs: [{ id: 1, subscriber_id: 1, apartment_id: "ah-1", house_manage_no: "2026000001", event_type: "receipt_start", channel: "sms", status }],
+    });
+    expect(await run(["--live"])).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("080 거부 목록 — 회차 첫머리에 그 번호의 신청을 지운다", () => {
+  it("여러 쪽을 끝까지 받아 모두 지우고, 남은 사람에게만 보낸다", async () => {
+    blackPages = [blackPage(["01000000001"], "KEY2"), blackPage(["01000000002"])];
+    fetchMock.mockResolvedValue(solapi("2000"));
+    h.sb = fakeDb([sub(1, A), sub(2, A, { region: "부산" }), sub(3, B), sub(4, C)]);
+    expect(await run(["--live"])).toBe(0);
+    expect(h.sb.ids()).toEqual([4]);
+    expect(sentTo()).toEqual(["01000000003"]);
+    expect(lookups.slice(0, 2)).toEqual([
+      "https://api.solapi.com/iam/v1/black?type=DENIAL&senderNumber=01000000000",
+      "https://api.solapi.com/iam/v1/black?type=DENIAL&senderNumber=01000000000&startKey=KEY2",
+    ]);
+    expect(h.telegram.at(-1)).toContain("080 거부로 삭제 3");
+  });
+
+  it("보낼 공고가 없는 주에도 지운다", async () => {
+    blackPages = [blackPage(["01000000001"])];
+    h.sb = fakeDb([sub(1, A), sub(3, B)], { notices: [] });
+    expect(await run(["--live"])).toBe(0);
+    expect(h.sb.ids()).toEqual([3]);
+    expect(h.telegram.at(-1)).toContain("080 거부로 삭제 1");
+  });
+
+  it.each([
+    ["조회 실패", () => { blackPages = [500]; }],
+    ["둘째 쪽 실패", () => { blackPages = [blackPage(["01000000001"], "KEY2"), 429]; }],
+    ["모르는 꼴의 답", () => { blackPages = [{ ok: true }]; }],
+    ["쪽이 제자리를 돎", () => { blackPages = Array(9).fill(blackPage([], "SAME")); }],
+  ])("%s — 0통으로 멈추고 알린다(아무도 지우지 않는다)", async (_n, arrange) => {
+    arrange();
+    h.sb = fakeDb([sub(1, A), sub(3, B)]);
+    expect(await run(["--live"])).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.sb.ids()).toEqual([1, 3]);
+    expect(h.sb.logs()).toEqual([]);
+    expect(h.telegram.at(-1)).toContain("080 거부 목록을 처리하지 못함");
+    expect(h.runs[0]).toMatchObject({ fail: 1, errorMessage: expect.stringContaining("회차 멈춤: 080") });
+  });
+
+  it("신청을 지우지 못해도 0통으로 멈춘다", async () => {
+    blackPages = [blackPage(["01000000001"])];
+    h.sb = fakeDb([sub(1, A), sub(3, B)], { subsOpts: { failDeleteAtCall: 1 } });
+    expect(await run(["--live"])).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.telegram.at(-1)).toContain("신청 삭제 실패");
+  });
+
+  it.each([["--live", "--dry-run"], ["--dry-run"], []])("%s %s — 묻지도 지우지도 않는다", async (...argv) => {
+    blackPages = [blackPage(["01000000001"])];
+    h.sb = fakeDb([sub(1, A)]);
+    expect(await run(argv.filter(Boolean))).toBe(0);
+    expect(lookups).toEqual([]);
+    expect(h.sb.ids()).toEqual([1]);
+  });
+
+  it("보내다가 080 거부로 지운 번호는 같은 회차의 다음 공고도 건너뛴다", async () => {
+    h.sb = fakeDb([sub(1, A)], { notices: [notice(), notice({ id: 2, house_manage_no: "2026000002" })] });
+    fetchMock.mockResolvedValue(solapi("1061"));
+    expect(await run(["--live"])).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("상한 · 잔액 · 연속 실패", () => {
+  /** 신청 n 명. 번호 = 010-0000-0101 부터 @param {number} n */
+  const many = (n) => Array.from({ length: n }, (_, i) => sub(i + 1, `+82100000${String(101 + i).padStart(4, "0")}`));
+
+  it("100통이 넘으면 먼저 신청한 사람부터 100통 · 못 보낸 수를 남기고, 다시 돌리면 이어서 보낸다", async () => {
+    // 21명 × 공고 5개 = 105건
+    const notices = Array.from({ length: 5 }, (_, i) => notice({ id: i + 1, house_manage_no: `202600000${i}` }));
+    h.sb = fakeDb(many(21).reverse(), { notices });
+    fetchMock.mockResolvedValue(solapi("2000"));
+    expect(await run(["--live"])).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(100);
+    expect(new Set(sentTo()).size).toBe(20);
+    expect(sentTo()).not.toContain("01000000121"); // 마지막에 신청한 사람
+    expect(h.runs[0].errorMessage).toBe("상한 100통을 넘어 못 보낸 5건");
+    expect(h.telegram.at(-1)).toContain("상한 100통을 넘어 못 보낸 5건");
+    expect(await run(["--live"])).toBe(0);
+    expect(sentTo().slice(100)).toEqual(Array(5).fill("01000000121"));
+    expect(h.runs[1].errorMessage).toBeUndefined();
+  });
+
+  it("꼭 100통이면 못 보낸 말이 없다", async () => {
+    h.sb = fakeDb(many(100));
+    fetchMock.mockResolvedValue(solapi("2000"));
+    expect(await run(["--live"])).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(100);
+    expect(h.runs[0].errorMessage).toBeUndefined();
+  });
+
+  it("잔액이 보낼 수만큼(한 통 50원) 있으면 보내고, 1원이라도 모자라면 0통으로 멈추고 알린다", async () => {
+    fetchMock.mockResolvedValue(solapi("2000"));
+    balanceReply = { balance: 149, point: 9999 };
+    h.sb = fakeDb(many(3));
+    expect(await run(["--live"])).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.sb.logs()).toEqual([]);
+    expect(h.telegram.at(-1)).toContain("솔라피 잔액 부족 — 3통에 약 150원이 드는데 149원 남음");
+    expect(h.runs[0].errorMessage).toContain("잔액 부족");
+    balanceReply = { balance: 150, point: 0 };
+    expect(await run(["--live"])).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([["HTTP 오류", 500], ["모르는 꼴의 답", { point: 3000 }]])("잔액 조회 %s — 0통으로 멈추고 알린다", async (_n, r) => {
+    balanceReply = r;
+    h.sb = fakeDb(many(2));
+    expect(await run(["--live"])).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.sb.logs()).toEqual([]);
+    expect(h.telegram.at(-1)).toContain("잔액을 조회하지 못함");
+  });
+
+  it.each([
+    ["발신번호 미등록(1062)", solapi("1062")],
+    ["HTTP 429", reply(429)],
+    ["HTTP 500", reply(500)],
+  ])("%s 가 5번 이어지면 멈추고 알린다 — 시도하지 않은 사람은 기록이 없다", async (_n, r) => {
+    h.sb = fakeDb(many(8));
+    fetchMock.mockResolvedValue(r);
+    expect(await run(["--live"])).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(h.sb.logs()).toEqual([1, 2, 3, 4, 5].map((id) => [id, "sms", "failed"]));
+    expect(h.telegram.some((t) => t.includes("멈춤") && t.includes("연속 5건 실패"))).toBe(true);
+    expect(h.runs[0]).toMatchObject({ fail: 5, errorMessage: expect.stringContaining("연속 5건 실패") });
+    // 고친 뒤 다시 돌리면 남은 셋에게만
+    fetchMock.mockReset().mockResolvedValue(solapi("2000"));
+    expect(await run(["--live"])).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("사이에 한 통이라도 가면 처음부터 다시 센다", async () => {
+    h.sb = fakeDb(many(9));
+    let n = 0;
+    fetchMock.mockImplementation(async () => (++n === 5 ? solapi("2000") : solapi("1062")));
+    expect(await run(["--live"])).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(9);
+    expect(h.telegram.some((t) => t.includes("멈춤"))).toBe(false);
+  });
+});
+
+describe("마지막 순간의 막음", () => {
+  it("--live --dry-run 은 스위치·열쇠가 다 있어도 보내지도 적지도 않는다", async () => {
+    h.sb = fakeDb([sub(1, A)]);
+    expect(await run(["--live", "--dry-run"])).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.sb.logs()).toEqual([]);
+    expect(h.runs).toEqual([]);
+  });
+
+  it("신청을 읽은 뒤 거부한 사람은 보내기 직전에 빠진다", async () => {
+    h.sb = fakeDb([sub(1, A), sub(2, B)], { onApartments: () => { h.sb.update({ opt_out_at: "2026-12-25T05:00:00Z" }, 1).then(() => {}); } });
+    fetchMock.mockResolvedValue(solapi("2000"));
+    expect(await run(["--live"])).toBe(0);
+    expect(sentTo()).toEqual(["01000000002"]);
+  });
+});
+
 describe("시험 문자 한 통(--test)", () => {
   beforeEach(() => {
     h.sb = { from: () => { throw new Error("시험 문자는 DB 를 건드리지 않는다"); } };
@@ -226,6 +509,7 @@ describe("시험 문자 한 통(--test)", () => {
     fetchMock.mockResolvedValue(solapi("2000"));
     expect(await run(["--test", "--live"])).toBe(0);
     expect(sentTo()).toEqual(["01000000009"]);
+    expect(lookups).toEqual([]); // 거부 목록을 받아 지우는 것은 회차에서만
     const text = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].text;
     expect(text.split("\n")[0]).toBe("(광고) 미분양아파트");
     expect(text).toMatch(/\/stop\/0-[0-9a-f]{32}\n/);

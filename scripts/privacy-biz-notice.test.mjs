@@ -65,7 +65,9 @@ describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
     const sec2 = privacyHtml.slice(privacyHtml.indexOf("<h2>2."), privacyHtml.indexOf("<h2>3."));
     expect(sec2).toContain("문자(광고성 정보)");
     const sec3 = privacyHtml.slice(privacyHtml.indexOf("<h2>3."), privacyHtml.indexOf("<h2>4."));
-    expect(sec3).toContain("080-500-4233");
+    // 080 은 14일 안에 걸어야 적용되고 다음 회차에 지워진다 — 「언제든지」는 문자 속 주소에만 붙는다
+    expect(sec3).toContain("080-500-4233</strong>은 문자를 받은 날부터 14일 안에 걸어야 거부가 적용되며, 전화로 거부한 번호는 다음 발송 회차(매주 월요일)에 문자를 보내기 전에 삭제합니다.");
+    expect(sec3).toContain("「알림 그만 받기」 주소</strong>에서 언제든지 직접 거부할 수 있으며, 이때 번호를 바로 삭제합니다.");
   });
 
   it("5항에 문자를 보내는 솔라피(주)와 맡기는 정보·하는 일이 있다 (2u 세션578)", () => {
