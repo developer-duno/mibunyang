@@ -29,6 +29,9 @@
  *   표의 종류는 `complex_src`(입주 후 sale · 입주 전 presale · 모름이면 있는 쪽, 연결 없으면 null — 계획서 B6)
  * - 동네 사실: 같은 법정동·같은 면적 매매(나이 제한 없음) ≥ 1 이면 저장 · age_gap_years = 우리 연도 − 그 집들 건축년도 중앙값(양수 = 그 집들이 오래됨)
  * - 우리 단지 거래를 동네 표본에서 빼지 않는다(사실대로)
+ * - 같은 동 최근 6개월 매매 건수(세션 578 · 👤 2026-12-25 「동네 실거래 수로 바꾸기」) = `dongSale6m`: 같은 법정동 매매만 ·
+ *   면적·연식 거르지 않음(대표 면적이 없는 단지도 센다) · 기간은 달이 아니라 **날짜**(KST 오늘에서 6개월 전 그날부터).
+ *   0건은 「그 시군구 매매 자료가 창 안에 있을 때」만 0 — 자료가 없거나 못 믿으면 null(화면이 「신고된 거래 없음」을 지어내지 않게)
  *
  * ⚠️ `_` 접두 = 라이브러리(DB 접근 0). 시각은 인자(`now`)로 받는다.
  */
@@ -43,6 +46,8 @@ export const PEER_YEARS = 10;
 export const MIN_DEALS = 3;
 /** 비교 기간(개월) — 재료(trade_deals)를 이 기간으로 읽는다. */
 export const CMP_MONTHS = 12;
+/** 같은 동 매매 건수(dong_sale_6m)의 기간(개월) — 재료(CMP_MONTHS)보다 짧아야 한다. */
+export const DONG_SALE_MONTHS = 6;
 
 /**
  * 중앙값 — `trade-stats.mjs median` 과 **같은 정의**(짝수면 두 가운데 평균을 반올림). 그 함수를 import 하지 않는 이유:
@@ -69,12 +74,13 @@ function medianRaw(arr) {
 }
 
 /**
- * @typedef {{ trade_type: string; area: number; price: number; deal_month: string; build_year?: number | null;
+ * @typedef {{ trade_type: string; area: number; price: number; deal_month: string; deal_day?: number | null; umd_nm?: string | null; build_year?: number | null;
  *   cancel_date?: string | null; contract_type?: string | null; sgg_cd?: string; umd_cd?: string | null }} ScopeDeal
  * @typedef {{ link_kind: "apt_seq" | "presale"; link_key: string }} ScopeLink
  * @typedef {{ id: string; area: number | null | undefined; completion: unknown; bjd_code?: string | null }} ScopeApt
  * @typedef {{ links: readonly ScopeLink[]; dealsByAptSeq: Map<string, ScopeDeal[]>; dealsByPresaleKey: Map<string, ScopeDeal[]>;
- *   saleByUmd: Map<string, ScopeDeal[]>; now: Date }} ScopeCtx
+ *   saleByUmd: Map<string, ScopeDeal[]>; saleLatestBySgg: Map<string, string>; droppedKeys: readonly string[]; now: Date }} ScopeCtx
+ * @typedef {{ n: number; dong: string | null }} DongSale6m
  * @typedef {{ area: number; n: number; min: number; median: number | null; max: number; last_month: string }} AreaRow
  * @typedef {{ n: number; min: number; median: number | null; max: number; build_year_min: number | null; build_year_max: number | null;
  *   age_gap_years: number | null; peer_n: number; peer_median: number | null }} DongFact
@@ -83,7 +89,8 @@ function medianRaw(arr) {
  *   cmp_min: number | null; cmp_max: number | null;
  *   complex_jeonse_rate: number | null; complex_jeonse_n: number | null; complex_sale_n: number | null; complex_area: number | null;
  *   complex_jeonse_min: number | null; complex_jeonse_max: number | null;
- *   complex_table: AreaRow[]; complex_jeonse_table: AreaRow[]; complex_src: "sale" | "presale" | null; dong_fact: DongFact | null }} ScopeCols
+ *   complex_table: AreaRow[]; complex_jeonse_table: AreaRow[]; complex_src: "sale" | "presale" | null; dong_fact: DongFact | null;
+ *   dong_sale_6m: DongSale6m | null }} ScopeCols
  */
 
 /** 해제되지 않은 정상 거래인가. @param {ScopeDeal} d */
@@ -136,7 +143,66 @@ export function areaTable(deals) {
 }
 
 /**
- * 단지 하나의 새 칸 12개 + 진단(칸에는 안 넣음).
+ * 계약일 "YYYYMMDD" — 일이 비었거나 그 달에 없는 날이면 **그 달 1일**로 본다(지시서 세션 578).
+ * 그래서 창이 시작되는 달의 날짜 모르는 거래는 (창이 1일에 시작하지 않는 한) 빠진다 — 모르는 것을 6개월 안이라 부풀리지 않는다.
+ * @param {ScopeDeal} d
+ */
+export function dealYmd(d) {
+  const ym = String(d.deal_month);
+  const day = Number(d.deal_day ?? NaN);
+  const last = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(4, 6)), 0)).getUTCDate();
+  return `${ym}${Number.isInteger(day) && day >= 1 && day <= last ? String(day).padStart(2, "0") : "01"}`;
+}
+
+/**
+ * 6개월 창의 첫날 "YYYYMMDD"(그날 포함) — 한국 날짜 기준. 6개월 전 달에 그 날이 없으면 그 달 말일(8/31 → 2/28).
+ * 예: 한국 2026-12-25 → "20260625".
+ * @param {Date} now
+ */
+export function dongSaleCutoff(now) {
+  const kst = new Date(now.getTime() + 9 * 3600000);
+  const y = kst.getUTCFullYear();
+  const m = kst.getUTCMonth() - DONG_SALE_MONTHS;
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(kst.getUTCDate(), last))).toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+/**
+ * 같은 법정동 최근 6개월 아파트 매매 실거래 건수와 동 이름(세션 578).
+ * null(모름) = 법정동코드가 10자리 숫자가 아님 · 그 시군구 매매가 창 안에 한 건도 없음(수집이 빈 것과 못 가른다) ·
+ *   그 시군구 매매의 창 안 달이 완성 batch 없이 빠졌음(`droppedKeys` = "시군구|YYYYMM|sale" — 일부만 센 수를 내지 않는다).
+ * 동 이름 = 그 법정동의 가장 최근 거래 `umd_nm`(창 안에 없으면 12개월 재료에서 · 그래도 없으면 null).
+ * 한계: 시군구 코드가 바뀐 곳은 우리 bjd_code 와 거래 코드가 어긋난 동안 null 이거나 옛 코드 몫이 빠진다(dong_fact 와 같다).
+ * @param {string | null | undefined} bjdCode
+ * @param {Pick<ScopeCtx, "saleByUmd" | "saleLatestBySgg" | "droppedKeys" | "now">} ctx
+ * @returns {DongSale6m | null}
+ */
+export function dongSale6m(bjdCode, ctx) {
+  const bjd = String(bjdCode ?? "");
+  if (!/^\d{10}$/.test(bjd)) return null;
+  const sgg = bjd.slice(0, 5);
+  const cutoff = dongSaleCutoff(ctx.now);
+  if ((ctx.saleLatestBySgg.get(sgg) ?? "") < cutoff) return null;
+  const dropped = ctx.droppedKeys.some((k) => {
+    const [s, ym, type] = k.split("|");
+    return s === sgg && type === "sale" && ym >= cutoff.slice(0, 6);
+  });
+  if (dropped) return null;
+
+  let n = 0;
+  let dong = null;
+  let dongAt = "";
+  for (const d of ctx.saleByUmd.get(bjd) ?? []) {
+    const at = dealYmd(d);
+    if (d.trade_type === "sale" && isValidDeal(d) && at >= cutoff) n++;
+    const name = String(d.umd_nm ?? "").trim();
+    if (name && at > dongAt) { dong = name; dongAt = at; }
+  }
+  return { n, dong };
+}
+
+/**
+ * 단지 하나의 새 칸 19개 + 진단(칸에는 안 넣음).
  * @param {ScopeApt} apt
  * @param {ScopeCtx} ctx
  * @returns {{ cols: ScopeCols; diag: { presale_n_if_moved_in: number | null; sale_same_n: number | null; moved_in: boolean } }}
@@ -179,6 +245,7 @@ export function computeScopeStats(apt, ctx) {
     // complex_table 은 T1 이 안 돼도 연결만 있으면 채운다(사실 표시용 · 판정은 cmp_scope) — 그 표의 종류를 complex_src 에 적는다
     // (보완 F8 · 계획서 B6: 입주 전 T2 면 cmp_src 는 sale(동네 매매)인데 표는 분양권이라 cmp_src 로는 표 종류를 알 수 없다)
     complex_table: areaTable(src), complex_jeonse_table: areaTable(jeonse), complex_src: ctx.links.length ? srcKind : null, dong_fact: null,
+    dong_sale_6m: dongSale6m(apt.bjd_code, ctx), // 면적과 무관 — 대표 면적이 없는 단지도 센다
   };
 
   if (A != null) {
@@ -246,6 +313,7 @@ export function computeScopeStats(apt, ctx) {
 /**
  * 새 칸이 전부 비었는가 — trade-stats 의 "모든 값 null 이면 건너뜀" 에 AND 로 덧붙인다(계획서 허용 ③).
  * complex_area 는 보지 않는다 — 면적만 있고 다른 칸이 다 비면 빈 것으로 본다(행을 새로 만들지 않게 · 세션650).
+ * dong_sale_6m 은 0건도 값이다 — 다른 칸이 다 비어도 행을 남겨야 화면이 「신고된 거래 없음」을 말한다(세션 578).
  * @param {ScopeCols | null | undefined} cols
  * @returns {boolean}
  */
@@ -253,15 +321,18 @@ export function scopeColsEmpty(cols) {
   if (!cols) return true;
   return (cols.cmp_scope == null || cols.cmp_scope === "none")
     && cols.dong_fact == null
+    && cols.dong_sale_6m == null
     && (!cols.complex_table || cols.complex_table.length === 0)
     && (!cols.complex_jeonse_table || cols.complex_jeonse_table.length === 0)
     && cols.complex_jeonse_rate == null;
 }
 
 /**
- * trade_deals 행 → 계산용 지도 셋. 분양권 열쇠는 묶기와 **같은 함수**(`_trade-links.mjs presaleKeyOf`)로 만든다.
+ * trade_deals 행 → 계산용 지도 넷. `saleLatestBySgg` = 시군구 → 가장 늦은 매매 계약일("YYYYMMDD", 해제 포함) — 「그 시군구 매매 자료가
+ * 있나」를 단지마다 훑지 않고 답한다. 법정동코드(umd_cd)가 빈 매매는 동별로 셀 수 없으니 「자료 있음」의 근거로도 쓰지 않는다.
+ * 분양권 열쇠는 묶기와 **같은 함수**(`_trade-links.mjs presaleKeyOf`)로 만든다.
  * @param {readonly any[]} deals
- * @returns {{ dealsByAptSeq: Map<string, ScopeDeal[]>; dealsByPresaleKey: Map<string, ScopeDeal[]>; saleByUmd: Map<string, ScopeDeal[]> }}
+ * @returns {Pick<ScopeCtx, "dealsByAptSeq" | "dealsByPresaleKey" | "saleByUmd" | "saleLatestBySgg">}
  */
 export function indexDeals(deals) {
   /** @type {Map<string, ScopeDeal[]>} */
@@ -270,12 +341,18 @@ export function indexDeals(deals) {
   const dealsByPresaleKey = new Map();
   /** @type {Map<string, ScopeDeal[]>} */
   const saleByUmd = new Map();
+  /** @type {Map<string, string>} */
+  const saleLatestBySgg = new Map();
   /** @param {Map<string, ScopeDeal[]>} m @param {string} k @param {ScopeDeal} d */
   const push = (m, k, d) => { const l = m.get(k); if (l) l.push(d); else m.set(k, [d]); };
   for (const d of deals) {
     if ((d.trade_type === "sale" || d.trade_type === "jeonse") && d.apt_seq) push(dealsByAptSeq, d.apt_seq, d);
     if (d.trade_type === "presale") push(dealsByPresaleKey, presaleKeyOf(d), d);
-    if (d.trade_type === "sale" && d.sgg_cd && d.umd_cd) push(saleByUmd, `${d.sgg_cd}${d.umd_cd}`, d);
+    if (d.trade_type === "sale" && d.sgg_cd && d.umd_cd) {
+      push(saleByUmd, `${d.sgg_cd}${d.umd_cd}`, d);
+      const at = dealYmd(d);
+      if (at > (saleLatestBySgg.get(d.sgg_cd) ?? "")) saleLatestBySgg.set(d.sgg_cd, at);
+    }
   }
-  return { dealsByAptSeq, dealsByPresaleKey, saleByUmd };
+  return { dealsByAptSeq, dealsByPresaleKey, saleByUmd, saleLatestBySgg };
 }

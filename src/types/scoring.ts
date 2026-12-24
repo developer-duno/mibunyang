@@ -91,6 +91,11 @@ export interface Apt {
   complexJeonseN?: number | null;
   complexSaleN?: number | null;
   /**
+   * 같은 법정동 최근 6개월 아파트 매매 실거래 건수와 동 이름(세션 578) — `dongFact` 처럼 상세 전용.
+   * `n: 0` = 신고된 거래 없음 · null = 모름(그 시군구 자료가 없거나 덜 받음 → 화면은 건수를 말하지 않는다).
+   */
+  dongSale6m?: { n: number; dong: string | null } | null;
+  /**
    * 시세 비교 범위 좁히기 라(세션609) — 시세 탭 **상세 전용** 3칸(VIEW 20261007000000 끝 3줄).
    * 목록 JSON 에는 없고 상세 버킷(`apartments-detail-16-N.json`)·라이브 API 에만 온다 — 옛 캐시·목록에서는 undefined.
    * - `dongFact`: 같은 동·같은 평수 매매(나이 제한 없음) 사실. `age_gap_years` = 이 단지 연도 − 그 집들 건축년도

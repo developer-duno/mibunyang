@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as scopeMod from "./_trade-scope.mjs";
 import {
-  computeScopeStats, median, areaTable, scopeColsEmpty, indexDeals, isValidDeal, isMarketJeonse, sameAreaExact,
+  computeScopeStats, median, areaTable, scopeColsEmpty, indexDeals, isValidDeal, isMarketJeonse, sameAreaExact, dongSale6m, dongSaleCutoff, dealYmd,
   PER_M2_TOL_M2, PEER_YEARS, MIN_DEALS, CMP_MONTHS,
 } from "./_trade-scope.mjs";
 import { median as tradeStatsMedian } from "./trade-stats.mjs";
@@ -36,7 +36,8 @@ const run = (r, a = {}) => {
   const saleByUmd = new Map([["4100010100", r.dong ?? []]]);
   return computeScopeStats(
     { id: "x", area: a.area === undefined ? 84.9 : a.area, completion: a.completion === undefined ? "202001" : a.completion, bjd_code: "4100010100" },
-    { links, dealsByAptSeq, dealsByPresaleKey, saleByUmd, now: NOW },
+    // 6개월 매매 건수의 시군구 자료는 비워 둔다(그 칸은 아래 dongSale6m 묶음이 indexDeals 로 따로 시험한다)
+    { links, dealsByAptSeq, dealsByPresaleKey, saleByUmd, saleLatestBySgg: new Map(), droppedKeys: [], now: NOW },
   );
 };
 
@@ -291,7 +292,7 @@ describe("대조군 픽스처 표본 값 고정(T1 매매 · T1 ㎡당 · T2 · 
   const scope = (id, area) => {
     const a = APTS.find((/** @type {any} */ x) => x.id === id);
     const links = desired.filter((l) => l.apartment_id === id && l.status === "active");
-    return computeScopeStats({ id, area, completion: a.completion, bjd_code: a.bjd_code }, { links, ...idx, now: NOW }).cols;
+    return computeScopeStats({ id, area, completion: a.completion, bjd_code: a.bjd_code }, { links, ...idx, droppedKeys: [], now: NOW }).cols;
   };
 
   // 세션651: 같은 면적이 "정확히 같음"이 되면서 대표 면적을 픽스처 거래의 실제 면적으로 준다(옛 84.9 는 10㎡ 폭 시절 근사값).
@@ -397,5 +398,95 @@ describe("실거래 범위 cmp_min·cmp_max·complex_jeonse_min·complex_jeonse_
     expect([two.complex_jeonse_min, two.complex_jeonse_max, two.complex_jeonse_rate]).toEqual([58000, 61000, null]);
     const zero = run({ seq: sale3 }).cols;
     expect([zero.complex_jeonse_min, zero.complex_jeonse_max, zero.complex_jeonse_n]).toEqual([null, null, 0]);
+  });
+});
+
+// 세션 578(👤 2026-12-25 「동네 실거래 수로 바꾸기」) — 같은 법정동 최근 6개월 아파트 매매 실거래 건수
+describe("dongSale6m — 같은 동 최근 6개월 매매 건수 · 모름과 0건을 가른다", () => {
+  const AT = new Date("2026-12-25T03:00:00Z"); // 한국 2026-12-25 12시 → 창 첫날 2026-06-25
+  const BJD = "4100010100";
+  /** @param {string} ymd @param {Partial<import("./_trade-scope.mjs").ScopeDeal>} [o] */
+  const on = (ymd, o = {}) => D({ deal_month: ymd.slice(0, 6), deal_day: Number(ymd.slice(6)), umd_nm: "장안동", ...o });
+  /** @param {any[]} deals @param {{ droppedKeys?: string[]; bjd?: string | null; now?: Date }} [o] */
+  const calc = (deals, o = {}) =>
+    dongSale6m(o.bjd === undefined ? BJD : o.bjd, { ...indexDeals(deals), droppedKeys: o.droppedKeys ?? [], now: o.now ?? AT });
+
+  it("창 첫날(6개월 전 그날)은 넣고 하루 앞은 뺀다", () => {
+    expect(calc([on("20260625"), on("20261201")])).toEqual({ n: 2, dong: "장안동" });
+    expect(calc([on("20260624"), on("20261201")])).toEqual({ n: 1, dong: "장안동" });
+  });
+
+  it.each([
+    ["2026-12-25T03:00:00Z", "20260625"],
+    ["2026-12-24T15:00:00Z", "20260625"], // 한국은 이미 25일 0시
+    ["2026-12-24T14:59:59Z", "20260624"], // 한국 24일 23:59
+    ["2027-03-10T03:00:00Z", "20260910"], // 해를 넘김
+    ["2026-08-31T03:00:00Z", "20260228"], // 그 달에 31일이 없으면 말일
+  ])("창 첫날은 한국 날짜로 — %s → %s", (now, want) => {
+    expect(dongSaleCutoff(new Date(now))).toBe(want);
+  });
+
+  it("계약일이 비었거나 그 달에 없는 날이면 그 달 1일로 본다", () => {
+    for (const bad of [null, undefined, 0, -3, 32, 12.5, NaN]) expect(dealYmd(D({ deal_month: "202606", deal_day: bad }))).toBe("20260601");
+    expect(dealYmd(D({ deal_month: "202606", deal_day: 31 }))).toBe("20260601"); // 6월은 30일까지
+    expect(dealYmd(D({ deal_month: "202606", deal_day: 30 }))).toBe("20260630");
+    // 창이 6/25 에 시작하면 날짜 모르는 6월 거래는 빠지고 7월 거래는 들어간다
+    expect(calc([on("20261201"), on("20260630", { deal_day: null }), on("20260730", { deal_day: null })])?.n).toBe(2);
+  });
+
+  it("해제 거래 · 분양권 · 전세 · 다른 동 · 다른 시군구는 세지 않는다", () => {
+    const ok = on("20261101");
+    expect(calc([ok, on("20261102", { cancel_date: "26.11.20" })])?.n).toBe(1);
+    expect(calc([ok, on("20261102", { trade_type: "presale" })])?.n).toBe(1);
+    expect(calc([ok, on("20261102", { trade_type: "jeonse" })])?.n).toBe(1);
+    expect(calc([ok, on("20261102", { umd_cd: "10200" })])?.n).toBe(1);
+    expect(calc([ok, on("20261102", { sgg_cd: "41001" })])?.n).toBe(1);
+  });
+
+  it("면적·연식을 거르지 않고, 대표 면적이 없는 단지도 같은 수를 받는다", () => {
+    const deals = [on("20261101", { area: 39.6, build_year: 1988 }), on("20261102", { area: 164.9 }), on("20261103", { build_year: null })];
+    for (const area of [84.9, null]) {
+      const r = computeScopeStats(
+        { id: "x", area, completion: "202001", bjd_code: BJD },
+        { links: [], ...indexDeals(deals), droppedKeys: [], now: AT },
+      );
+      expect(r.cols.dong_sale_6m).toEqual({ n: 3, dong: "장안동" });
+    }
+  });
+
+  it("0건 = 같은 시군구 다른 동에 창 안 매매가 있을 때만 — 이름은 12개월 재료에서", () => {
+    const other = on("20261101", { umd_cd: "10200", umd_nm: "옆동" });
+    expect(calc([other])).toEqual({ n: 0, dong: null }); // 이 동 거래가 아예 없으면 이름도 모름
+    expect(calc([other, on("20260301")])).toEqual({ n: 0, dong: "장안동" }); // 창 밖 거래가 이름만 준다
+  });
+
+  it("모름(null) = 시군구 매매 자료 없음 · 창 안에 없음 · 법정동코드가 10자리 숫자가 아님", () => {
+    expect(calc([])).toBeNull();
+    expect(calc([on("20261101", { sgg_cd: "11680" })])).toBeNull(); // 다른 시군구 자료뿐
+    expect(calc([on("20260624")])).toBeNull(); // 창 하루 앞이 마지막
+    expect(calc([on("20261101", { trade_type: "jeonse" })])).toBeNull(); // 매매 자료가 아니다
+    expect(calc([on("20261101", { umd_cd: null })])).toBeNull(); // 동을 모르는 매매로 0 을 지어내지 않는다
+    for (const bjd of [null, "", "41000101", "41000101000", "4100010ABC"]) expect(calc([on("20261101")], { bjd })).toBeNull();
+  });
+
+  it("모름(null) = 그 시군구 매매의 창 안 달이 완성 batch 없이 빠짐 — 창 밖 달 · 다른 종류 · 다른 시군구면 센다", () => {
+    const deals = [on("20261101"), on("20261201")];
+    for (const k of ["41000|202608|sale", "41000|202606|sale"]) expect(calc(deals, { droppedKeys: [k] })).toBeNull();
+    for (const k of ["41000|202605|sale", "41000|202608|jeonse", "41000|202608|presale", "11680|202608|sale"]) {
+      expect(calc(deals, { droppedKeys: [k] })?.n).toBe(2);
+    }
+  });
+
+  it("동 이름 = 가장 최근 거래의 이름 · 빈칸 이름은 건너뜀", () => {
+    const [late, early] = [on("20261201", { umd_nm: "새이름동" }), on("20260701", { umd_nm: "옛이름동" })];
+    for (const deals of [[late, early], [early, late]]) expect(calc(deals)?.dong).toBe("새이름동"); // 받은 순서와 무관
+    expect(calc([on("20261201", { umd_nm: " " }), on("20260701", { umd_nm: "남양읍 신남리" })])?.dong).toBe("남양읍 신남리");
+    expect(calc([on("20261201", { umd_nm: null })])).toEqual({ n: 1, dong: null });
+  });
+
+  it("scopeColsEmpty — 0건도 값이라 행을 남긴다 · 모름이면 빈 행", () => {
+    const base = run({}).cols;
+    expect(scopeColsEmpty({ ...base, dong_sale_6m: { n: 0, dong: null } })).toBe(false);
+    expect([base.dong_sale_6m, scopeColsEmpty(base)]).toEqual([null, true]);
   });
 });

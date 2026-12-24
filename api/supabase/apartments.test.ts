@@ -612,13 +612,30 @@ describe('sanitize — 지자체 명단 상태 칸 통과(세션689)', () => {
   });
 });
 
+// 세션 578 — 같은 동 최근 6개월 매매 건수: 값은 그대로, 없으면 null(0 이나 빈 객체로 지어내지 않는다)
+describe('같은 동 6개월 매매 dongSale6m (세션 578)', () => {
+  it.each([
+    ['건수', { n: 53, dong: '장안동' }, { n: 53, dong: '장안동' }],
+    ['0건', { n: 0, dong: null }, { n: 0, dong: null }],
+    ['모름(null)', null, null],
+    ['칸 없음(옛 VIEW)', undefined, null],
+  ])('%s', async (_label, value, want) => {
+    const row = { id: 'ah-1', name: 'X', region: '서울', ...(value === undefined ? {} : { dongSale6m: value }) };
+    mockQuery.range.mockResolvedValue({ data: [row], error: null, count: 1 });
+    const res = makeRes();
+    await handler(makeReq(), res);
+    expect(res.json.mock.calls[0][0].data[0].dongSale6m).toEqual(want);
+  });
+});
+
 // 세션607 다) 보완(검사관 A M12 · 사장님 결정 B4) — VIEW 마이그 파일을 직접 읽는 정적 가드.
 //   VIEW 별칭 하나가 오타면 그 칸은 화이트리스트에서 늘 undefined → null 이 되어 점수가 조용히 중립이 된다.
 //   주석(-- …)은 걷어내고 본다 — 머리말에 칸 이름·옛 식이 설명으로 적혀 있어 그대로 세면 무효다.
 //   세션609 라): 화면 칸 3개(dongFact·complexTable·complexJeonseTable)가 끝에 붙어 9 → 12. `dong_fact` 는
 //   `cmp_`·`complex_` 접두가 아니라 정규식에 `dong_` 를 더했다(빠뜨리면 11 로 세어 빨강).
 //   세션661: 실거래 범위 4칸(cmpMin·cmpMax·complexJeonseMin·complexJeonseMax)이 끝에 붙어 12 → 16. 읽는 VIEW 파일 = 20261026000002.
-describe('VIEW 마이그(최신 20261102000002) ↔ 라이브 API 화이트리스트 (세션607 정적 가드)', () => {
+//   세션 578: 같은 동 6개월 매매(dongSale6m)가 끝에 붙어 16 → 17. 칸 이름에 숫자가 있어 정규식 글자 묶음에 0-9 를 더했다(빠뜨리면 16).
+describe('VIEW 마이그(최신 20261225000002) ↔ 라이브 API 화이트리스트 (세션607 정적 가드)', () => {
   const stripSql = (p: string) =>
     readFileSync(new URL(p, import.meta.url), 'utf8')
       .split(/\r?\n/)
@@ -627,18 +644,20 @@ describe('VIEW 마이그(최신 20261102000002) ↔ 라이브 API 화이트리�
   // 세션661: 최신 VIEW 파일을 읽는다(20261013 본문 + 끝 4칸). 롤백은 거래 범위 칸을 처음 넣은 20261007 판의 것 그대로(그 칸이 하나도 없는 판).
   // 세션676 PR-C: 최신 VIEW = 20261031000000(20261026000002 본문 + 제목·시공사 — 아래 칸 별칭·신뢰도 식은 그대로)
   // 세션687 PR-1: 최신 VIEW = 20261102000002(20261031000000 본문 + 묶음 미분양 govlist 순위·끝 새 칸 3 — 아래 칸 별칭·신뢰도 식은 그대로)
-  const mig = stripSql('../../supabase/migrations/20261102000002_view_unsold_govlist.sql');
+  // 세션 578: 최신 VIEW = 20261225000002(20261104000000 본문 + 끝 새 칸 dongSale6m)
+  const mig = stripSql('../../supabase/migrations/20261225000002_view_add_dong_sale_6m.sql');
   const rollback = stripSql('../../supabase/migrations/_rollbacks/20261007000001_rollback_view_add_trade_scope.sql');
   // 세션661 범위 칸의 롤백 = 20261013 본문 재생성(기존 12칸은 있고 새 4칸만 없다)
   const rangeRollback = stripSql('../../supabase/migrations/_rollbacks/20261026000003_rollback_view_add_range_cols.sql');
   const RANGE_ALIASES = ['cmpMin', 'cmpMax', 'complexJeonseMin', 'complexJeonseMax'];
   const aliasesOf = (sql: string) =>
-    [...sql.matchAll(/\bts\.(?:cmp_|complex_|dong_)[a-z_]+\s+AS\s+"([A-Za-z]+)"/g)].map((m) => m[1]);
+    [...sql.matchAll(/\bts\.(?:cmp_|complex_|dong_)[a-z0-9_]+\s+AS\s+"([A-Za-z0-9]+)"/g)].map((m) => m[1]);
   const count = (sql: string, needle: string) => sql.split(needle).length - 1;
 
-  it('마이그가 내보내는 별칭 16개(점수 입력 9 + 라) 화면 3 + 실거래 범위 4) = 화이트리스트가 받는 16칸 (집합·개수 둘 다)', async () => {
+  it('마이그가 내보내는 별칭 17개(점수 입력 9 + 라) 화면 3 + 실거래 범위 4 + 같은 동 6개월 1) = 화이트리스트가 받는 17칸 (집합·개수 둘 다)', async () => {
     const viewAliases = aliasesOf(mig);
-    expect(viewAliases).toHaveLength(16);
+    expect(viewAliases).toHaveLength(17);
+    expect(viewAliases).toContain('dongSale6m');
     for (const a of RANGE_ALIASES) expect(viewAliases).toContain(a);
     // 화이트리스트 이름은 실제 sanitize 출력에서 읽는다(소스 문자열이 아니라 동작)
     mockQuery.range.mockResolvedValue({ data: [{ id: 1, name: 'A', region: '경기' }], error: null, count: 1 });
@@ -647,20 +666,20 @@ describe('VIEW 마이그(최신 20261102000002) ↔ 라이브 API 화이트리�
     const d = res.json.mock.calls[0][0].data[0];
     // complexKey 는 묶음 열쇠(세션635)이지 거래 범위 칸이 아니라 마이그 별칭 대조에서 뺀다
     const whitelist = Object.keys(d).filter((k) => /^(cmp|complex|dong)[A-Z]/.test(k) && k !== 'complexKey');
-    expect(whitelist).toHaveLength(16);
+    expect(whitelist).toHaveLength(17);
     expect(new Set(viewAliases)).toEqual(new Set(whitelist));
   });
 
-  it('롤백 파일(20261007 판)에는 그 16칸이 없다', () => {
+  it('롤백 파일(20261007 판)에는 그 17칸이 없다', () => {
     expect(aliasesOf(rollback)).toHaveLength(0);
     for (const a of aliasesOf(mig)) expect(count(rollback, `"${a}"`), a).toBe(0);
   });
 
-  it('범위 칸 롤백(20261026000003)에는 새 4칸만 없다 — 기존 12칸은 그대로(20261013 본문 재생성)', () => {
+  it('범위 칸 롤백(20261026000003)에는 새 4칸(과 그 뒤에 생긴 dongSale6m)만 없다 — 기존 12칸은 그대로(20261013 본문 재생성)', () => {
     const rb = aliasesOf(rangeRollback);
     expect(rb).toHaveLength(12);
     for (const a of RANGE_ALIASES) expect(count(rangeRollback, `"${a}"`), a).toBe(0);
-    for (const a of aliasesOf(mig).filter((x) => !RANGE_ALIASES.includes(x))) expect(rb, a).toContain(a);
+    for (const a of aliasesOf(mig).filter((x) => !RANGE_ALIASES.includes(x) && x !== 'dongSale6m')) expect(rb, a).toContain(a);
   });
 
   it('dataReliability 는 새 비교 칸을 센다 — 옛 칸(nearby_median·jeonse_rate) 0건, 롤백엔 옛 식 1건씩', () => {

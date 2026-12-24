@@ -165,15 +165,12 @@ export const FIELDS_SHOWN_IN_DETAIL_CARDS: readonly string[] = [
   // 금융 탭 `charts/LoanStack` 이 한 문장으로 그린다("DSR 기준도 통과할 만해요").
   // 분양 탭 서랍이 아니라 금융 탭 대출 그림이 제자리 (세션 505 목업).
   "dsr40pass",
-  // ── 세션589: 시세 탭 `detail/NaverListingLine`(네이버 매물 현황 한 줄) 5필드 ──
+  // ── 세션589: 시세 탭 `detail/DongTradeLine`(옛 네이버 매물 현황 줄, 세션 578 에 같은 동 매매 건수로 바뀜) 1필드 ──
   // 옛 두 출처 대조표(`SourceComparison`, 세션 507)가 그리던 10필드 중 **사실 한 줄**에 남은 것.
   // 나머지 5필드(주변 시세 2 · 네이버 전세가율 · 우리측 주변 건축연도 · 주변 단지 수)는
   // 대조표와 함께 손님 화면에서 빠져 아래 `INTERNAL_ONLY_FIELDS` 로 내려갔다(사장님 결정 V10).
+  // 세션 578: 매물 수 3칸·확인 시각도 같은 목록으로 내려갔다.
   "naverBuildYear",
-  "naverSellCount",
-  "naverJeonseCount",
-  "naverWolseCount",
-  "naverFetchedAt",
   // (세션589 에 여기 두었던 `psr`(시세 탭 PSR 게이지 줄)은 세션609 라) 에 줄째 지웠다 — PSR 축 삭제(세션607 다) ·
   //  R4). 필드 정의(`fieldMeta`)도 지워 서랍으로 흘러들 수 없다.)
   // ── 세션508 PR-3c C1: 분양 탭 `detail/UnsoldEventCard`(추가 모집 이력, ah- 단지만) 2필드.
@@ -215,6 +212,12 @@ export const INTERNAL_ONLY_FIELDS: readonly string[] = [
   "id",
   // 바로 위 "네이버 주변 중위가"와 같은 이야기를 한 번 더 하는 값 (세션 505 사장님 승인)
   "naverNearbyAvg",
+  // 네이버 매물 수 3종·확인 시각 — 네이버 옛 주소가 닫혀 새로 채워지지 않는다. 시세 탭 줄을 같은 동 최근 6개월
+  // 매매 실거래 건수로 바꾸면서 손님 화면에서 뺐다 (세션 578 👤 — 관리자 표에는 그대로 남는다).
+  "naverSellCount",
+  "naverJeonseCount",
+  "naverWolseCount",
+  "naverFetchedAt",
   // 점수를 매기는 재료일 뿐, 손님에게 보이는 표현은 등급(`schoolGrade`)이다.
   // 같은 학군을 점수와 등급 두 줄로 읽히게 할 이유가 없다 (세션 505).
   "schoolScore",

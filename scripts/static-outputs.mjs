@@ -17,6 +17,8 @@ const DETAIL_ONLY_FIELDS = [
   "nearbyFacilities",
   "benefits",
   "dongFact",
+  // 세션 578 같은 동 최근 6개월 매매 건수 — 시세 탭 한 줄 전용
+  "dongSale6m",
   "complexTable",
   "complexJeonseTable",
   // 세션661 실거래 범위 — 전세 최저·최고는 시세 탭 전용(상세 꾸러미만). cmpMin·cmpMax 는 목록에 남긴다(카드 칩이 쓴다).
@@ -99,6 +101,7 @@ export function buildDetailBuckets(apartments, n = DETAIL_BUCKET_COUNT) {
       jeonseByArea: apt.jeonseByArea ?? null,
       priceByFloor: apt.priceByFloor ?? null,
       dongFact: apt.dongFact ?? null,
+      dongSale6m: apt.dongSale6m ?? null,
       complexTable: apt.complexTable ?? null,
       complexJeonseTable: apt.complexJeonseTable ?? null,
       // 세션661: 목록에서 지운 전세 범위 2칸 — 빠지면 정적 모드에서 시세 탭 전세 줄이 영영 안 뜬다(아래 D7 과 같은 함정)
