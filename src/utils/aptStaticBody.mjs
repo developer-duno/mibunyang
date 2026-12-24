@@ -252,7 +252,7 @@ function devOf(priceCat, scope) {
 export function scopeHeadTextNode(apt) {
   const scope = effectiveScopeNode(apt);
   if (scope == null) return null;
-  if (scope === "none") return "비교할 실거래가 아직 없어요";
+  if (scope === "none") return "연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요";
   const perM2 = apt.cmpAreaMode === "per_m2";
   const areaText = hasKnownAreaNode(apt.area) ? `(전용 ${Math.round(Number(apt.area) * 100) / 100}㎡)` : "";
   const area = `${perM2 ? "비슷한" : "같은"} 평수${areaText}`;
@@ -996,7 +996,7 @@ export function buildAptSections(a, opts = {}) {
   const basic = basicLinesNode(a);
   add(SECTION_TITLES[0], basic);
 
-  // 실거래 비교 — 시세 탭 비교 상자(「비교할 실거래가 아직 없어요」 머리 문장만 뺌) · 평형 표 · 같은 동 6개월 매매 줄
+  // 실거래 비교 — 시세 탭 비교 상자(「연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요」 머리 문장만 뺌) · 평형 표 · 같은 동 6개월 매매 줄
   /** @type {Array<string | BodyLine>} */
   const trade = [];
   const head = scopeHeadTextNode(a);

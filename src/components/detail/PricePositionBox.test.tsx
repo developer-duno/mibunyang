@@ -86,8 +86,8 @@ describe("머리 줄 — cmpScope 와 일치하는 문장 (§5-4 · 세션651 W3
     expect(scopeHeadText(apt(T2))).toBe("같은 동 비슷한 연식(±10년)·같은 평수(전용 59.9㎡) 실거래와 견주면");
   });
 
-  it("T3: 비교할 실거래가 아직 없어요", () => {
-    expect(scopeHeadText(apt(T3))).toBe("비교할 실거래가 아직 없어요");
+  it("T3: 연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요", () => {
+    expect(scopeHeadText(apt(T3))).toBe("연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요");
   });
 
   it("면적을 모르면 '(전용 N㎡)' 토막을 뺀다", () => {
@@ -114,7 +114,9 @@ describe("머리 줄 — cmpScope 와 일치하는 문장 (§5-4 · 세션651 W3
   });
 
   it("범위가 complex 여도 비교 중앙값이 없으면 T3 문장 — 점수(scorePrice)와 같은 판정", () => {
-    expect(scopeHeadText(apt({ ...T1_SALE, cmpFairPrice: 0 }))).toBe("비교할 실거래가 아직 없어요");
+    expect(scopeHeadText(apt({ ...T1_SALE, cmpFairPrice: 0 }))).toBe(
+      "연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요"
+    );
   });
 });
 
@@ -240,7 +242,9 @@ describe("상자 — 머리 줄 · 표 · 출처, 판정어·눈금 없음 (세�
 
   it("T3: 표·출처 없이 머리 줄만", () => {
     const { container } = render(<PricePositionBox priceCat={cat("none", "0.0", 0)} apt={apt(T3)} />);
-    expect(screen.getByTestId("price-scope-head").textContent).toBe("비교할 실거래가 아직 없어요");
+    expect(screen.getByTestId("price-scope-head").textContent).toBe(
+      "연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요"
+    );
     expect(screen.queryByTestId("price-source")).toBeNull();
     expect(container.textContent).not.toMatch(JUDGE_WORDS);
   });
@@ -276,7 +280,9 @@ describe("동네 사실 줄 — T2·T3 (§5-4 · R5)", () => {
 
   it("T3 에도 보인다 (동네 거래는 있는데 또래가 3건 미만)", () => {
     render(<PricePositionBox priceCat={cat("none", "0.0", 0)} apt={apt({ ...T3, dongFact: DONG })} />);
-    expect(screen.getByTestId("price-scope-head").textContent).toBe("비교할 실거래가 아직 없어요");
+    expect(screen.getByTestId("price-scope-head").textContent).toBe(
+      "연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요"
+    );
     expect(screen.getByTestId("dong-fact-line")).toBeTruthy();
   });
 

@@ -128,7 +128,7 @@ function devOf(priceCat: PriceCatLike, scope: Scope | null): number | null {
 export function scopeHeadText(apt: Apt): string | null {
   const scope = effectiveScope(apt);
   if (scope == null) return null;
-  if (scope === "none") return "비교할 실거래가 아직 없어요";
+  if (scope === "none") return "연식과 평수가 비슷한 집의 실거래가 아직 충분하지 않아요";
   const perM2 = apt.cmpAreaMode === "per_m2";
   // 면적은 소수 둘째까지(사장님 결정 10/18) — 국토부 실거래 표기·"정확히 같음" 판정(둘째 반올림)과 같은 자릿수. 저장값은 넷째까지일 수 있다
   const areaText = hasKnownArea(apt.area) ? `(전용 ${Math.round(Number(apt.area) * 100) / 100}㎡)` : "";
