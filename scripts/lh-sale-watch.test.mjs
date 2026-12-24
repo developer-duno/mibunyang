@@ -6,6 +6,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FAIL_LIMIT, STALE_MIN, emptyState, readState, runOnce, writeState } from "./lh-sale-watch.mjs";
+import { checkLocalFailures } from "./monitor-collectors.mjs";
 
 const NOW = new Date("2026-12-24T00:10:00Z"); // 목요일 09:10 KST
 
@@ -270,6 +271,11 @@ describe("확인 실패", () => {
   it("사이사이 성공하면 처음부터 센다", async () => {
     for (let i = 0; i < 10; i++) expect((await round(i % 5 === 4 ? answer([]) : 502)).texts).toEqual([]);
   });
+  it("받은 시각이 없거나 못 읽는 답도 실패다", async () => {
+    await round(answer([notice("가")]));
+    for (const fetchedAt of [undefined, null, "방금"]) expect((await round(answer([notice("가")], { fetchedAt }))).ok).toBe(false);
+    expect(state.fails).toBe(3);
+  });
   it("모양이 다른 답은 0건이 아니라 실패다 — 종료로 세지 않는다", async () => {
     await round(answer([notice("가")]));
     for (const bad of [{ ok: false }, { ok: true, notices: [] }, null]) expect((await round(bad)).ok).toBe(false);
@@ -285,7 +291,7 @@ describe("실행 기록과 --dry-run", () => {
     send.mockResolvedValueOnce({ sent: false });
     await round(body);
     expect(record).toHaveBeenCalledWith("lh-sale-watch", {
-      status: "failure", ok: 2, fail: 1, skip: 0, startedAt: NOW.toISOString(),
+      status: "failure", ok: 0, fail: 1, skip: 0, startedAt: NOW.toISOString(),
       errorMessage: "텔레그램 알림 1통을 못 보냄 — 까닭은 lh-sale-watch.log",
     });
     send.mockResolvedValueOnce({ sent: false });
@@ -298,6 +304,27 @@ describe("실행 기록과 --dry-run", () => {
     send.mockResolvedValueOnce({ sent: false });
     await round(answer([notice("가"), notice("나")]));
     expect(record.mock.calls.map((/** @type {any[]} */ c) => c[1].status)).toEqual(["success", "failure"]);
+  });
+  it.each([1, 11, 40])("공고가 %i개여도 못 보낸 알림과 못 잡은 기준을 감시 ⑬ 이 한 번씩 잡는다", async (count) => {
+    const many = Array.from({ length: count }, (_, i) => notice(`공고${i}`));
+    /** 남긴 기록을 감시가 읽는 행으로 옮겨 진짜 판정 함수에 넣는다 */
+    const alarms = () =>
+      checkLocalFailures(
+        record.mock.calls.map((/** @type {any[]} */ [collector, r]) => ({
+          collector, status: r.status, ok_count: r.ok, fail_count: r.fail, error_message: r.errorMessage ?? null, finished_at: NOW.toISOString(),
+        })),
+        { now: NOW }
+      ).map((i) => i.detail);
+    await round(answer(many, { partial: ["myhome"] }));
+    expect(alarms()).toEqual([expect.stringContaining("기준을 아직 못 잡음")]);
+
+    state = emptyState();
+    record.mockClear();
+    await round(answer(many.slice(1)));
+    send.mockResolvedValue({ sent: false });
+    await round(answer(many));
+    expect(record.mock.calls.map((/** @type {any[]} */ c) => c[1].status)).toEqual(["success", "failure"]);
+    expect(alarms()).toEqual([expect.stringContaining("1통을 못 보냄")]);
   });
   it("확인 실패 알림조차 못 보내도 실패로 남긴다", async () => {
     for (let i = 1; i < FAIL_LIMIT; i++) await round(502);

@@ -4,6 +4,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { UpcomingPage } from "./UpcomingPage";
 
+// 탭을 옮길 때 처음 불러오는 화면 조각들 — 이 시험은 안 보는데, 불러와 그리는 데만 2~4초가 걸려 바쁜 날 5초를 넘겼다
+vi.mock("@/components/UpcomingCalendar", () => ({ UpcomingCalendar: () => null }));
+vi.mock("@/components/UpcomingCardList", () => ({ UpcomingCardList: () => null }));
+vi.mock("@/components/SubscribeForm", () => ({ SubscribeForm: () => null }));
+
 const notice = (id: string, region: string) => ({
   id,
   agency: "LH",

@@ -2,7 +2,7 @@
 //
 // 창구는 전부 공공데이터포털(apis.data.go.kr) · 열쇠 MOLIT_KEY. 하루 한도 = LH 창구마다 10,000 · 마이홈 1,000
 // (2u·상가 레포와 같은 열쇠). 한 번에 약 31번 부른다. 막는 것 둘 = 아래 s-maxage 5분(같은 주소) +
-// 함수 안 기억 5분(주소 뒤에 ?x=1 을 붙여 캐시를 비껴가도) — 짧게 줄이지 말 것.
+// 함수 안 기억 5분(주소 뒤에 ?x=1 을 붙여 캐시를 비껴가도 · 실패도 5분) — 짧게 줄이지 말 것.
 //
 // ⚠️ 함정(2026-12-24 실측)
 // - 목록의 기간 칸(PAN_ST_DT·PAN_ED_DT)은 YYYYMMDD, 공지의 기간 칸(SCH_ST_DT·SCH_ED_DT)은 YYYY-MM-DD 다.
@@ -139,7 +139,8 @@ export async function collectLhSales(key: string, now: Date): Promise<LhSalesRes
 // ── 함수 안 기억 ── 창구가 죽은 날 손님마다 다시 부르거나, 주소 꼬리표로 캐시를 비껴가 한도를 쓰는 것을 막는다
 
 const KEEP_MS = 300_000;
-const FAIL_KEEP_MS = 60_000;
+/** 온종일 죽어도 마이홈은 하루 288번 × 2(한 번 더 부름) = 576번 — 한도 1,000 안쪽. 1분이면 8시간 남짓에 다 쓴다 */
+const FAIL_KEEP_MS = 300_000;
 let last: { at: number; body: LhSalesResponse } | null = null;
 let failedAt: number | null = null;
 let running: Promise<LhSalesResponse> | null = null;
@@ -149,11 +150,11 @@ export function forgetLhSales(): void {
   last = failedAt = running = null;
 }
 
-/** 5분 안이면 가진 답, 실패한 지 1분 안이면 바로 실패, 받는 중이면 그 답을 같이 기다린다 */
+/** 5분 안이면 가진 답, 실패한 지 5분 안이면 바로 실패, 받는 중이면 그 답을 같이 기다린다 */
 async function recentLhSales(key: string): Promise<LhSalesResponse> {
   const now = Date.now();
   if (last && now - last.at < KEEP_MS) return last.body;
-  if (failedAt != null && now - failedAt < FAIL_KEEP_MS) throw new Error("방금 실패해 1분 쉬는 중");
+  if (failedAt != null && now - failedAt < FAIL_KEEP_MS) throw new Error("방금 실패해 5분 쉬는 중");
   running ??= collectLhSales(key, new Date(now))
     .then((body) => {
       last = { at: Date.now(), body };

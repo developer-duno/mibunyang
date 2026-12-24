@@ -176,22 +176,30 @@ describe("GET /api/lh/sales", () => {
       expect((await call()).body.fetchedAt).toBe("2026-12-24T00:05:00.000Z");
       expect(fetchMock).toHaveBeenCalledTimes(first * 2);
     });
+    it("빠진 자료가 있는 답도 5분 기억한다 — 마이홈이 죽은 날 손님마다 다시 부르지 않게", async () => {
+      reply.ltRsdtRcritNtcList = () => 500;
+      expect((await call()).body.partial).toEqual(["myhome"]);
+      const first = fetchMock.mock.calls.length;
+      later(299);
+      expect((await call()).body.partial).toEqual(["myhome"]);
+      expect(fetchMock).toHaveBeenCalledTimes(first);
+    });
     it("동시에 온 요청은 한 번의 부름을 같이 기다린다", async () => {
       const all = await Promise.all([call(), call(), call()]);
       expect(all.map((r) => r.code)).toEqual([200, 200, 200]);
       expect(fetchMock.mock.calls.filter(([u]) => u.includes("ltRsdtRcritNtcList"))).toHaveLength(1);
     });
-    it("실패하면 60초 동안 바로 502, 그 뒤 다시 부른다", async () => {
+    it("실패하면 5분 동안 바로 502, 그 뒤 다시 부른다", async () => {
       const good = reply.lhLeaseNoticeInfo1;
       reply.lhLeaseNoticeInfo1 = () => 500;
       expect((await call()).code).toBe(502);
       const first = fetchMock.mock.calls.length;
       reply.lhLeaseNoticeInfo1 = good;
-      later(59);
+      later(299);
       const again = await call();
       expect([again.code, again.headers["Cache-Control"]]).toEqual([502, "no-store"]);
       expect(fetchMock).toHaveBeenCalledTimes(first);
-      later(60);
+      later(300);
       expect((await call()).code).toBe(200);
     });
   });

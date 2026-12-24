@@ -26,7 +26,9 @@ $Trigger.Repetition = (New-ScheduledTaskTrigger -Once -At 7:00AM `
 $Action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "//B //Nologo `"$ScriptPath`"" -WorkingDirectory $WorkDir
 
 # IgnoreNew: 앞 회차가 아직 돌면 새 회차를 시작하지 않는다 (상태 파일을 두 회차가 같이 쓰지 않게).
+# Priority 5 = 보통. 기본 7 은 보통 아래라 CPU 100% 인 날 4분 동안 시작도 못 했다(2026-12-24 실측).
 $Settings = New-ScheduledTaskSettingsSet `
+    -Priority 5 `
     -MultipleInstances IgnoreNew `
     -StartWhenAvailable `
     -ExecutionTimeLimit (New-TimeSpan -Minutes 5) `
@@ -41,10 +43,8 @@ $Principal = New-ScheduledTaskPrincipal `
     -LogonType Interactive `
     -RunLevel Limited
 
-# 새 작업의 재료가 다 만들어진 뒤에 기존 작업 삭제 (멱등 재등록)
-Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-
-Register-ScheduledTask `
+# -Force = 같은 이름이 있으면 덮어쓴다. 먼저 지우지 않으므로 등록이 거절돼도 옛 작업이 남는다.
+Register-ScheduledTask -Force `
     -TaskName $TaskName `
     -Trigger $Trigger `
     -Action $Action `
