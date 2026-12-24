@@ -100,4 +100,50 @@ test.describe("/upcoming — 분양 임박 페이지 회귀 방지", () => {
     // 거짓 표시 가드: "1순위" 문구 금지 (데이터 = 잔여세대 경쟁률)
     await expect(page.getByText(/1순위 경쟁률/)).toHaveCount(0);
   });
+
+  // LH 선착순 탭 — /api/upcoming 이 실패해도 이 탭은 산다. 첫 화면 띠를 눌러 들어온다.
+  test("첫 화면 띠 → LH 선착순 탭: 공고 카드·3곳 넘으면 더 보기", async ({ page }) => {
+    await mockUpcoming500(page);
+    const complexes = ["가", "나", "다", "라"].map((k) => ({
+      name: `예시 ${k}단지`,
+      address: `경상북도 포항시 북구 예시로 ${k}`,
+      region: "경북",
+      area: { min: 84.81, max: 84.95 },
+      units: 3,
+      moveIn: "2020-04",
+      price: { min: 17500, max: 17500 },
+    }));
+    const notice = {
+      id: "1",
+      agency: "LH",
+      title: "예시권 잔여세대 선착순 일반매각 공고",
+      corrected: false,
+      correctionReason: null,
+      noticeDate: "2026-12-04",
+      closeDate: "2027-10-31",
+      contractStart: null,
+      contractEnd: null,
+      phone: "1600-1004",
+      guide: null,
+      url: "https://apply.lh.or.kr/",
+      regions: ["경북"],
+      complexes,
+      units: 12,
+      price: { min: 17500, max: 17500 },
+    };
+    await page.route("**/api/lh/sales", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, fetchedAt: "", notices: [notice], others: [], news: [], partial: [] }),
+      })
+    );
+    await page.goto("/");
+    await page.getByRole("button", { name: "LH 선착순 공고 1개 · 가장 최근 12월 4일" }).click();
+    await expect(page).toHaveURL(/\/upcoming\?stage=lh$/);
+    await expect(page.getByText("예시 가단지 외 3곳")).toBeVisible();
+    await expect(page.getByText("예시 라단지")).toHaveCount(0);
+    await page.getByRole("button", { name: "1곳 더 보기" }).click();
+    await expect(page.getByText("예시 라단지")).toBeVisible();
+  });
 });

@@ -55,6 +55,7 @@ import { HeaderSection } from "@/components/sections/HeaderSection";
 import { AdminLoginForm } from "@/components/sections/AdminLoginForm";
 import { SignupPage } from "@/components/sections/SignupPage";
 import { SearchFilterBar } from "@/components/sections/SearchFilterBar";
+import { LhSalesBand } from "@/components/LhSalesBand";
 import { AptListSection } from "@/components/sections/AptListSection";
 import { trackEvent } from "@/lib/analytics";
 import { getAuthToken } from "@/lib/authToken";
@@ -374,6 +375,15 @@ export default function App() {
     },
     onOpenInquiry: feedback.openFeedback,
   });
+  // 첫 화면 띠 → 「LH 선착순」 탭. 주소를 먼저 바꿔야 useUrlSync 가 `/upcoming` 으로 덮지 않고, 화면이 stage 를 읽는다
+  const openLhSales = useCallback(() => {
+    try {
+      window.history.pushState(null, "", "/upcoming?stage=lh");
+    } catch {
+      /* noop */
+    }
+    handleNavClick("upcoming");
+  }, [handleNavClick]);
 
   // ── 마케팅 수신 동의 모달 (카카오 신규 가입 직후) + 도움말 패널 토글 (D3) ──
   const { consentOpen, consentSubmitting, consentMarketing, openConsent, submitConsent, initConsent } =
@@ -613,6 +623,7 @@ export default function App() {
 
       {!directEntry && (tab === "list" || tab === "map") && (
         <div style={{ padding: isDesktop ? "0 24px" : "0 16px" }}>
+          {tab === "list" && !regionHub && isFeatureUpcoming() && <LhSalesBand onOpen={openLhSales} />}
           <SearchFilterBar
             filterRegion={filterRegion}
             onRegionChange={handleRegionChange}

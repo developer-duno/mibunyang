@@ -150,3 +150,4 @@ export default withHandler({
     strip** 하는 쪽으로 간다(화면 가림은 우회 가능, 서버 strip 은 아님).
   - ~~세션 413 "모든 상세 진입 경로가 handleDetailGated 수렴 = 비로그인 시 LoginPromptModal"~~ 폐지.
     그때 막았던 3 구멍(`?detail=` 딥링크·지도 탭·분양결과)은 이제 **막을 대상이 아니라 열어야 할 입구**다.
+- `api/lh/sales.ts`(세션 576): LH·마이홈 공공 창구를 손님 요청 때 바로 읽는다(DB 저장 0 · 한 번에 약 31번 부름 · s-maxage 5분이 하루 한도를 지킨다). 목록 기간 칸 = `PAN_ST_DT`·`PAN_ED_DT`(YYYYMMDD), 공지는 `SCH_ST_DT`·`SCH_ED_DT`(YYYY-MM-DD) — 틀려도 오류 없이 일부만 온다

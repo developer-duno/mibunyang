@@ -34,6 +34,14 @@ export async function stubApartments(page: Page): Promise<void> {
       })
     );
   }
+  // 첫 화면 띠(LhSalesBand)는 LH 공고 수·날짜가 매일 바뀐다 → 0건으로 고정해 띠가 안 그려지게(기준 그림 그대로)
+  await page.route("**/api/lh/sales", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ...CI_EMPTY_API["/api/lh/sales"], fetchedAt: new Date().toISOString() }),
+    })
+  );
 }
 
 /**
@@ -180,6 +188,7 @@ const CI_EMPTY_API: Record<string, Record<string, unknown>> = {
     calendar: {},
     totals: { plan: 0, apply: 0, sale: 0 },
   },
+  "/api/lh/sales": { ok: true, notices: [], others: [], news: [], partial: [] }, // api/lh/sales.ts collectLhSales
 };
 
 /** 애니메이션·캐럿 깜빡임 제거 → 픽셀 안정화 */

@@ -13,9 +13,11 @@
 /**
  * 텔레그램으로 메시지 1건 전송. 토큰/채팅ID 가 없으면 조용히 스킵한다.
  * @param {string} text 보낼 메시지 (HTML parse_mode)
+ * @param {{ entities?: Array<{ type: string, offset: number, length: number }> }} [opts]
+ *   entities 를 주면 글을 그대로 보내고 굵게 등은 위치로 지정한다(parse_mode 안 씀 — `<`·`&` 가 섞여도 거절되지 않는다)
  * @returns {Promise<{ sent: boolean, reason?: string }>}
  */
-export async function sendTelegram(text) {
+export async function sendTelegram(text, { entities } = {}) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!token || !chatId) {
@@ -28,7 +30,7 @@ export async function sendTelegram(text) {
       body: JSON.stringify({
         chat_id: chatId,
         text,
-        parse_mode: "HTML",
+        ...(entities ? { entities } : { parse_mode: "HTML" }),
         disable_web_page_preview: true,
       }),
       signal: AbortSignal.timeout(15000),
