@@ -37,7 +37,7 @@ const run = (r, a = {}) => {
   return computeScopeStats(
     { id: "x", area: a.area === undefined ? 84.9 : a.area, completion: a.completion === undefined ? "202001" : a.completion, bjd_code: "4100010100" },
     // 6개월 매매 건수의 시군구 자료는 비워 둔다(그 칸은 아래 dongSale6m 묶음이 indexDeals 로 따로 시험한다)
-    { links, dealsByAptSeq, dealsByPresaleKey, saleByUmd, saleLatestBySgg: new Map(), droppedKeys: [], now: NOW },
+    { links, dealsByAptSeq, dealsByPresaleKey, saleByUmd, saleByEupMyeon: new Map(), saleLatestBySgg: new Map(), droppedKeys: [], now: NOW },
   );
 };
 
@@ -403,7 +403,7 @@ describe("실거래 범위 cmp_min·cmp_max·complex_jeonse_min·complex_jeonse_
 
 // 세션 578(👤 2026-12-25 「동네 실거래 수로 바꾸기」) — 같은 법정동 최근 6개월 아파트 매매 실거래 건수
 describe("dongSale6m — 같은 동 최근 6개월 매매 건수 · 모름과 0건을 가른다", () => {
-  const AT = new Date("2026-12-25T03:00:00Z"); // 한국 2026-12-25 12시 → 창 첫날 2026-06-25
+  const AT = new Date("2026-12-25T03:00:00Z"); // 한국 2026-12-25 12시 → 2026-06-01 부터
   const BJD = "4100010100";
   /** @param {string} ymd @param {Partial<import("./_trade-scope.mjs").ScopeDeal>} [o] */
   const on = (ymd, o = {}) => D({ deal_month: ymd.slice(0, 6), deal_day: Number(ymd.slice(6)), umd_nm: "장안동", ...o });
@@ -411,18 +411,21 @@ describe("dongSale6m — 같은 동 최근 6개월 매매 건수 · 모름과 0�
   const calc = (deals, o = {}) =>
     dongSale6m(o.bjd === undefined ? BJD : o.bjd, { ...indexDeals(deals), droppedKeys: o.droppedKeys ?? [], now: o.now ?? AT });
 
-  it("창 첫날(6개월 전 그날)은 넣고 하루 앞은 뺀다", () => {
-    expect(calc([on("20260625"), on("20261201")])).toEqual({ n: 2, dong: "장안동" });
-    expect(calc([on("20260624"), on("20261201")])).toEqual({ n: 1, dong: "장안동" });
+  it("6개월 전 달 1일은 넣고 하루 앞은 뺀다 — 해를 넘겨도", () => {
+    expect(calc([on("20260601"), on("20261130")])).toEqual({ n: 2, dong: "장안동" });
+    expect(calc([on("20260531"), on("20261130")])).toEqual({ n: 1, dong: "장안동" });
+    const now = new Date("2027-03-10T03:00:00Z"); // 2026-09-01 부터
+    expect(calc([on("20260901"), on("20270228")], { now })?.n).toBe(2);
+    expect(calc([on("20260831"), on("20270228")], { now })?.n).toBe(1);
   });
 
   it.each([
-    ["2026-12-25T03:00:00Z", "20260625"],
-    ["2026-12-24T15:00:00Z", "20260625"], // 한국은 이미 25일 0시
-    ["2026-12-24T14:59:59Z", "20260624"], // 한국 24일 23:59
-    ["2027-03-10T03:00:00Z", "20260910"], // 해를 넘김
-    ["2026-08-31T03:00:00Z", "20260228"], // 그 달에 31일이 없으면 말일
-  ])("창 첫날은 한국 날짜로 — %s → %s", (now, want) => {
+    ["2026-12-25T03:00:00Z", "202606"],
+    ["2026-12-31T14:59:59Z", "202606"], // 한국 12월 31일 23:59
+    ["2026-12-31T15:00:00Z", "202607"], // 한국은 이미 1월 1일 0시
+    ["2027-03-10T03:00:00Z", "202609"], // 해를 넘김
+    ["2026-08-31T03:00:00Z", "202602"], // 2월에 31일이 없어도 3월로 밀리지 않는다
+  ])("창 첫 달은 한국 날짜로 — %s → %s", (now, want) => {
     expect(dongSaleCutoff(new Date(now))).toBe(want);
   });
 
@@ -430,8 +433,8 @@ describe("dongSale6m — 같은 동 최근 6개월 매매 건수 · 모름과 0�
     for (const bad of [null, undefined, 0, -3, 32, 12.5, NaN]) expect(dealYmd(D({ deal_month: "202606", deal_day: bad }))).toBe("20260601");
     expect(dealYmd(D({ deal_month: "202606", deal_day: 31 }))).toBe("20260601"); // 6월은 30일까지
     expect(dealYmd(D({ deal_month: "202606", deal_day: 30 }))).toBe("20260630");
-    // 창이 6/25 에 시작하면 날짜 모르는 6월 거래는 빠지고 7월 거래는 들어간다
-    expect(calc([on("20261201"), on("20260630", { deal_day: null }), on("20260730", { deal_day: null })])?.n).toBe(2);
+    // 건수는 달로 세므로 날짜를 모르는 첫 달 거래도 들어간다
+    expect(calc([on("20261130"), on("20260630", { deal_day: null }), on("20260531", { deal_day: null })])?.n).toBe(2);
   });
 
   it("해제 거래 · 분양권 · 전세 · 다른 동 · 다른 시군구는 세지 않는다", () => {
@@ -460,10 +463,17 @@ describe("dongSale6m — 같은 동 최근 6개월 매매 건수 · 모름과 0�
     expect(calc([other, on("20260301")])).toEqual({ n: 0, dong: "장안동" }); // 창 밖 거래가 이름만 준다
   });
 
+  it("0건 — 시군구 자료가 창 첫 달에만 있거나 해제 거래뿐이어도 「자료 있음」이다", () => {
+    const other = { umd_cd: "10200", umd_nm: "옆동" };
+    expect(calc([on("20260601", other)])).toEqual({ n: 0, dong: null });
+    expect(calc([on("20261101", { ...other, cancel_date: "26.11.20" })])).toEqual({ n: 0, dong: null });
+    expect(calc([on("20261101", { cancel_date: "26.11.20" })])).toEqual({ n: 0, dong: "장안동" });
+  });
+
   it("모름(null) = 시군구 매매 자료 없음 · 창 안에 없음 · 법정동코드가 10자리 숫자가 아님", () => {
     expect(calc([])).toBeNull();
     expect(calc([on("20261101", { sgg_cd: "11680" })])).toBeNull(); // 다른 시군구 자료뿐
-    expect(calc([on("20260624")])).toBeNull(); // 창 하루 앞이 마지막
+    expect(calc([on("20260531")])).toBeNull(); // 창 하루 앞이 마지막
     expect(calc([on("20261101", { trade_type: "jeonse" })])).toBeNull(); // 매매 자료가 아니다
     expect(calc([on("20261101", { umd_cd: null })])).toBeNull(); // 동을 모르는 매매로 0 을 지어내지 않는다
     for (const bjd of [null, "", "41000101", "41000101000", "4100010ABC"]) expect(calc([on("20261101")], { bjd })).toBeNull();
@@ -480,8 +490,44 @@ describe("dongSale6m — 같은 동 최근 6개월 매매 건수 · 모름과 0�
   it("동 이름 = 가장 최근 거래의 이름 · 빈칸 이름은 건너뜀", () => {
     const [late, early] = [on("20261201", { umd_nm: "새이름동" }), on("20260701", { umd_nm: "옛이름동" })];
     for (const deals of [[late, early], [early, late]]) expect(calc(deals)?.dong).toBe("새이름동"); // 받은 순서와 무관
-    expect(calc([on("20261201", { umd_nm: " " }), on("20260701", { umd_nm: "남양읍 신남리" })])?.dong).toBe("남양읍 신남리");
+    expect(calc([on("20261201", { umd_nm: " " }), on("20260701", { umd_nm: "옛이름동" })])?.dong).toBe("옛이름동");
     expect(calc([on("20261201", { umd_nm: null })])).toEqual({ n: 1, dong: null });
+  });
+
+  // 코드·이름은 행정표준코드 법정동 표에서: 읍 = 6번째 자리 2 · 면 = 3 또는 4 · 동 = 1
+  it.each([
+    ["읍(2)", "41360", "253", "진접읍", ["장현리", "금곡리"], "256"], // 화도읍 — 앞 7자리까지 같다
+    ["면(3)", "41360", "310", "별내면", ["청학리", "용암리"], "253"],
+    ["면(4)", "44200", "410", "신창면", ["읍내리", "행목리"], "400"],
+    ["세종 읍(2)", "36110", "250", "조치원읍", ["원리", "상리"], "310"],
+  ])("%s 단지는 리마다 흩어진 거래를 모두 더하고 첫 낱말로 부른다 · 리까지 있는 단지도 같은 수 · 다른 읍·면은 안 섞는다", (_, sgg, em, name, [ri1, ri2], otherEm) => {
+    /** @param {string} umd @param {string} nm @param {string} ymd */
+    const at = (umd, nm, ymd) => on(ymd, { sgg_cd: sgg, umd_cd: umd, umd_nm: nm });
+    const deals = [
+      at(`${em}21`, `${name} ${ri1}`, "20261101"), at(`${em}21`, `${name} ${ri1}`, "20260601"), at(`${em}22`, `${name} ${ri2}`, "20261120"),
+      at(`${em}22`, `${name} ${ri2}`, "20260531"), // 창 밖
+      at(`${otherEm}21`, "다른면 딴리", "20261125"), at("10100", "가까운동", "20261126"),
+    ];
+    for (const ri of ["00", "21", "22", "23"]) expect(calc(deals, { bjd: `${sgg}${em}${ri}` })).toEqual({ n: 3, dong: name });
+    // 같은 시군구에 자료가 있는데 이 읍·면만 없으면 0건
+    expect(calc(deals.slice(4), { bjd: `${sgg}${em}00` })).toEqual({ n: 0, dong: null });
+  });
+
+  it("동은 10자리 그대로 — 앞 8자리가 같은 옆 동을 더하지 않고 이름도 자르지 않는다", () => {
+    // 세종 합강동 3611011700 과 앞 8자리가 같은 가짜 옆 코드(끝 두 자리만 다름)
+    const s = { sgg_cd: "36110", umd_cd: "11700", umd_nm: "합강동" };
+    const deals = [on("20261101", s), on("20261102", { ...s, umd_cd: "11701", umd_nm: "옆동" }), on("20261103", { ...s, umd_cd: "11600", umd_nm: "앞동" })];
+    expect(calc(deals, { bjd: "3611011700" })).toEqual({ n: 1, dong: "합강동" });
+    expect(calc([on("20261101", { umd_nm: "종로1가 동" })])?.dong).toBe("종로1가 동");
+  });
+
+  it("읍·면 묶음은 이 건수에만 쓴다 — 같은 동 또래(T2)·동네 사실은 지금처럼 10자리", () => {
+    const ri = many(3, { sgg_cd: "41360", umd_cd: "25321", umd_nm: "진접읍 장현리" });
+    const r = computeScopeStats(
+      { id: "x", area: 84.9, completion: "202001", bjd_code: "4136025300" },
+      { links: [], ...indexDeals(ri), droppedKeys: [], now: AT },
+    );
+    expect(r.cols).toMatchObject({ dong_sale_6m: { n: 3, dong: "진접읍" }, cmp_scope: "none", dong_fact: null });
   });
 
   it("scopeColsEmpty — 0건도 값이라 행을 남긴다 · 모름이면 빈 행", () => {

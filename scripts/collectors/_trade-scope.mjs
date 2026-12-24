@@ -29,8 +29,9 @@
  *   표의 종류는 `complex_src`(입주 후 sale · 입주 전 presale · 모름이면 있는 쪽, 연결 없으면 null — 계획서 B6)
  * - 동네 사실: 같은 법정동·같은 면적 매매(나이 제한 없음) ≥ 1 이면 저장 · age_gap_years = 우리 연도 − 그 집들 건축년도 중앙값(양수 = 그 집들이 오래됨)
  * - 우리 단지 거래를 동네 표본에서 빼지 않는다(사실대로)
- * - 같은 동 최근 6개월 매매 건수(세션 578 · 👤 2026-12-25 「동네 실거래 수로 바꾸기」) = `dongSale6m`: 같은 법정동 매매만 ·
- *   면적·연식 거르지 않음(대표 면적이 없는 단지도 센다) · 기간은 달이 아니라 **날짜**(KST 오늘에서 6개월 전 그날부터).
+ * - 같은 동 최근 6개월 매매 건수(세션 578 · 👤 2026-12-25 「동네 실거래 수로 바꾸기」) = `dongSale6m`: 동은 같은 법정동(10자리),
+ *   **읍·면은 읍·면 전체(앞 8자리 — 리까지 있는 단지도)** 의 매매만 · 면적·연식 거르지 않음(대표 면적이 없는 단지도 센다) ·
+ *   기간은 한국 달력으로 **6개월 전 달의 1일부터**(실거래는 매월 6일에 지난달까지 받는다 — 그날부터 세면 5개월치가 된다).
  *   0건은 「그 시군구 매매 자료가 창 안에 있을 때」만 0 — 자료가 없거나 못 믿으면 null(화면이 「신고된 거래 없음」을 지어내지 않게)
  *
  * ⚠️ `_` 접두 = 라이브러리(DB 접근 0). 시각은 인자(`now`)로 받는다.
@@ -79,7 +80,8 @@ function medianRaw(arr) {
  * @typedef {{ link_kind: "apt_seq" | "presale"; link_key: string }} ScopeLink
  * @typedef {{ id: string; area: number | null | undefined; completion: unknown; bjd_code?: string | null }} ScopeApt
  * @typedef {{ links: readonly ScopeLink[]; dealsByAptSeq: Map<string, ScopeDeal[]>; dealsByPresaleKey: Map<string, ScopeDeal[]>;
- *   saleByUmd: Map<string, ScopeDeal[]>; saleLatestBySgg: Map<string, string>; droppedKeys: readonly string[]; now: Date }} ScopeCtx
+ *   saleByUmd: Map<string, ScopeDeal[]>; saleByEupMyeon: Map<string, ScopeDeal[]>; saleLatestBySgg: Map<string, string>;
+ *   droppedKeys: readonly string[]; now: Date }} ScopeCtx
  * @typedef {{ n: number; dong: string | null }} DongSale6m
  * @typedef {{ area: number; n: number; min: number; median: number | null; max: number; last_month: string }} AreaRow
  * @typedef {{ n: number; min: number; median: number | null; max: number; build_year_min: number | null; build_year_max: number | null;
@@ -143,8 +145,7 @@ export function areaTable(deals) {
 }
 
 /**
- * 계약일 "YYYYMMDD" — 일이 비었거나 그 달에 없는 날이면 **그 달 1일**로 본다(지시서 세션 578).
- * 그래서 창이 시작되는 달의 날짜 모르는 거래는 (창이 1일에 시작하지 않는 한) 빠진다 — 모르는 것을 6개월 안이라 부풀리지 않는다.
+ * 계약일 "YYYYMMDD" — 일이 비었거나 그 달에 없는 날이면 **그 달 1일**로 본다. 가장 최근 거래의 동 이름을 고를 때만 쓴다(건수는 달로 센다).
  * @param {ScopeDeal} d
  */
 export function dealYmd(d) {
@@ -155,26 +156,32 @@ export function dealYmd(d) {
 }
 
 /**
- * 6개월 창의 첫날 "YYYYMMDD"(그날 포함) — 한국 날짜 기준. 6개월 전 달에 그 날이 없으면 그 달 말일(8/31 → 2/28).
- * 예: 한국 2026-12-25 → "20260625".
+ * 6개월 창의 첫 달 "YYYYMM"(그 달 1일부터) — 한국 날짜 기준. 예: 한국 2026-12-25 → "202606".
  * @param {Date} now
  */
 export function dongSaleCutoff(now) {
   const kst = new Date(now.getTime() + 9 * 3600000);
-  const y = kst.getUTCFullYear();
-  const m = kst.getUTCMonth() - DONG_SALE_MONTHS;
-  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(y, m, Math.min(kst.getUTCDate(), last))).toISOString().slice(0, 10).replace(/-/g, "");
+  return new Date(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth() - DONG_SALE_MONTHS, 1)).toISOString().slice(0, 7).replace("-", "");
 }
 
 /**
- * 같은 법정동 최근 6개월 아파트 매매 실거래 건수와 동 이름(세션 578).
+ * 읍·면(과 그 아래 리)이면 앞 8자리, 동이면 null. 10자리의 6번째 자리로 가른다 — 1 = 동 · 2 = 읍 · 3·4 = 면
+ * (행정표준코드 법정동 전체 표의 존재 코드로 셈: 읍 237곳 모두 2 · 면 1,008곳이 3, 165곳이 4 — 예: 아산 신창면 4420041000).
+ * 우리 단지의 bjd_code 는 읍·면까지만인 곳이 많은데 거래의 umd_cd 는 리 단위라, 10자리로 맞대면 늘 0건이 된다.
+ * @param {string} bjd
+ */
+const eupMyeonKey = (bjd) => (/^\d{5}[234]/.test(bjd) ? bjd.slice(0, 8) : null);
+
+/**
+ * 같은 동(읍·면은 읍·면 전체) 최근 6개월 아파트 매매 실거래 건수와 그 이름(세션 578).
  * null(모름) = 법정동코드가 10자리 숫자가 아님 · 그 시군구 매매가 창 안에 한 건도 없음(수집이 빈 것과 못 가른다) ·
  *   그 시군구 매매의 창 안 달이 완성 batch 없이 빠졌음(`droppedKeys` = "시군구|YYYYMM|sale" — 일부만 센 수를 내지 않는다).
- * 동 이름 = 그 법정동의 가장 최근 거래 `umd_nm`(창 안에 없으면 12개월 재료에서 · 그래도 없으면 null).
- * 한계: 시군구 코드가 바뀐 곳은 우리 bjd_code 와 거래 코드가 어긋난 동안 null 이거나 옛 코드 몫이 빠진다(dong_fact 와 같다).
+ * 이름 = 가장 최근 거래의 `umd_nm`(창 안에 없으면 12개월 재료에서 · 그래도 없으면 null) — 읍·면은 첫 낱말만("진접읍 장현리" → "진접읍").
+ * 한계 ① 어느 달이 0행으로 통째 빠지면(droppedKeys 에도 안 남음) 그만큼 적게 센다 — 빈 달이 있는 시군구가 늘면 달마다 자료가 있는지 본다.
+ * 한계 ② 이번 달과, 다음 수집(매월 6일) 전의 지난달은 아직 덜 찼다 — 더 자주 받게 되기 전엔 끝쪽이 적다.
+ * 한계 ③ 옛 시군구 코드를 가진 단지(화성 41590)는 거래 코드와 어긋나 null 이다 — 풀려면 `_trade-links.mjs sggCodesOf`.
  * @param {string | null | undefined} bjdCode
- * @param {Pick<ScopeCtx, "saleByUmd" | "saleLatestBySgg" | "droppedKeys" | "now">} ctx
+ * @param {Pick<ScopeCtx, "saleByUmd" | "saleByEupMyeon" | "saleLatestBySgg" | "droppedKeys" | "now">} ctx
  * @returns {DongSale6m | null}
  */
 export function dongSale6m(bjdCode, ctx) {
@@ -185,17 +192,19 @@ export function dongSale6m(bjdCode, ctx) {
   if ((ctx.saleLatestBySgg.get(sgg) ?? "") < cutoff) return null;
   const dropped = ctx.droppedKeys.some((k) => {
     const [s, ym, type] = k.split("|");
-    return s === sgg && type === "sale" && ym >= cutoff.slice(0, 6);
+    return s === sgg && type === "sale" && ym >= cutoff;
   });
   if (dropped) return null;
 
+  const eupMyeon = eupMyeonKey(bjd);
   let n = 0;
   let dong = null;
   let dongAt = "";
-  for (const d of ctx.saleByUmd.get(bjd) ?? []) {
+  for (const d of (eupMyeon ? ctx.saleByEupMyeon.get(eupMyeon) : ctx.saleByUmd.get(bjd)) ?? []) {
+    if (d.trade_type === "sale" && isValidDeal(d) && d.deal_month >= cutoff) n++;
     const at = dealYmd(d);
-    if (d.trade_type === "sale" && isValidDeal(d) && at >= cutoff) n++;
-    const name = String(d.umd_nm ?? "").trim();
+    const umd = String(d.umd_nm ?? "").trim();
+    const name = eupMyeon ? umd.split(/\s+/)[0] : umd;
     if (name && at > dongAt) { dong = name; dongAt = at; }
   }
   return { n, dong };
@@ -328,11 +337,11 @@ export function scopeColsEmpty(cols) {
 }
 
 /**
- * trade_deals 행 → 계산용 지도 넷. `saleLatestBySgg` = 시군구 → 가장 늦은 매매 계약일("YYYYMMDD", 해제 포함) — 「그 시군구 매매 자료가
- * 있나」를 단지마다 훑지 않고 답한다. 법정동코드(umd_cd)가 빈 매매는 동별로 셀 수 없으니 「자료 있음」의 근거로도 쓰지 않는다.
+ * trade_deals 행 → 계산용 지도 다섯. `saleByEupMyeon` = 읍·면(앞 8자리) → 그 안의 모든 리 매매(동은 안 담는다).
+ * `saleLatestBySgg` = 시군구 → 가장 늦은 매매 계약 달("YYYYMM", 해제 포함) — 「그 시군구 매매 자료가 있나」를 단지마다 훑지 않고 답한다. 법정동코드(umd_cd)가 빈 매매는 동별로 셀 수 없으니 「자료 있음」의 근거로도 쓰지 않는다.
  * 분양권 열쇠는 묶기와 **같은 함수**(`_trade-links.mjs presaleKeyOf`)로 만든다.
  * @param {readonly any[]} deals
- * @returns {Pick<ScopeCtx, "dealsByAptSeq" | "dealsByPresaleKey" | "saleByUmd" | "saleLatestBySgg">}
+ * @returns {Pick<ScopeCtx, "dealsByAptSeq" | "dealsByPresaleKey" | "saleByUmd" | "saleByEupMyeon" | "saleLatestBySgg">}
  */
 export function indexDeals(deals) {
   /** @type {Map<string, ScopeDeal[]>} */
@@ -341,6 +350,8 @@ export function indexDeals(deals) {
   const dealsByPresaleKey = new Map();
   /** @type {Map<string, ScopeDeal[]>} */
   const saleByUmd = new Map();
+  /** @type {Map<string, ScopeDeal[]>} */
+  const saleByEupMyeon = new Map();
   /** @type {Map<string, string>} */
   const saleLatestBySgg = new Map();
   /** @param {Map<string, ScopeDeal[]>} m @param {string} k @param {ScopeDeal} d */
@@ -349,10 +360,12 @@ export function indexDeals(deals) {
     if ((d.trade_type === "sale" || d.trade_type === "jeonse") && d.apt_seq) push(dealsByAptSeq, d.apt_seq, d);
     if (d.trade_type === "presale") push(dealsByPresaleKey, presaleKeyOf(d), d);
     if (d.trade_type === "sale" && d.sgg_cd && d.umd_cd) {
-      push(saleByUmd, `${d.sgg_cd}${d.umd_cd}`, d);
-      const at = dealYmd(d);
-      if (at > (saleLatestBySgg.get(d.sgg_cd) ?? "")) saleLatestBySgg.set(d.sgg_cd, at);
+      const bjd = `${d.sgg_cd}${d.umd_cd}`;
+      push(saleByUmd, bjd, d);
+      const eupMyeon = eupMyeonKey(bjd);
+      if (eupMyeon) push(saleByEupMyeon, eupMyeon, d);
+      if (d.deal_month > (saleLatestBySgg.get(d.sgg_cd) ?? "")) saleLatestBySgg.set(d.sgg_cd, d.deal_month);
     }
   }
-  return { dealsByAptSeq, dealsByPresaleKey, saleByUmd, saleLatestBySgg };
+  return { dealsByAptSeq, dealsByPresaleKey, saleByUmd, saleByEupMyeon, saleLatestBySgg };
 }

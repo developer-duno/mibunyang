@@ -91,7 +91,7 @@ export interface Apt {
   complexJeonseN?: number | null;
   complexSaleN?: number | null;
   /**
-   * 같은 법정동 최근 6개월 아파트 매매 실거래 건수와 동 이름(세션 578) — `dongFact` 처럼 상세 전용.
+   * 같은 동(읍·면은 읍·면 전체) 최근 6개월 아파트 매매 실거래 건수와 그 이름(세션 578) — `dongFact` 처럼 상세 전용.
    * `n: 0` = 신고된 거래 없음 · null = 모름(그 시군구 자료가 없거나 덜 받음 → 화면은 건수를 말하지 않는다).
    */
   dongSale6m?: { n: number; dong: string | null } | null;

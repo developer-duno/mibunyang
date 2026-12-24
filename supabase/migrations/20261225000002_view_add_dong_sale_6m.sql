@@ -528,7 +528,7 @@ SELECT
   a.b_unsold_source AS "unsoldSource",
   COALESCE(a.b_listed_hidden, false) AS "unsoldListedHidden",
   a.b_listed_as_of AS "unsoldListedAsOf",
-  -- 세션 578: 같은 법정동 최근 6개월 아파트 매매 실거래 건수 {n, dong} — 상세 창 시세 탭 한 줄(카드 목록 JSON 에는 안 싣는다)
+  -- 세션 578: 같은 동(읍·면은 읍·면 전체) 최근 6개월 아파트 매매 실거래 건수 {n, dong} — 상세 창 시세 탭 한 줄(카드 목록 JSON 에는 안 싣는다)
   ts.dong_sale_6m AS "dongSale6m"
 FROM deduped a
 LEFT JOIN latest_prices p ON p.bkey = a.bkey

@@ -12,7 +12,8 @@ import type { Apt } from "@/types/scoring";
  * 채워지지 않아, 우리가 직접 모으는 국토부 실거래로 셀 수 있는 사실로 바꿨다. 그 앞에는 두 출처 대조표가 있었다
  * (세션589 에 걷어냄) — '주변 시세'·'전세가율' 비교를 여기에 되살리지 않는다.
  *
- * 값 = `apt.dongSale6m`(`scripts/collectors/_trade-scope.mjs` dongSale6m, 상세 꾸러미 전용).
+ * 값 = `apt.dongSale6m`(`scripts/collectors/_trade-scope.mjs` dongSale6m, 상세 꾸러미 전용) — 동은 그 동,
+ * 읍·면은 읍·면 전체를 6개월 전 달 1일부터 센 수라 이름도 「진접읍」처럼 읍·면까지만 온다.
  * 0건은 「신고된 거래 없음」, 모름(null·깨진 값)이면 건수를 말하지 않는다. 건축연도도 없으면 상자를 안 그린다.
  * 정적 본문 사본 = `utils/aptStaticBody.mjs` dongTradeTextNode — 같이 고친다(같음 시험이 맞댄다).
  */
