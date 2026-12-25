@@ -172,6 +172,24 @@ describe("SubscribeForm — 휴대폰 알림 신청", () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["010-000-0001", false],
+    ["0100000001", false],
+    ["010-0000-0001", true],
+    ["011-000-0001", true],
+    ["01900000001", true],
+  ])("서버와 같은 자릿수 — %s 를 보내나 %s", async (phone, ok) => {
+    accept();
+    render(<SubscribeForm defaultApt="ap-1" />);
+    fillExceptRegion();
+    const input = screen.getByPlaceholderText("010-1234-5678");
+    fireEvent.change(input, { target: { value: phone } });
+    expect(input).toHaveAttribute("aria-invalid", String(!ok));
+    submit();
+    await screen.findByText(ok ? /알림 신청을 마쳤습니다/ : /올바른 휴대폰 번호/);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(ok ? 1 : 0);
+  });
+
   it("정상 입력 + 동의 → fetch 호출 + 성공 메시지", async () => {
     /** @type {import('vitest').Mock} */ (globalThis.fetch).mockResolvedValueOnce({
       ok: true,
@@ -220,6 +238,21 @@ describe("SubscribeForm — 휴대폰 알림 신청", () => {
     await waitFor(() => {
       expect(screen.getByText(/Rate limit/)).toBeInTheDocument();
     });
+  });
+
+  it("단지 신청이 실패하면 그 전에 골라 둔 지역은 남는다", async () => {
+    /** @type {import('vitest').Mock} */ (globalThis.fetch).mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ ok: false, error: "Rate limit" }),
+    });
+    const { rerender } = render(<SubscribeForm />);
+    fireEvent.change(regionSelect(), { target: { value: "부산광역시" } });
+    rerender(<SubscribeForm defaultApt="ap-1" />);
+    fillExceptRegion();
+    submit();
+    await screen.findByText(/Rate limit/);
+    rerender(<SubscribeForm />);
+    expect(regionSelect()).toHaveValue("부산광역시");
   });
 
   it("aria-required + aria-invalid 접근성 속성 존재", () => {

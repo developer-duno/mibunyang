@@ -11,5 +11,6 @@ export interface SubscribeFormProps {
   defaultAptName?: string;
   /** 단지 고르기를 풀고 지역 칸으로 돌아가기 */
   onClearApt?: () => void;
-  onSuccess?: () => void;
+  /** 신청이 끝남 — _sentApt = 방금 신청한 단지(지역 신청이면 없음). 답을 기다리는 사이 고른 단지와 다를 수 있다 */
+  onSuccess?: (_sentApt?: string) => void;
 }
