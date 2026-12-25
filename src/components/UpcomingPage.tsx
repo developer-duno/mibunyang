@@ -181,6 +181,11 @@ export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }
     [selectedDate]
   );
 
+  const subscribeAptName = useMemo(() => {
+    if (!subscribeAptId || !data?.stages) return undefined;
+    return [...data.stages.plan, ...data.stages.apply, ...data.stages.sale].find((a) => a.id === subscribeAptId)?.name;
+  }, [subscribeAptId, data]);
+
   const handleSubscribe = useCallback((aptId: string) => {
     setSubscribeAptId(aptId);
     if (typeof window !== "undefined") {
@@ -412,7 +417,12 @@ export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }
 
                 <div style={{ marginTop: 16 }}>
                   <Suspense fallback={<SkeletonBox height={120} />}>
-                    <SubscribeForm defaultApt={subscribeAptId ?? undefined} onSuccess={() => setSubscribeAptId(null)} />
+                    <SubscribeForm
+                      defaultApt={subscribeAptId ?? undefined}
+                      defaultAptName={subscribeAptName}
+                      onClearApt={() => setSubscribeAptId(null)}
+                      onSuccess={() => setSubscribeAptId(null)}
+                    />
                   </Suspense>
                 </div>
               </>

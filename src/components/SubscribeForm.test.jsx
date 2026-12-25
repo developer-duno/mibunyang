@@ -92,6 +92,35 @@ describe("SubscribeForm — 관심 지역", () => {
   });
 });
 
+describe("SubscribeForm — 단지를 고른 뒤", () => {
+  it("단지 이름을 적고, 앞서 뜬 지역 안내를 지우며, 지역으로 돌아가는 단추가 있다", async () => {
+    const onClearApt = vi.fn();
+    const { rerender } = render(<SubscribeForm onClearApt={onClearApt} />);
+    fillExceptRegion();
+    submit();
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("관심 지역을 골라 주세요"));
+    expect(screen.queryByRole("button", { name: "지역으로 받기" })).not.toBeInTheDocument();
+    rerender(<SubscribeForm defaultApt="ap-1" defaultAptName="예시마을 1단지" onClearApt={onClearApt} />);
+    expect(screen.getByText(/「예시마을 1단지」 알림만 받습니다\./)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("관심 지역을 골라 주세요")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "지역으로 받기" }));
+    expect(onClearApt).toHaveBeenCalledTimes(1);
+  });
+
+  it("신청을 마쳐 단지가 풀려도 완료 글은 남는다", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, consent_at: "2026-12-25T05:00:00.000Z" }),
+    });
+    const { rerender } = render(<SubscribeForm defaultApt="ap-1" />);
+    fillExceptRegion();
+    submit();
+    await screen.findByText(/알림 신청을 마쳤습니다/);
+    rerender(<SubscribeForm />);
+    expect(screen.getByText(/알림 신청을 마쳤습니다/)).toBeInTheDocument();
+  });
+});
+
 describe("SubscribeForm — 휴대폰 알림 신청", () => {
   beforeEach(() => {
     globalThis.fetch = vi.fn();

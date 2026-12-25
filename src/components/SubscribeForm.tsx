@@ -1,7 +1,7 @@
 // 분양 시작 알림 신청 폼 — 휴대폰 + 관심 지역(단지를 정해 들어오면 그 단지만) + 동의 둘(개인정보 · 광고성 정보 수신, 2u 세션578)
 // spec § 4-4 + § 6-3 (용어 풀이) + 접근성 (aria-required, aria-invalid)
 
-import { memo, useState, useCallback, type FormEvent } from "react";
+import { memo, useState, useCallback, useEffect, type FormEvent } from "react";
 import { C, F } from "@/theme";
 import { trackEvent } from "@/lib/analytics";
 import type { SubscribeFormProps } from "@/types/components/SubscribeForm.types";
@@ -46,13 +46,24 @@ function consentDate(iso: string): string {
   });
 }
 
-export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaultApt, onSuccess }: SubscribeFormProps) {
+export const SubscribeForm = memo(function SubscribeForm({
+  defaultRegion,
+  defaultApt,
+  defaultAptName,
+  onClearApt,
+  onSuccess,
+}: SubscribeFormProps) {
   const [phone, setPhone] = useState("");
   const [region, setRegion] = useState(defaultRegion || "");
   const [consent, setConsent] = useState(false);
   const [adConsent, setAdConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<SubscribeMessage>(null);
+
+  // 단지를 고르면 앞서 뜬 「관심 지역을 골라 주세요」는 틀린 말이 된다. 신청을 마치고 단지가 풀릴 때는 완료 글을 남긴다
+  useEffect(() => {
+    if (defaultApt) setMessage(null);
+  }, [defaultApt]);
 
   const phoneInvalid = phone.length > 0 && !PHONE_RE.test(phone);
 
@@ -187,7 +198,26 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
       </div>
       {defaultApt && (
         <p style={{ fontSize: F.xs, color: C.sub, margin: "0 0 12px", lineHeight: 1.5 }}>
-          고르신 단지의 알림만 받습니다.
+          {defaultAptName ? `「${defaultAptName}」 알림만 받습니다.` : "고르신 단지의 알림만 받습니다."}
+          {onClearApt && (
+            <button
+              type="button"
+              onClick={onClearApt}
+              disabled={submitting}
+              style={{
+                minHeight: 44,
+                padding: "0 8px",
+                border: "none",
+                background: "none",
+                color: C.sub,
+                fontSize: F.xs,
+                textDecoration: "underline",
+                cursor: "pointer",
+              }}
+            >
+              지역으로 받기
+            </button>
+          )}
         </p>
       )}
 

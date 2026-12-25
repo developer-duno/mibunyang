@@ -4,7 +4,7 @@ import {
   pickEvents, addDays, normalizeRegionKey, matchPairs, dedupeByPhone, noticeKey,
   maskPhone, stopSignature, stopUrl, buildMessage, isNightKst, kstHour, hasLiveEnv, isLiveOn,
   e164ToLocal, rosterIds, makeBundleOf, filterConsented, AD_CONSENT_SOURCE,
-  toSmsText, smsBytes, koreanDay, solapiAuth, readSolapiResult, groupByPhone, listComplexes, buildBundleMessage,
+  toSmsText, smsBytes, koreanDay, solapiAuth, readSolapiResult, recentPhones, mayHaveGone, groupByPhone, listComplexes, buildBundleMessage,
 } from "./notify-subscribers.mjs";
 
 const TODAY = "2026-07-06";
@@ -416,6 +416,28 @@ describe("buildBundleMessage — 두 곳 이상", () => {
     expect(text.startsWith("(광고) 미분양아파트\n")).toBe(true);
     expect(text.endsWith(TAIL)).toBe(true);
   });
+  describe("단지를 정해 신청한 곳", () => {
+    const items = Array.from({ length: 24 }, (_, i) => item(`ap-${i + 10}`, `힐스테이트 고덕 엘리스트 센트럴파크 A${i + 10}BL`, "경기", `2026-12-${22 + Math.floor(i / 6)}`));
+    /** 글에 적힌 단지 차례 @param {string} text */
+    const shownIds = (text) => [...text.matchAll(/\/apt\/(ap-\d+)/g)].map((m) => m[1]);
+    const plain = shownIds(buildBundleMessage(items, stop));
+
+    it("넘치면 고른 곳을 먼저(그 안에서는 날짜 차례), 지역 공고부터 줄인다", () => {
+      const text = buildBundleMessage(items, stop, (id) => id === "ap-33" || id === "ap-20");
+      const ids = shownIds(text);
+      expect(ids.slice(0, 4)).toEqual(["ap-20", "ap-33", "ap-10", "ap-11"]);
+      expect(text).toContain(`\n외 ${24 - ids.length}곳\n`);
+      expect(smsBytes(text)).toBeLessThanOrEqual(2000);
+      expect(ids.length).toBeGreaterThanOrEqual(plain.length - 1); // 날짜 제목이 늘어난 만큼만 덜 담는다
+    });
+    it("고른 곳이 없으면 앞에서부터 그대로", () => {
+      expect(plain).toEqual(items.slice(0, plain.length).map((x) => x.ev.aptId));
+    });
+    it("넘치지 않으면 고른 곳이 있어도 날짜 차례 그대로", () => {
+      const few = items.slice(0, 8);
+      expect(buildBundleMessage(few, stop, (id) => id === "ap-17")).toBe(buildBundleMessage(few, stop));
+    });
+  });
   it("거부 주소가 없으면 글을 만들지 않는다", () => {
     expect(() => buildBundleMessage([item("ap-1", "가", null, "2026-12-22"), item("ap-2", "나", null, "2026-12-22")], "")).toThrow(/거부 주소/);
   });
@@ -482,6 +504,47 @@ describe("readSolapiResult — 접수됐다고 분명히 적혀 있을 때만 �
     "모르는 꼴 %j = 실패", (body) => {
       expect(readSolapiResult(200, body).sent).toBe(false);
     });
+});
+
+describe("솔라피가 분명히 받지 않은 답(notAccepted) — 이것만 다시 보내도 된다", () => {
+  const err = { errorCode: "TooManyRequests", message: "잦은 호출로 제한되었습니다." };
+  const item = { statusCode: "1062", statusMessage: "발신번호 미등록" };
+  it.each([
+    [200, { failedMessageList: [item], messageList: [] }, true],
+    [400, err, true], [401, err, true], [402, err, true], [403, err, true], [429, err, true], [499, err, true],
+    [408, err, false], // 시간 초과
+    [500, err, false], [502, null, false], [503, err, false],
+    [429, null, false], [403, {}, false], // 솔라피가 아니라 사이의 서버가 답했을 수 있다
+    [302, err, false],
+    [200, { failedMessageList: [], messageList: [{ statusCode: "2230" }] }, false], // 실패 목록에 없으면 모른다
+    [200, null, false], [200, {}, false], [200, { failedMessageList: [{}] }, false],
+  ])("HTTP %i %j → %s", (status, body, want) => {
+    const r = readSolapiResult(status, body);
+    expect(r.sent).toBe(false);
+    expect(Boolean(r.notAccepted)).toBe(want);
+  });
+});
+
+describe("recentPhones — 최근 144시간 안에 나갔거나 나갔을 수 있는 번호", () => {
+  const now = new Date("2027-01-04T05:00:00Z");
+  const phoneById = new Map([[1, "A"], [2, "A"], [3, "B"]]);
+  /** @param {number} id @param {string} status @param {string|null} created_at @param {string|null} [fail_reason] */
+  const l = (id, status, created_at, fail_reason = null) => ({ subscriber_id: id, status, created_at, fail_reason });
+  const got = (/** @type {any[]} */ ...logs) => [...recentPhones(logs, phoneById, now)];
+  it("꼭 144시간이면 지난 것, 1밀리초라도 모자라면 최근", () => {
+    expect(got(l(1, "sent", "2026-12-29T05:00:00.000Z"))).toEqual([]);
+    expect(got(l(1, "sent", "2026-12-29T05:00:00.001Z"))).toEqual(["A"]);
+  });
+  it("시각을 모르면 최근으로 친다 · 모르는 신청 행은 세지 않는다", () => {
+    expect(got(l(3, "sent", null), l(9, "sent", "2027-01-04T04:00:00Z"))).toEqual(["B"]);
+  });
+  it.each([
+    ["sent", null, true], ["pending", null, true], ["failed", "HTTP 500 InternalError", true], ["failed", null, true],
+    ["failed", "접수 안 됨: 1062 발신번호 미등록", false], ["dry_run", null, false],
+  ])("%s(%s) → %s", (status, reason, want) => {
+    expect(mayHaveGone({ status, fail_reason: reason })).toBe(want);
+    expect(got(l(2, status, "2027-01-04T04:00:00Z", reason))).toEqual(want ? ["A"] : []);
+  });
 });
 
 describe("rosterIds — 단지 정보를 읽을 id(세션635 다)", () => {

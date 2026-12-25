@@ -11,12 +11,15 @@
  *   동의한 지 2년이 안 된 사람(정보통신망법 시행령 제62조의3) × 이벤트 단지 매칭
  *   (단지 구독 = id 정확 일치 / 지역 구독 = REGION_MAP 정규화 후 일치 / 둘 다 null = 전국).
  * 묶음 = 한 회차에 전화번호 하나마다 많아야 한 통(`groupByPhone`). 그 번호의 모든 신청 행에 맞은 새 공고를 합쳐 적고,
- *   기록은 신청 행 × 공고로 남긴다(글이 길어 「외 N곳」으로 줄인 것까지).
+ *   기록은 신청 행 × 공고로 남긴다(글이 길어 「외 N곳」으로 줄인 것까지). 줄일 때는 단지를 정해 신청한 공고를 먼저 담는다.
+ * 한 주 한 통 = 최근 144시간(6일) 안에 나갔거나 나갔을 수 있는 번호는 그 회차에서 건너뛴다(`recentPhones`). 날을 넘겨 다시 돌리거나
+ *   그 사이 지역을 더 신청해도 두 통이 되지 않게. 빠진 공고는 접수일이 다음 월요일 창에 들 때만 다시 알린다.
  * dedup = 「전화번호 + 공고번호」 하나는 한 번만 알린다(`noticeKey`). 같은 번호가 지역을 달리해 또 신청했거나 공고의 단지 id 가
  *   바뀌어도 한 번만 간다. 기록 표에는 전화번호가 없으므로 신청 행을 거쳐 푼다. 표의 UNIQUE(subscriber_id,
  *   apartment_id, house_manage_no, event_type) 는 같은 행을 두 번 적지 않게 하는 데만 쓴다.
  *   sent/pending/failed 는 재발송 금지(at-most-once — 광고성 메시지는 중복이 누락보다 나쁨),
- *   dry_run 행은 live 전환 시 upsert 로 sent 승격 허용.
+ *   단 솔라피가 분명히 받지 않은 failed(fail_reason 이 NOT_ACCEPTED 로 시작)는 다시 돌리면 나간다.
+ *   dry_run 행은 live 전환 시 upsert 로 sent 승격 허용(created_at 도 보낸 시각으로 바꾼다).
  *
  * 모드 (돈 나가는 코드 = 수집기와 반대 기본값):
  *   기본                  → dry-run (notification_logs 에 status='dry_run' 적재 + 텔레그램 요약만)
@@ -36,10 +39,11 @@
  *   - 연속 FAIL_STREAK_MAX 통 실패하면 멈춤 — 발신번호 미등록·솔라피 장애에 전원을 실패로 적지 않게
  *   - provider 호출 직전 opt_out_at 재확인 (큐 생성~발송 사이 철회 레이스)
  *   - phone 은 콘솔·Actions 로그에 마스킹(+8210****5678)만 출력, notification_logs 엔 미저장
- *   - 솔라피 응답이 끊기거나 늦으면 failed 로 적고 다시 보내지 않는다(두 번 가는 것이 더 나쁘다)
+ *   - 솔라피 응답이 끊기거나 늦거나 5xx 면 failed 로 적고 다시 보내지 않는다(두 번 가는 것이 더 나쁘다)
  *   - 솔라피가 080 거부 번호라고 답하면 그 번호의 신청을 지운다 · 잔액 부족·열쇠 거절이면 그 회차를 멈추고 텔레그램
  *
  * 알려진 한계(2u 세션578 에 고치지 않기로 함):
+ *   - 화요일 14시(월요일 회차 + 144시간 앞) 뒤에 다시 돌려 받은 사람은 다음 월요일 회차를 건너뛴다 — 그 주 공고는 못 받는다
  *   - 080 으로 거부한 뒤 다시 신청하면 화면은 「마쳤습니다」인데 솔라피가 계속 막고, 다음 회차에 그 신청이 지워진다
  *   - 080 번호는 솔라피 공용이라 문자를 받은 날부터 14일 안에 건 전화만 거부가 된다(전용 번호는 쓰지 않는다)
  *   - 동의한 지 2년이 지나면 보내지만 않는다(재동의를 받는 길은 없다)
@@ -80,6 +84,10 @@ const WINDOW_DAYS = 7;
 const MAX_SENDS_PER_RUN = 100;
 /** 연속으로 이만큼(통) 실패하면 회차를 멈춘다. */
 const FAIL_STREAK_MAX = 5;
+/** 한 번호에 문자가 나갔으면 이만큼은 또 보내지 않는다. 회차 간격(168시간)보다 짧아야 다음 월요일에 막히지 않는다. */
+const MIN_GAP_MS = 144 * 3600 * 1000;
+/** 솔라피가 분명히 받지 않은 failed 의 fail_reason 머리글 — 이 글자로 다시 보내도 되는 실패를 알아본다(status 값은 늘리지 않는다). */
+const NOT_ACCEPTED = "접수 안 됨: ";
 /** 야간 전송 금지 (정보통신망법 §50): KST [8, 21) 밖이면 발송 보류. */
 const SEND_HOUR_MIN = 8;
 const SEND_HOUR_MAX = 21;
@@ -235,6 +243,32 @@ export function rosterIds(events, subs) {
  */
 export function noticeKey(phone, houseNo, aptId) {
   return houseNo ? `${phone} ${houseNo}` : `${phone} apt:${aptId}`;
+}
+
+/**
+ * 나갔거나 나갔을 수 있는 기록인가 — 다시 보내지 않는 기준이자 한 주 한 통의 기준. 솔라피가 분명히 받지 않은 실패와 모의 기록은 아니다.
+ * @param {{ status: string, fail_reason?: string|null }} l
+ */
+export function mayHaveGone(l) {
+  if (l.status === "failed") return !l.fail_reason?.startsWith(NOT_ACCEPTED);
+  return l.status === "sent" || l.status === "pending";
+}
+
+/**
+ * 최근 MIN_GAP_MS 안에 문자가 나갔거나 나갔을 수 있는 번호 — 그 번호의 신청 행을 모두 본다. 시각을 모르면 최근으로 친다.
+ * @param {Array<{ subscriber_id: number, status: string, fail_reason?: string|null, created_at?: string|null }>} logs
+ * @param {Map<number, string>} phoneById @param {Date} now
+ * @returns {Set<string>}
+ */
+export function recentPhones(logs, phoneById, now) {
+  /** @type {Set<string>} */
+  const phones = new Set();
+  for (const l of logs) {
+    const phone = phoneById.get(l.subscriber_id);
+    const old = now.getTime() - Date.parse(l.created_at ?? "") >= MIN_GAP_MS;
+    if (phone && mayHaveGone(l) && !old) phones.add(phone);
+  }
+  return phones;
 }
 
 /**
@@ -405,12 +439,14 @@ export function buildMessage(ev, apt, optOutUrl) {
 }
 
 /**
- * 단지가 두 곳 이상일 때의 글 — 사장님이 확인하신 견본 그대로(2u 세션578). 한 통 길이를 넘으면 뒤쪽 단지부터 줄여 「외 N곳」으로 적는다.
- * @param {ReturnType<typeof listComplexes>} items 날짜 차례로 선 것
+ * 단지가 두 곳 이상일 때의 글 — 사장님이 확인하신 견본 그대로(2u 세션578). 한 통 길이를 넘으면 단지를 정해 신청한 곳을 앞에 세우고
+ * 뒤쪽 단지부터 줄여 「외 N곳」으로 적는다.
+ * @param {ReturnType<typeof listComplexes>} all 날짜 차례로 선 것
  * @param {string} optOutUrl
+ * @param {(aptId: string) => boolean} [isPicked] 단지를 정해 신청한 곳인가
  */
-export function buildBundleMessage(items, optOutUrl) {
-  const render = (/** @type {number} */ shown) => {
+export function buildBundleMessage(all, optOutUrl, isPicked = () => false) {
+  const render = (/** @type {typeof all} */ items, /** @type {number} */ shown) => {
     const lines = ["(광고) 미분양아파트", `곧 청약 접수를 시작하는 단지 ${items.length}곳입니다.`, ""];
     items.slice(0, shown).forEach(({ ev, apt }, i) => {
       if (ev.receiptDate !== items[i - 1]?.ev.receiptDate) {
@@ -422,9 +458,12 @@ export function buildBundleMessage(items, optOutUrl) {
     if (shown < items.length) lines.push("", `외 ${items.length - shown}곳`, `${SITE_BASE}/upcoming`);
     return toSmsText([...lines, "", ...messageTail(optOutUrl)].join("\n"));
   };
-  let shown = items.length;
-  while (shown > 0 && smsBytes(render(shown)) > LMS_MAX_BYTES) shown--;
-  return render(shown);
+  const whole = render(all, all.length);
+  if (smsBytes(whole) <= LMS_MAX_BYTES) return whole;
+  const pickedFirst = [...all.filter((x) => isPicked(x.ev.aptId)), ...all.filter((x) => !isPicked(x.ev.aptId))];
+  let shown = all.length - 1;
+  while (shown > 0 && smsBytes(render(pickedFirst, shown)) > LMS_MAX_BYTES) shown--;
+  return render(pickedFirst, shown);
 }
 
 // ── 채널 어댑터 ─────────────────────────────────────────────
@@ -460,9 +499,12 @@ const NO_BALANCE_CODES = new Set(["1030", "2230"]);
 /**
  * 솔라피 응답 판정 — 우리가 보낸 한 통이 접수(2000)됐다고 분명히 적혀 있을 때만 sent. 모르는 꼴은 실패로 친다.
  * `refused` = 080 거부 번호 · `halt` = 다음 사람도 똑같이 실패할 까닭(잔액 부족 · 열쇠 거절)이라 회차를 멈춰야 함.
+ * `notAccepted` = 솔라피가 받지 않았다고 분명히 답함(다시 보내도 두 통이 되지 않음). 둘뿐이다:
+ *   ① failedMessageList 에 든 것 — 공식 문서 「여기 목록에 포함되어 있는 메시지는 발송되지 않은 메시지입니다」
+ *   ② 솔라피 오류 꼴(errorCode)이 든 4xx — 공식 SDK 의 ClientError. 408(시간 초과)은 뺀다. 5xx 와 errorCode 없는 4xx 는 모르는 것으로 친다
  * 응답 꼴 = https://solapi.com/developers/api/messages · 코드 = https://solapi.com/developers/api/msgstatus
  * @param {number} httpStatus @param {any} body
- * @returns {{ sent: boolean, reason?: string, refused?: boolean, halt?: string }}
+ * @returns {{ sent: boolean, reason?: string, refused?: boolean, halt?: string, notAccepted?: boolean }}
  */
 export function readSolapiResult(httpStatus, body) {
   if (httpStatus !== 200) {
@@ -470,7 +512,8 @@ export function readSolapiResult(httpStatus, body) {
     const halt = /balance/i.test(code) || httpStatus === 402
       ? "잔액 부족"
       : httpStatus === 401 || httpStatus === 403 ? "솔라피 열쇠 거절" : undefined;
-    return { sent: false, reason: `HTTP ${httpStatus} ${code}`, halt };
+    const notAccepted = httpStatus >= 400 && httpStatus < 500 && httpStatus !== 408 && Boolean(body?.errorCode);
+    return { sent: false, reason: `HTTP ${httpStatus} ${code}`, halt, notAccepted };
   }
   const failed = body?.failedMessageList;
   if (Array.isArray(failed) && failed.length === 0 && body.messageList?.[0]?.statusCode === "2000") return { sent: true };
@@ -482,6 +525,7 @@ export function readSolapiResult(httpStatus, body) {
     reason: `${code} ${item.statusMessage ?? ""}`.trim().replace(/\d[\d-]{6,}/g, "(번호)"), // 기록에 전화번호가 남지 않게
     refused: REFUSED_CODES.has(code),
     halt: NO_BALANCE_CODES.has(code) ? "잔액 부족" : undefined,
+    notAccepted: Boolean(failed?.[0]),
   };
 }
 
@@ -729,7 +773,7 @@ export async function main(argv = process.argv.slice(2)) {
   const bundleOf = makeBundleOf(aptRows);
   const pairs = matchPairs(subs, events, aptById, bundleOf);
 
-  // 4. 이미 보낸 「전화번호 + 공고」 제외 — sent/pending/failed 재발송 금지, dry_run 은 live 승격 허용.
+  // 4. 이미 보낸 「전화번호 + 공고」 제외(`mayHaveGone`) — dry_run 은 live 승격 허용. 최근 6일 안에 문자가 나간 번호는 통째로 건너뛴다.
   //   같은 번호의 신청 행을 전부 거쳐 본다 — 이번에 매칭된 행이 아니라 다른 행으로 보냈을 수 있다.
   const matchedPhones = new Set(pairs.map((p) => p.sub.phone));
   const phoneById = new Map(allSubs.filter((s) => matchedPhones.has(s.phone)).map((s) => [s.id, s.phone]));
@@ -737,20 +781,23 @@ export async function main(argv = process.argv.slice(2)) {
   const blocked = new Set();
   const logs = await inChunks([...phoneById.keys()], (chunk) => selectAll(
     (s) => s.from("notification_logs")
-      .select("id, subscriber_id, apartment_id, house_manage_no, event_type, status")
+      .select("id, subscriber_id, apartment_id, house_manage_no, event_type, status, fail_reason, created_at")
       .in("subscriber_id", chunk),
     sb,
     "id",
   ));
   for (const l of logs) {
     if (l.event_type !== "receipt_start") continue; // 제2 이벤트 유형이 생겨도 서로 막지 않게 (리뷰 P2-4)
-    const finalized = l.status === "sent" || l.status === "pending" || l.status === "failed";
     // dry_run 모드 재실행은 dry_run 행도 제외 — 주간 반복 재기록(잡음) 방지.
-    if (finalized || (!live && l.status === "dry_run")) {
+    if (mayHaveGone(l) || (!live && l.status === "dry_run")) {
       blocked.add(noticeKey(phoneById.get(l.subscriber_id) ?? "", l.house_manage_no, l.apartment_id));
     }
   }
-  const fresh = pairs.filter((p) => !blocked.has(noticeKey(p.sub.phone, p.ev.houseNo, p.ev.aptId)));
+  const untold = pairs.filter((p) => !blocked.has(noticeKey(p.sub.phone, p.ev.houseNo, p.ev.aptId)));
+  const recent = recentPhones(logs, phoneById, new Date());
+  const fresh = untold.filter((p) => !recent.has(p.sub.phone));
+  const recentCount = new Set(untold.filter((p) => recent.has(p.sub.phone)).map((p) => p.sub.phone)).size;
+  const recentNote = recentCount > 0 ? `최근 6일 안에 문자가 나갔거나 나갔을 수 있어 건너뛴 분 ${recentCount}명` : "";
   // 먼저 신청한 사람부터 — allSubs 는 신청 번호 순이라 번호마다 처음 나온 자리가 신청 차례다.
   const order = new Map([...new Set(allSubs.map((s) => s.phone))].map((phone, i) => [phone, i]));
   const allUnits = groupByPhone(dedupeByPhone(fresh))
@@ -758,7 +805,7 @@ export async function main(argv = process.argv.slice(2)) {
   const units = allUnits.slice(0, MAX_SENDS_PER_RUN);
   const overCap = allUnits.length - units.length;
   const capNote = overCap > 0 ? `상한 ${MAX_SENDS_PER_RUN}통을 넘어 못 보낸 ${overCap}통` : "";
-  log(PHASE, `매칭 ${pairs.length}쌍 → 신규 ${fresh.length}쌍 → 보낼 문자 ${allUnits.length}통(번호마다 한 통)${capNote && ` — ${capNote}`}`);
+  log(PHASE, `매칭 ${pairs.length}쌍 → 신규 ${fresh.length}쌍 → 보낼 문자 ${allUnits.length}통(번호마다 한 통)${capNote && ` — ${capNote}`}${recentNote && ` — ${recentNote}`}`);
 
   // 5. 잔액 — 모자라면 한 통도 보내지 않는다
   if (live && units.length > 0) {
@@ -782,6 +829,8 @@ export async function main(argv = process.argv.slice(2)) {
 
   // 7. 발송 루프
   const secret = process.env.SUBSCRIBERS_OPT_OUT_SECRET || null;
+  /** 단지를 정해 신청한 행 */
+  const aptSubIds = new Set(allSubs.filter((s) => s.apartment_id).map((s) => s.id));
   let sentCount = 0, sentNotices = 0, failCount = 0, failStreak = 0, optedOut = 0, halt = "";
   for (const unit of units) {
     if (rpt.interrupted()) break;
@@ -813,6 +862,7 @@ export async function main(argv = process.argv.slice(2)) {
         channel: live ? "sms" : "dry_run",
         status,
         fail_reason: failReason,
+        ...(live && { created_at: new Date().toISOString() }), // 모의 기록이 있던 행도 보낸 시각으로 — 한 주 한 통을 이 칸으로 센다
       })));
       const { error } = await sb.from("notification_logs").upsert(rows, {
         onConflict: "subscriber_id,apartment_id,house_manage_no,event_type",
@@ -832,10 +882,12 @@ export async function main(argv = process.argv.slice(2)) {
       }
       // live: pending 선기록(멱등키 확보) → 발송 → 확정. 크래시 잔여 pending 은 재시도 금지.
       // 실발송 게이트(hasLiveEnv)가 비밀값을 확인했으므로 거부 주소는 늘 만들어진다.
-      const optOutUrl = stopUrl(/** @type {string} */ (secret), subIds[0]);
+      // 단지 행은 단지가 지워지면 같이 사라져 주소가 죽을 수 있다 — 지역·전국 신청 행 번호를 먼저 쓴다.
+      const optOutUrl = stopUrl(/** @type {string} */ (secret), subIds.find((id) => !aptSubIds.has(id)) ?? subIds[0]);
+      const picked = new Set(notices.filter((n) => n.subIds.some((id) => aptSubIds.has(id))).map((n) => bundleOf(n.ev.aptId)));
       const text = items.length === 1
         ? buildMessage(items[0].ev, items[0].apt, optOutUrl)
-        : buildBundleMessage(items, optOutUrl);
+        : buildBundleMessage(items, optOutUrl, (aptId) => picked.has(bundleOf(aptId)));
       await writeLogs("pending", null);
       const r = await sendSms(unit.phone, text);
       if (r.sent) {
@@ -859,7 +911,7 @@ export async function main(argv = process.argv.slice(2)) {
       } else {
         failure = r.reason ?? "unknown";
         halt = r.halt ?? "";
-        await writeLogs("failed", failure);
+        await writeLogs("failed", r.notAccepted ? NOT_ACCEPTED + failure : failure);
       }
     } catch (err) {
       failure = errText(err);
@@ -875,7 +927,7 @@ export async function main(argv = process.argv.slice(2)) {
   // 8. 운영 요약 + 기록
   if (halt) {
     logError(PHASE, `회차 멈춤 — ${halt}`);
-    await sendTelegram(`🚨 분양알림 멈춤 — ${halt}. 보낼 ${units.length}통 중 ${sentCount}통만 보냄. 고친 뒤 접수일 전에 다시 돌리면 아직 시도하지 않은 분에게만 나갑니다`);
+    await sendTelegram(`🚨 분양알림 멈춤 — ${halt}. 보낼 ${units.length}통 중 ${sentCount}통만 보냄. 고친 뒤 접수일 전에 다시 돌리면 아직 시도하지 않은 분과 솔라피가 받지 않은 분에게만 나갑니다(보낸 분과 나갔는지 모르는 분은 빠집니다)`);
   }
   await sendTelegram(
     `📨 분양알림(${mode}) — 일정 스캔 ${schedRows.length} · 이벤트 ${events.length} · 구독자 ${subs.length} · `
@@ -883,7 +935,8 @@ export async function main(argv = process.argv.slice(2)) {
     + (optedOut > 0 ? ` · 철회제외 ${optedOut}명` : "")
     + (refused > 0 ? ` · 080 거부로 삭제 ${refused}` : "")
     + (capNote && ` · ${capNote}(오늘 다시 돌리면 이어서 나갑니다)`)
-    + (excluded && ` · ${excluded}`),
+    + (excluded && ` · ${excluded}`)
+    + (recentNote && `\n${recentNote}`),
   );
   const result = rpt.summary();
   const note = [halt && `회차 멈춤: ${halt}`, capNote, excluded].filter(Boolean).join(" · ");
