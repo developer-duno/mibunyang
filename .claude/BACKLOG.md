@@ -52,7 +52,7 @@
 - 집 PC: 재부팅 뒤 **로그인해 두기**(스케줄러 작업이 로그인 상태에서만 돈다 · 목요일 재시작이 네이버 러너를 죽인 전례) · F: 외장 SSD 꽂아 두기.
 - **결제 카드 만료일**: Supabase(사용 한도 꺼짐 — 초과분 청구)·도메인 등록처·Vercel. 결제가 실패하면 사이트가 통째로 선다. 문서에 만료일이 없는 것(외부 콘솔에서만 확인): data.go.kr 키 활용기간 · 도메인 만료.
 - A-26 손①~③: 질의서 03b 빈칸 3칸 채워 제출 · 전화 2곳(문안 05) · 대표 등록교육 수강(여신금융교육연수원). 법인·사무실 묶음(정관 목적·업종 정정·명의·제휴사 조건).
-- Supabase 에서 `notification_logs` 표 만들기 SQL 1회(11/15 실측 = 표 없음 PGRST205 · 안내문 요지 = BACKLOG 「`notification_logs` 표 생성」 줄 · 구독자가 생기면 월요일 알림 작업이 이 표가 없어 매주 실패한다).
+- Supabase 에서 `notification_logs` 표 만들기 SQL 1회(11/15 실측 = 표 없음 PGRST205 · 안내문 요지 = BACKLOG 「`notification_logs` 표 생성」 줄 · 구독자가 생기면 월요일 알림 작업이 이 표가 없어 매주 실패한다). **→ ✅ 2026-12-25 운영 DB 적용 끝(2u 세션578 · 마이그 20260703000000 + 20261225000004)**
 - 열린 보안 알림 2건(medium · uuid·minimatch) — dependabot 보안 PR 이 오면 합치기만.
 
 ### 6. 남은 일 한눈에 (세션716 전수 집계 · 상세 = `docs/audits/2026-11-15-dormancy/census-report.md`)
@@ -564,7 +564,7 @@
     **이미 해결된 것을 기다리라고** 적힐 뻔했다.
 - ✅ **완료(세션557 후속, 2026-09-22) — 자매 임대 표 15칸 정정 + 새벽 타임아웃 처방, 전부 사장님 실행 확인.** PR [#558](https://github.com/developer-duno/naver-estate-web/pull/558)(필드명 6개 불일치+일정 매핑) · [#559](https://github.com/developer-duno/naver-estate-web/pull/559)(OverflowError 방어) · [#560](https://github.com/developer-duno/naver-estate-web/pull/560)(field_drift_monitor 타임아웃 → 부분 인덱스 86배). V060·V061 두 마이그레이션 **사장님 Dashboard 직접 실행, 라이브 psql 로 컬럼·인덱스 존재 확인 완료.** 적대검증 3명 투입 — 내 커밋 메시지의 손님영향 과장 1건(일정4칸=실제노출 vs 평형8칸=죽은코드)을 정확히 잡아 정정. field_drift 원인은 EXPLAIN ANALYZE 실측으로 확정(4,642ms→54ms), 사장님 지시대로 "복잡하게 보지 말고 단순한 문제일 수도" 가 정확히 맞았다(무관한 인덱스를 골라 쓰던 것뿐).
 
-- 🟠 **`notification_logs` 표 생성** — 사장님이 Supabase Dashboard 에서 SQL 1회. 안내문 = `artifacts/notification-logs-적용안내.md`. · (세션716 11/15 실측: 표 아직 없음 PGRST205 · 👤 손)
+- 🟠 **`notification_logs` 표 생성** — 사장님이 Supabase Dashboard 에서 SQL 1회. 안내문 = `artifacts/notification-logs-적용안내.md`. · (세션716 11/15 실측: 표 아직 없음 PGRST205 · 👤 손) **→ ✅ 2026-12-25 운영 DB 적용 끝(2u 세션578 · 마이그 20260703000000 + 20261225000004)**
   **구독자 0명이라 급하지 않다.** CLI 는 다른 조직 로그인이라 마이그레이션은 Dashboard 만(세션489 확인).
 - ✅ **완료(세션557, 2026-09-22) — 공유 DB 전체 나노정밀조사.** 실측 자료 = [docs/audits/2026-09-22-shared-db-ownership.md](../docs/audits/2026-09-22-shared-db-ownership.md).
   - ★ **범위가 틀렸다 — 22개 표가 아니라 46개 표 · 약 355만 행.** 빠졌던 큰 표:
@@ -677,7 +677,7 @@
    monitor ⑦ 은 이제 `세종|세종시` 짝을 검사한다(라이브 0 issues 확인). (grep `세종 35단지`)
 3. 🟡 `sync-naver` heating 집계 statement timeout — 원인 미확정, 페이지별 소요시간 실측부터. (grep `heating 조회 실패`) → 같은 쪽 다시 읽기(statement timeout 57014 · 2초·5초 쉬고 최대 3번)로 덮임(2u 세션556 PR)
 4. 🟡 monitor 가 "지역×월 거래 0건" 을 못 본다 — 세션545 같은 사고가 또 조용히 지나간다. (grep `지역×월 거래 0건`)
-5. 🟡 `notification_logs` 표 운영 DB 미적용 — 첫 구독자 전에 Dashboard 로. (grep `notification_logs`)
+5. 🟡 `notification_logs` 표 운영 DB 미적용 — 첫 구독자 전에 Dashboard 로. (grep `notification_logs`) **→ ✅ 2026-12-25 운영 DB 적용 끝(2u 세션578 · 마이그 20260703000000 + 20261225000004)**
 6. 🟢 묶음: **순이동 시계열 평탄**(grep `시계열이 평평`) · **대기질 관측소 매칭**(첨단 A8 의 `air_station_dist` 가 281km 밖 제주 관측소 — grep `대기질 관측소 매칭`) ·
    ✅ 세션556 완결분: 첨단 A8 파생값(`noxious_dist` 226→792m, police 는 28m 차라 손 안 댐) · 통합 시도 표기 잠복 2곳 ·
    trades 고아 57행(18 재배치 · 38 중복 삭제 · 만덕동 1 보존, 남은 고아 1) · `audit-fill-matrix.mjs:61` 안내 문구(rules→rules-history) ·
@@ -1430,7 +1430,7 @@ await Promise.all(promises);   // 단지 1곳당 요청 1개 × 2,211곳
   **첫 행**을 쓰는데 주석은 "최신 가격"이라 한다. 원래 무정렬이라 "최신" 보장이 없었고, 커서 전환으로 `prices.id` 최소값(대체로 가장 오래된 행)이
   **결정적**으로 잡힌다. 의미를 바꾸는 일이라 PR-B 에서 손대지 않음 — "최신"이 맞다면 `.order("recorded_at",desc)` 를 클라이언트에서 재현할 것.
 
-- 🟡 **`notification_logs` 표가 라이브 DB 에 없다** (세션544 실측, PGRST205). 마이그 `20260703000000_create_notification_logs.sql`
+- 🟡 **`notification_logs` 표가 라이브 DB 에 없다** (세션544 실측, PGRST205). 마이그 `20260703000000_create_notification_logs.sql` **→ ✅ 2026-12-25 운영 DB 적용 끝(2u 세션578 · 마이그 20260703000000 + 20261225000004)**
   과 `…000001_rollback_…` 둘 다 레포에 있고 `notify-subscribers.mjs:327`·`api/admin/subscribers.ts` 가 읽는다. 지금은 `subscribers`
   0행이라 그 경로에 도달하지 않아 잠복 — 첫 구독자가 생기면 주간 알림이 그 자리에서 죽는다. Dashboard 에서 표 존재 확인 후
   create 마이그 적용(`supabase/CLAUDE.md` 수동 실행 절) 또는 코드에서 표를 걷어내는 결정 필요.
@@ -1512,7 +1512,7 @@ await Promise.all(promises);   // 단지 1곳당 요청 1개 × 2,211곳
 
 - 🟡 **분양 알림 발송 — PR1(#229 체계)·PR2(#230 가시성·카피) 완료, 잔여 = PR3 실발송 (세션 467)**
   - 완료(세션 467): `scripts/notify-subscribers.mjs`(접수시작 D-0~7 미래만 × 구독자 매칭 × notification_logs 멱등 dedup, SMS_ADAPTER_READY=false + SOLAPI env 이중 게이트로 계약 전 자동 dry-run) + `notify-subscribers.yml`(주간 월 14:00 KST) + applyhome-detail **주간화**(월 13일→매주 월 12:30, 미래 접수일 0건 진앙 해소) + monitor ⑤ 등재 + admin 구독자·발송로그 화면 + SubscribeForm 카피 "카카오 알림톡 또는 문자" 중립화. 설계 원문 = `~/.claude/plans/467-clever-toast.md`
-  - 👤 **notification_logs 마이그 Dashboard SQL Editor 적용 대기** (`supabase/migrations/20260703000000`) — 적용 전에도 구독자 0명이라 발송기는 조기 종료(무해), 첫 구독자 생기기 전 적용
+  - 👤 **notification_logs 마이그 Dashboard SQL Editor 적용 대기** (`supabase/migrations/20260703000000`) — 적용 전에도 구독자 0명이라 발송기는 조기 종료(무해), 첫 구독자 생기기 전 적용 **→ ✅ 2026-12-25 운영 DB 적용 끝(2u 세션578 · 마이그 20260703000000 + 20261225000004)**
   - **PR3(실발송) 선행 결정 2건(사장님)**: ① 솔라피(SMS) 계약+발신번호 등록 ② 구 문구("카카오 알림톡")로 동의한 기존 구독자에게 SMS 발송 소급 허용 여부(리뷰 P2-3 — consent_source 버전 태깅 대안). PR3 범위 = sendSms 솔라피 SDK 실구현 + SMS_ADAPTER_READY=true 플립(테스트 동시 갱신) + UnsubscribePage(`/unsubscribe?p=&t=`) + Secrets 4종 + fail_reason 에 phone 미포함 규율(리뷰 P2-2)
   - 🟢 후속 소품: AdminConsults·AdminSubscribers mountedRef StrictMode dev 로딩 고착(리뷰 P2-4, production 무영향) / 무순위(ah-*) 알림 event_type 분리(무순위 API 접수일 부재로 v1 제외) / 관찰 = 다음 월 12:30 detail 주간화 첫 발화 후 `special_receipt_bgnde>=오늘` >0 실측 + 14:00 notify 첫 run 텔레그램 요약
 

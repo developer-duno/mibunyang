@@ -39,7 +39,7 @@
 | collector_runs | 수집기 실행 이력 (`collector`·`status`·`ok_count`/`fail_count`/`skip_count`·`finished_at`) — **모니터 전체가 이 표에 의존** | recordCollectorRun() |
 | applyhome_events | 청약홈 경쟁률·접수 이벤트 (알림 발송기의 이벤트 소스) | collect-applyhome |
 | subscribers | 분양 알림 구독자 — 거부하면 행을 **지운다**(2u 세션578 · `opt_out_at` 은 옛 표시로 남김) · 광고 문자는 `consent_source = upcoming-page-ad-v1` 이고 동의 2년 안인 행에만 | api/subscribers |
-| notification_logs | 분양 알림 발송 기록(**운영 DB 에 아직 없음**) — 구독자 행이 지워지면 CASCADE · **서비스 전용**: RLS 켬·정책 0·service_role S/I/U/D + 시퀀스 | notify-subscribers |
+| notification_logs | 분양 알림 발송 기록(운영 DB 적용 2026-12-25) — 구독자 행이 지워지면 CASCADE · **서비스 전용**: RLS 켬·정책 0·service_role S/I/U/D + 시퀀스 | notify-subscribers |
 | market_stats_history | 시장 지표 시계열 | collect-market-stats |
 | monitor_alert_state | 모니터 경보 dedup 상태 | monitor-collectors |
 | monitor_daily_snapshot | 모니터 일일 스냅샷 (NULL 추세 비교용) | monitor-collectors |

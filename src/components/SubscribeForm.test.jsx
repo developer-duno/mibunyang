@@ -16,6 +16,111 @@ const adBox = () =>
     name: "(필수) 광고성 정보 수신에 동의합니다. 분양 시작 알림을 문자로 받으며, 언제든지 무료로 거부할 수 있습니다.",
   });
 
+const regionSelect = () => screen.getByRole("combobox", { name: "관심 지역" });
+const submit = () => fireEvent.click(screen.getByRole("button", { name: /알림 받기/ }));
+/** 지역만 빼고 다 채운다 */
+const fillExceptRegion = () => {
+  fireEvent.change(screen.getByPlaceholderText("010-1234-5678"), { target: { value: "010-1234-5678" } });
+  fireEvent.click(privacyBox());
+  fireEvent.click(adBox());
+};
+const accept = () =>
+  /** @type {import('vitest').Mock} */ (globalThis.fetch).mockResolvedValue({
+    ok: true,
+    json: async () => ({ ok: true, consent_at: "2026-12-24T15:30:00.000Z" }),
+  });
+const sentBody = () => JSON.parse(/** @type {any} */ (globalThis.fetch).mock.calls.at(-1)[1].body);
+
+describe("SubscribeForm — 관심 지역", () => {
+  beforeEach(() => {
+    globalThis.fetch = vi.fn();
+  });
+
+  it("처음엔 고르지 않은 상태 · 첫 줄 「지역을 골라 주세요」 다음이 전국·시도", () => {
+    render(<SubscribeForm />);
+    expect(regionSelect()).toHaveValue("");
+    expect(regionSelect()).toHaveAttribute("aria-required", "true");
+    const options = [...regionSelect().querySelectorAll("option")].map((o) => o.textContent);
+    expect(options.slice(0, 3)).toEqual(["지역을 골라 주세요", "전국", "서울특별시"]);
+    expect(options).toHaveLength(19);
+    expect(regionSelect().closest("label")?.textContent).toMatch(/^관심 지역 \*/);
+  });
+
+  it("안 고르고 누르면 알려 주고 보내지 않는다", async () => {
+    render(<SubscribeForm />);
+    fillExceptRegion();
+    submit();
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("관심 지역을 골라 주세요"));
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["전국", "부산광역시"])("고른 지역(%s)을 그대로 보낸다", async (region) => {
+    accept();
+    render(<SubscribeForm />);
+    fillExceptRegion();
+    fireEvent.change(regionSelect(), { target: { value: region } });
+    submit();
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+    expect(sentBody()).toMatchObject({ region, apartment_id: null });
+  });
+
+  it("지역을 고른 적 없이 단지만 정해도 신청된다", async () => {
+    accept();
+    render(<SubscribeForm defaultApt="ap-1" />);
+    fillExceptRegion();
+    submit();
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+    expect(sentBody()).toMatchObject({ region: null, apartment_id: "ap-1" });
+  });
+
+  it("단지를 정하면 지역 칸 대신 한 줄 · 골라 둔 지역은 보내지 않는다 · 단지가 풀리면 지역 칸이 다시 나온다", async () => {
+    accept();
+    const onSuccess = vi.fn();
+    const { rerender } = render(<SubscribeForm onSuccess={onSuccess} />);
+    expect(screen.queryByText("고르신 단지의 알림만 받습니다.")).not.toBeInTheDocument();
+    fireEvent.change(regionSelect(), { target: { value: "부산광역시" } });
+    rerender(<SubscribeForm defaultApt="ap-1" onSuccess={onSuccess} />);
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByText("고르신 단지의 알림만 받습니다.")).toBeInTheDocument();
+    fillExceptRegion();
+    submit();
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(sentBody()).toMatchObject({ region: null, apartment_id: "ap-1" });
+    rerender(<SubscribeForm onSuccess={onSuccess} />);
+    expect(regionSelect()).toBeInTheDocument();
+    expect(screen.queryByText("고르신 단지의 알림만 받습니다.")).not.toBeInTheDocument();
+  });
+});
+
+describe("SubscribeForm — 단지를 고른 뒤", () => {
+  it("단지 이름을 적고, 앞서 뜬 지역 안내를 지우며, 지역으로 돌아가는 단추가 있다", async () => {
+    const onClearApt = vi.fn();
+    const { rerender } = render(<SubscribeForm onClearApt={onClearApt} />);
+    fillExceptRegion();
+    submit();
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("관심 지역을 골라 주세요"));
+    expect(screen.queryByRole("button", { name: "지역으로 받기" })).not.toBeInTheDocument();
+    rerender(<SubscribeForm defaultApt="ap-1" defaultAptName="예시마을 1단지" onClearApt={onClearApt} />);
+    expect(screen.getByText(/「예시마을 1단지」 알림만 받습니다\./)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("관심 지역을 골라 주세요")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "지역으로 받기" }));
+    expect(onClearApt).toHaveBeenCalledTimes(1);
+  });
+
+  it("신청을 마쳐 단지가 풀려도 완료 글은 남는다", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, consent_at: "2026-12-25T05:00:00.000Z" }),
+    });
+    const { rerender } = render(<SubscribeForm defaultApt="ap-1" />);
+    fillExceptRegion();
+    submit();
+    await screen.findByText(/알림 신청을 마쳤습니다/);
+    rerender(<SubscribeForm />);
+    expect(screen.getByText(/알림 신청을 마쳤습니다/)).toBeInTheDocument();
+  });
+});
+
 describe("SubscribeForm — 휴대폰 알림 신청", () => {
   beforeEach(() => {
     globalThis.fetch = vi.fn();
@@ -24,7 +129,7 @@ describe("SubscribeForm — 휴대폰 알림 신청", () => {
   it("머리 아래 글이 문자·광고성 정보라고 알린다 (카카오 알림톡이라는 말은 없다)", () => {
     const { container } = render(<SubscribeForm />);
     expect(container.textContent).toContain(
-      "관심 지역이나 단지의 청약 접수가 시작되기 전에 문자로 알려드립니다. 이 문자는 광고성 정보라 (광고) 표시가 붙습니다."
+      "관심 지역이나 단지의 청약 접수가 시작되기 전에 문자로 알려드립니다. 일주일에 한 번, 한 통에 모아 보냅니다. 이 문자는 광고성 정보라 (광고) 표시가 붙습니다."
     );
     expect(container.textContent).not.toContain("알림톡");
   });
@@ -75,10 +180,9 @@ describe("SubscribeForm — 휴대폰 알림 신청", () => {
     });
 
     render(<SubscribeForm />);
-    fireEvent.change(screen.getByPlaceholderText("010-1234-5678"), { target: { value: "010-1234-5678" } });
-    fireEvent.click(privacyBox());
-    fireEvent.click(adBox());
-    fireEvent.click(screen.getByRole("button", { name: /알림 받기/ }));
+    fillExceptRegion();
+    fireEvent.change(regionSelect(), { target: { value: "서울특별시" } });
+    submit();
 
     await waitFor(() => {
       expect(globalThis.fetch).toHaveBeenCalledWith(
@@ -109,10 +213,9 @@ describe("SubscribeForm — 휴대폰 알림 신청", () => {
     });
 
     render(<SubscribeForm />);
-    fireEvent.change(screen.getByPlaceholderText("010-1234-5678"), { target: { value: "010-1234-5678" } });
-    fireEvent.click(privacyBox());
-    fireEvent.click(adBox());
-    fireEvent.click(screen.getByRole("button", { name: /알림 받기/ }));
+    fillExceptRegion();
+    fireEvent.change(regionSelect(), { target: { value: "서울특별시" } });
+    submit();
 
     await waitFor(() => {
       expect(screen.getByText(/Rate limit/)).toBeInTheDocument();

@@ -7,5 +7,9 @@
 export interface SubscribeFormProps {
   defaultRegion?: string;
   defaultApt?: string;
+  /** 고른 단지 이름 — 없으면 이름 없이 적는다 */
+  defaultAptName?: string;
+  /** 단지 고르기를 풀고 지역 칸으로 돌아가기 */
+  onClearApt?: () => void;
   onSuccess?: () => void;
 }

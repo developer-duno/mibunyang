@@ -61,7 +61,7 @@ describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
 
   it("분양 알림은 문자이고 광고성 정보라고 밝히며, 거부 방법에 080 번호가 있다 (2u 세션578)", () => {
     expect(privacyHtml).not.toContain("알림톡");
-    expect(privacyHtml).toContain("<td>분양 알림 신청: 휴대폰 번호</td><td>분양 시작 알림 문자(광고성 정보) 발송</td>");
+    expect(privacyHtml).toContain("<td>분양 알림 신청: 휴대폰 번호, 관심 지역 또는 단지</td><td>고르신 지역·단지의 분양 시작 알림 문자(광고성 정보) 발송</td>");
     const sec2 = privacyHtml.slice(privacyHtml.indexOf("<h2>2."), privacyHtml.indexOf("<h2>3."));
     expect(sec2).toContain("문자(광고성 정보)");
     const sec3 = privacyHtml.slice(privacyHtml.indexOf("<h2>3."), privacyHtml.indexOf("<h2>4."));
@@ -80,7 +80,7 @@ describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
   it("1항에 카카오 회원번호와 분양 알림의 관심 단지가 있다", () => {
     const sec1 = privacyHtml.slice(privacyHtml.indexOf("<h2>1."), privacyHtml.indexOf("<h2>2."));
     expect(sec1).toContain("카카오 회원번호");
-    expect(sec1).toContain("분양 알림 신청: 관심 지역·단지");
+    expect(sec1).toContain("<td>필수</td><td>분양 알림 신청: 휴대폰 번호, 관심 지역 또는 단지</td>");
   });
 });
 
