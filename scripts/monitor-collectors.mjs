@@ -1150,6 +1150,12 @@ export const NOTICE_MARKER_MEANINGS = {
   MANUAL_MISSING: "판정 파일에 적은 단지가 apartments 표에 없음",
 };
 
+/**
+ * ㉑ 가 읽는 최근 실행 수. ⑪ 의 24 는 월간 수집기용이라, 매일 도는 이 수집기에 쓰면 24일이면 구간 시작이 창 밖으로
+ * 밀려 같은 표식이 날마다 새 알림이 된다(주간 → 매일로 바뀐 뒤 2027-01-12 부터 울릴 뻔함).
+ */
+export const NOTICE_MARKER_RUN_WINDOW = 200;
+
 /** ㉑ 알림 상세 줄에 펼칠 MANUAL_MISSING 공고 수 — 나머지는 "외 N건". */
 export const NOTICE_MARKER_LIST_LIMIT = 5;
 
@@ -1188,7 +1194,9 @@ export function isCleanNoticeRun(run) {
  * ㉑ 청약홈 공고 정리 경고 — `applyhome-detail` 의 **가장 최근 실행 1행**의 성공 표식을 알림 1건으로.
  * 최신 실행에 표식이 없으면(실패 실행이어도) 침묵 — 옛 실행의 표식은 dedup 구간 시작을 찾는 데만 쓴다.
  * 사람이 판정 파일을 고쳐야 풀리는 종류라 daily 에서도 dedup 한다(`ALWAYS_DEDUP_KINDS`, ⑪ 과 같은 방식):
- * 지문 = 표식 이름+값 정렬 해시 + 끊기지 않은 구간의 첫 실행 시각.
+ * 지문 = 표식 이름+값 정렬 해시 + 끊기지 않은 구간의 첫 실행 시각. 구간이 창(`NOTICE_MARKER_RUN_WINDOW`)을 꽉 채우면
+ * 시작을 알 수 없으므로 고정 글자 `window-full` 을 쓴다 — 그때 한 번만 다시 알리고 그 뒤로는 침묵한다.
+ * 알려진 한계: 이 열쇠는 지워지지 않아, 같은 내용이 창을 꽉 채운 적이 있으면 다음번 꽉 찬 구간에서 그 내용으로 바뀐 것은 알리지 않는다(400일 넘게 걸리는 경우).
  * @param {ReadonlyArray<{ status?: string|null, error_message?: string|null, finished_at?: string|null }>} runs 최근 행(finished_at DESC, [0] 이 최신)
  * @returns {Issue[]}
  */
@@ -1198,9 +1206,13 @@ export function checkNoticeMarkers(runs) {
   const marks = parseNoticeMarkers(latest.error_message);
   if (marks.length === 0) return [];
   let streakStart = latest.finished_at ?? "";
-  for (const r of runs) {
-    if (isCleanNoticeRun(r)) break; // 구간 끝 — 이 뒤(더 옛날)는 다른 구간
-    if (parseNoticeMarkers(r.error_message).length) streakStart = r.finished_at ?? streakStart;
+  if (runs.length >= NOTICE_MARKER_RUN_WINDOW && !runs.some(isCleanNoticeRun)) {
+    streakStart = "window-full";
+  } else {
+    for (const r of runs) {
+      if (isCleanNoticeRun(r)) break; // 구간 끝 — 이 뒤(더 옛날)는 다른 구간
+      if (parseNoticeMarkers(r.error_message).length) streakStart = r.finished_at ?? streakStart;
+    }
   }
   const fp = fingerprintIds(marks.map((m) => `${m.name}=${m.value}`).sort());
   const order = /** @type {Array<keyof typeof NOTICE_MARKER_MEANINGS>} */ (Object.keys(NOTICE_MARKER_MEANINGS));
@@ -4947,8 +4959,8 @@ export async function runDailyGuardedChecks(deps = {}) {
   const fetchTradeDeals = deps.fetchTradeDeals ?? (() => fetchTradeDealsHealth());
   const fetchTradeLinks = deps.fetchTradeLinks ?? (() => fetchTradeLinksHealth());
   const fetchSgisMapRun = deps.fetchSgisMapRun ?? (() => fetchSgisMapLatestRun());
-  // ㉑ 도 ⑪ 과 같은 조회(수집기 이름별 최근 REGION_UNRESOLVED_RUN_WINDOW 행) — 이름만 다르다(세션632).
-  const fetchNoticeRuns = deps.fetchNoticeRuns ?? fetchRegionUnresolvedRuns;
+  // ㉑ 도 ⑪ 과 같은 조회 — 매일 도는 수집기라 창만 NOTICE_MARKER_RUN_WINDOW 로 넓다.
+  const fetchNoticeRuns = deps.fetchNoticeRuns ?? ((/** @type {readonly string[]} */ names) => fetchRegionUnresolvedRuns(names, null, NOTICE_MARKER_RUN_WINDOW));
   const fetchPriceHistoryCounts = deps.fetchPriceHistoryCounts ?? fetchPriceHistorySliceCounts;
   const fetchSeoThin = deps.fetchSeoThin ?? fetchSeoThinLive;
   const fetchDailyRefresh = deps.fetchDailyRefresh ?? fetchLatestDailyRefresh;
@@ -5092,7 +5104,7 @@ export async function runDailyGuardedChecks(deps = {}) {
   // ㉑ 청약홈 공고 정리 경고 표식 — 성공 실행에 남는 NTC_SKIP·UNRESOLVED·NO_EVIDENCE·MANUAL_MISSING 은 status 가 success 라
   //    ①⑬ 이 못 본다(세션632, BACKLOG 세션631 후속 ⓒ). 이 줄의 console 은 표식 이름만 찍지만 main 끝의 이슈 출력
 //    (formatIssueForConsole)은 MANUAL_MISSING 의 공고>단지 id 도 공개 Actions 로그에 찍는다 — 수집기 로그가 이미 같은 번호를 남긴다.
-//    조회 창 = ⑪ 의 24행(주간 수집이면 약 24주) — 그보다 길게 이어진 구간은 시작이 창 끝 행으로 밀려 매주 다시 울린다(BACKLOG).
+//    조회 창 = NOTICE_MARKER_RUN_WINDOW 행(매일 수집이면 약 200일) — 그보다 길게 이어지면 한 번만 다시 알린다.
   issues = issues.concat(await runFailOpenCheck("㉑ 청약홈 공고 정리 표식 점검", async () => {
     const runs = (await fetchNoticeRuns([NOTICE_MARKER_COLLECTOR]))[NOTICE_MARKER_COLLECTOR] ?? [];
     const noticeIssues = checkNoticeMarkers(runs);
@@ -5522,16 +5534,17 @@ async function fetchExternalApiRuns(targets, limitPer = OUTAGE_MIN_CONSECUTIVE) 
 }
 
 /**
- * ⑪ 대상 수집기별 최근 `REGION_UNRESOLVED_RUN_WINDOW` 행(error_message 포함, [0] 이 최신 — 판정은
+ * 수집기별 최근 `window` 행 — 생략하면 ⑪ 의 `REGION_UNRESOLVED_RUN_WINDOW`(error_message 포함, [0] 이 최신 — 판정은
  * 최신 행, 나머지는 dedup 구간 시작 찾기용). collector 별 개별 쿼리 — 전역 최신순 limit 은
  * 매일 도는 수집기가 자리를 차지해 월간 수집기 행이 잘린다(fetchExternalApiRuns 와 같은 이유).
  * `ok_count` 는 ㉔-d 가 「굽기 뒤 실제로 썼나」(success 또는 ok>0)를 가르는 데 쓴다 — select 에서 빠지면
  * partial+ok>0 실행 뒤에도 비교해 헛경보가 난다(세션696 B2 · monitor-govlist.test.mjs 가 지킨다).
  * @param {readonly string[]} names
  * @param {any} [sbArg] 시험 주입용(생략하면 운영 서비스 열쇠)
+ * @param {number} [window] 이름마다 읽을 행 수
  * @returns {Promise<Record<string, Array<{ status: string|null, error_message: string|null, finished_at: string|null, ok_count?: number|null }>>>}
  */
-export async function fetchRegionUnresolvedRuns(names, sbArg = null) {
+export async function fetchRegionUnresolvedRuns(names, sbArg = null, window = REGION_UNRESOLVED_RUN_WINDOW) {
   const sb = sbArg ?? getSupabase();
   /** @type {Record<string, Array<{ status: string|null, error_message: string|null, finished_at: string|null, ok_count?: number|null }>>} */
   const grouped = {};
@@ -5542,7 +5555,7 @@ export async function fetchRegionUnresolvedRuns(names, sbArg = null) {
         .select("collector,status,error_message,finished_at,ok_count")
         .eq("collector", name)
         .order("finished_at", { ascending: false })
-        .limit(REGION_UNRESOLVED_RUN_WINDOW);
+        .limit(window);
       if (error) throw new Error(`collector_runs(${name}) 조회 실패: ${error.message}`);
       if (data && data.length > 0) grouped[name] = data;
     }),
