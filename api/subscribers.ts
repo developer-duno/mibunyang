@@ -15,6 +15,8 @@ import { withHandler } from "./_lib/handler.js";
 
 const PHONE_RE = /^01[0-9]-?\d{3,4}-?\d{4}$/;
 const REGION_RE = /^[가-힣]{2,15}$/;
+/** 신청 화면이 「전국」을 고른 것을 알리는 값 — 저장은 지금처럼 region = null(발송기가 전국으로 읽는다) */
+const NATIONWIDE = "전국";
 const APT_ID_RE = /^[a-z]+-\d+$/i;
 const SUBSCRIBER_CONFLICT_TARGET = "phone,region_key,gu_key,apartment_key";
 /** 광고성 정보 수신 동의를 따로 받은 신청(2u 세션578) — 발송기 `AD_CONSENT_SOURCE` 와 같은 값. 옛 "upcoming-page" 신청에는 보내지 않는다 */
@@ -46,6 +48,10 @@ async function handlePost(req: any, res: any) {
   if (!phone || typeof phone !== "string" || !PHONE_RE.test(phone.trim())) {
     return res.status(400).json({ ok: false, error: "올바른 휴대폰 번호를 입력해주세요" });
   }
+  // 아무것도 안 고른 신청을 전국으로 받지 않는다(2u 세션578) — 옛 화면이 보내는 region:null 도 여기서 막힌다
+  if (!regionValue && !apartmentIdValue) {
+    return res.status(400).json({ ok: false, error: "관심 지역을 골라 주세요" });
+  }
   if (regionValue && (typeof regionValue !== "string" || !REGION_RE.test(regionValue))) {
     return res.status(400).json({ ok: false, error: "올바른 지역을 선택해주세요" });
   }
@@ -69,7 +75,7 @@ async function handlePost(req: any, res: any) {
       .upsert(
         {
           phone: e164,
-          region: regionValue,
+          region: regionValue === NATIONWIDE ? null : regionValue,
           gu: guValue,
           apartment_id: apartmentIdValue,
           consent_at: consentAt,

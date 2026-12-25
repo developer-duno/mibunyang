@@ -173,13 +173,41 @@ describe("subscribers POST signup", () => {
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
-  it("stores empty scope as null for nationwide subscription", async () => {
+  it.each([
+    ["옛 화면의 region:null", { region: null, gu: null, apartment_id: null }],
+    ["칸 자체가 없음", {}],
+    ["빈 글자", { region: "  ", apartment_id: "" }],
+    ["시군구만 있음", { gu: "강동구" }],
+  ])("지역도 단지도 없으면 400 — 전국으로 받지 않는다(%s)", async (_n, scope) => {
+    const res = makeRes();
+    await handler({
+      method: "POST",
+      headers: {},
+      body: { phone: "010-0000-0000", consent: true, ad_consent: true, ...scope },
+    }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({ ok: false, error: "관심 지역을 골라 주세요" });
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it("단지만 있으면 지역 없이도 받는다", async () => {
+    const res = makeRes();
+    await handler({
+      method: "POST",
+      headers: {},
+      body: { phone: "010-0000-0000", region: null, apartment_id: "ap-1", consent: true, ad_consent: true },
+    }, res);
+    expect(mockUpsert).toHaveBeenCalledWith(expect.objectContaining({ region: null, apartment_id: "ap-1" }), expect.anything());
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("「전국」을 고르면 지금처럼 region = null 로 저장한다", async () => {
     const res = makeRes();
 
     await handler({
       method: "POST",
       headers: {},
-      body: { phone: "01012345678", consent: true, ad_consent: true },
+      body: { phone: "01012345678", region: "전국", consent: true, ad_consent: true },
     }, res);
 
     expect(mockUpsert).toHaveBeenCalledWith(

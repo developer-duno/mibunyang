@@ -1,4 +1,4 @@
-// 분양 시작 알림 신청 폼 — 휴대폰 + 관심지역 + 동의 둘(개인정보 · 광고성 정보 수신, 2u 세션578)
+// 분양 시작 알림 신청 폼 — 휴대폰 + 관심 지역(단지를 정해 들어오면 그 단지만) + 동의 둘(개인정보 · 광고성 정보 수신, 2u 세션578)
 // spec § 4-4 + § 6-3 (용어 풀이) + 접근성 (aria-required, aria-invalid)
 
 import { memo, useState, useCallback, type FormEvent } from "react";
@@ -10,6 +10,7 @@ type SubscribeMessage = { type: "success" | "error"; text: string } | null;
 
 const PHONE_RE = /^01[0-9]-?\d{3,4}-?\d{4}$/;
 const REGIONS = [
+  "전국",
   "서울특별시",
   "부산광역시",
   "대구광역시",
@@ -67,6 +68,12 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
         setMessage({ type: "error", text: "올바른 휴대폰 번호를 입력해주세요 (예: 010-1234-5678)" });
         return;
       }
+      if (!defaultApt && !region) {
+        setMessage({ type: "error", text: "관심 지역을 골라 주세요" });
+        return;
+      }
+      // 단지를 정한 신청은 그 단지만 본다 — 화면에서 숨긴 지역 값은 보내지 않는다
+      const regionToSend = defaultApt ? null : region;
 
       setSubmitting(true);
       setMessage(null);
@@ -76,7 +83,7 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             phone: phone.trim(),
-            region: region || null,
+            region: regionToSend,
             gu: null,
             apartment_id: defaultApt || null,
             consent: true,
@@ -93,7 +100,7 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
         setPhone("");
         setConsent(false);
         setAdConsent(false);
-        trackEvent("subscriber_signup", { region, hasApt: !!defaultApt });
+        trackEvent("subscriber_signup", { region: regionToSend, hasApt: !!defaultApt });
         onSuccess?.();
       } catch (err) {
         setMessage({ type: "error", text: (err as Error)?.message || "신청 중 오류가 발생했습니다" });
@@ -111,8 +118,8 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
     >
       <div style={{ fontSize: F.md, fontWeight: 700, color: C.red, marginBottom: 6 }}>🔔 분양 시작 알림 받기</div>
       <div style={{ fontSize: F.xs, color: C.muted, marginBottom: 12, lineHeight: 1.5 }}>
-        관심 지역이나 단지의 청약 접수가 시작되기 전에 문자로 알려드립니다. 이 문자는 광고성 정보라 (광고) 표시가
-        붙습니다.
+        관심 지역이나 단지의 청약 접수가 시작되기 전에 문자로 알려드립니다. 일주일에 한 번, 한 통에 모아 보냅니다. 이
+        문자는 광고성 정보라 (광고) 표시가 붙습니다.
       </div>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
@@ -144,32 +151,45 @@ export const SubscribeForm = memo(function SubscribeForm({ defaultRegion, defaul
           />
         </label>
 
-        <label style={{ flex: 1, minWidth: 180 }}>
-          <span style={{ display: "block", fontSize: F.xs, color: C.sub, marginBottom: 4 }}>관심 지역 (선택)</span>
-          <select
-            value={region}
-            onChange={(e) => setRegion(e.target.value)}
-            disabled={submitting}
-            style={{
-              width: "100%",
-              padding: "10px 12px",
-              fontSize: F.base,
-              border: `1px solid ${C.border}`,
-              borderRadius: 4,
-              background: "white",
-              minHeight: 44,
-              boxSizing: "border-box",
-            }}
-          >
-            <option value="">전국</option>
-            {REGIONS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!defaultApt && (
+          <label style={{ flex: 1, minWidth: 180 }}>
+            <span style={{ display: "block", fontSize: F.xs, color: C.sub, marginBottom: 4 }}>
+              관심 지역{" "}
+              <span style={{ color: C.red }} aria-hidden="true">
+                *
+              </span>
+            </span>
+            <select
+              value={region}
+              onChange={(e) => setRegion(e.target.value)}
+              aria-required="true"
+              disabled={submitting}
+              style={{
+                width: "100%",
+                padding: "10px 12px",
+                fontSize: F.base,
+                border: `1px solid ${C.border}`,
+                borderRadius: 4,
+                background: "white",
+                minHeight: 44,
+                boxSizing: "border-box",
+              }}
+            >
+              <option value="">지역을 골라 주세요</option>
+              {REGIONS.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
+      {defaultApt && (
+        <p style={{ fontSize: F.xs, color: C.sub, margin: "0 0 12px", lineHeight: 1.5 }}>
+          고르신 단지의 알림만 받습니다.
+        </p>
+      )}
 
       {[
         { text: PRIVACY_CONSENT_TEXT, checked: consent, onChange: setConsent },

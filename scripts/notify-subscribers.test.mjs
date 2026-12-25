@@ -4,7 +4,7 @@ import {
   pickEvents, addDays, normalizeRegionKey, matchPairs, dedupeByPhone, noticeKey,
   maskPhone, stopSignature, stopUrl, buildMessage, isNightKst, kstHour, hasLiveEnv, isLiveOn,
   e164ToLocal, rosterIds, makeBundleOf, filterConsented, AD_CONSENT_SOURCE,
-  toSmsText, smsBytes, koreanDay, solapiAuth, readSolapiResult,
+  toSmsText, smsBytes, koreanDay, solapiAuth, readSolapiResult, groupByPhone, listComplexes, buildBundleMessage,
 } from "./notify-subscribers.mjs";
 
 const TODAY = "2026-07-06";
@@ -148,7 +148,7 @@ describe("matchPairs — 단지/지역/전국 3분기", () => {
   });
 });
 
-describe("dedupeByPhone — 같은 번호 다중 구독행은 발송 1건·로그 전 행", () => {
+describe("dedupeByPhone — 같은 번호 다중 구독행이면 그 공고는 1건·로그 전 행", () => {
   const ev = { aptId: "ap-1", houseNo: "h1", receiptDate: "2026-07-08", url: null };
   it("같은 phone 두 구독행 → 1 발송 단위 + subRows 2", () => {
     const pairs = [
@@ -159,7 +159,7 @@ describe("dedupeByPhone — 같은 번호 다중 구독행은 발송 1건·로�
     expect(units).toHaveLength(1);
     expect(units[0]?.subRows.map((r) => r.id)).toEqual([1, 2]);
   });
-  it("다른 공고면 발송 단위가 갈린다", () => {
+  it("다른 공고면 단위가 갈린다", () => {
     const ev2 = { ...ev, houseNo: "h2" };
     const pairs = [
       { sub: { id: 1, phone: "+821011112222", region: null, apartment_id: null }, ev },
@@ -172,6 +172,39 @@ describe("dedupeByPhone — 같은 번호 다중 구독행은 발송 1건·로�
     const units = dedupeByPhone([{ sub: s, ev }, { sub: s, ev: { ...ev, aptId: "ap-2" } }]);
     expect(units).toHaveLength(1);
     expect(units[0]?.subRows).toEqual([{ id: 1, phone: "+821000001111" }]);
+  });
+});
+
+describe("groupByPhone — 번호마다 한 통", () => {
+  it("같은 번호의 공고를 모으고, 번호 차례는 처음 나온 차례", () => {
+    /** @param {string} phone @param {string} houseNo */
+    const n = (phone, houseNo) => ({ phone, ev: { aptId: "ap-1", houseNo, receiptDate: "2026-07-08", url: null }, subRows: [{ id: 1, phone }] });
+    const units = groupByPhone([n("p2", "h1"), n("p1", "h1"), n("p2", "h2")]);
+    expect(units.map((u) => [u.phone, u.notices.map((x) => x.ev.houseNo)])).toEqual([["p2", ["h1", "h2"]], ["p1", ["h1"]]]);
+  });
+});
+
+describe("listComplexes — 한 통에 적을 단지", () => {
+  const byId = new Map([
+    ["ap-1", { name: "나마을", region: "경기" }], ["ap-2", { name: "가마을", region: "경기" }], ["ap-3", { name: "다마을", region: null }],
+  ]);
+  /** @param {string} aptId @param {string} houseNo @param {string} receiptDate */
+  const ev = (aptId, houseNo, receiptDate) => ({ aptId, houseNo, receiptDate, url: null });
+  /** @param {ReturnType<typeof listComplexes>} items */
+  const brief = (items) => items.map((x) => [x.apt.name, x.ev.receiptDate]);
+  const own = (/** @type {string} */ id) => id;
+
+  it("날짜가 먼저, 같은 날은 이름 차례", () => {
+    const evs = [ev("ap-3", "h3", "2026-12-28"), ev("ap-1", "h1", "2026-12-29"), ev("ap-2", "h2", "2026-12-29")];
+    expect(brief(listComplexes(evs, byId, own))).toEqual([["다마을", "2026-12-28"], ["가마을", "2026-12-29"], ["나마을", "2026-12-29"]]);
+  });
+  it("같은 단지에 공고가 둘이면 한 번만, 빠른 날로", () => {
+    const evs = [ev("ap-1", "h1", "2026-12-31"), ev("ap-1", "h2", "2026-12-29")];
+    expect(brief(listComplexes(evs, byId, own))).toEqual([["나마을", "2026-12-29"]]);
+  });
+  it("id 가 달라도 같은 묶음(화면에서 한 카드)이면 한 번만", () => {
+    const evs = [ev("ap-1", "h1", "2026-12-29"), ev("ap-2", "h2", "2026-12-31"), ev("ap-3", "h3", "2026-12-30")];
+    expect(brief(listComplexes(evs, byId, (id) => (id === "ap-3" ? id : "K")))).toEqual([["나마을", "2026-12-29"], ["다마을", "2026-12-30"]]);
   });
 });
 
@@ -316,6 +349,75 @@ describe("buildMessage — 사장님이 확인하신 견본 글자 그대로", (
   });
   it("날짜 — 해가 바뀌어도 요일이 맞다", () => {
     expect(koreanDay("2027-01-01")).toBe("1월 1일(금)");
+  });
+});
+
+describe("buildBundleMessage — 두 곳 이상", () => {
+  const stop = "https://미분양아파트.com/stop/42-abc";
+  const TAIL = "\n\n문의 010-9829-8888\n알림 그만 받기\nhttps://미분양아파트.com/stop/42-abc\n무료수신거부 080-500-4233";
+  /** @param {string} id @param {string} name @param {string|null} region @param {string} receiptDate */
+  const item = (id, name, region, receiptDate) => ({ ev: { aptId: id, houseNo: id, receiptDate, url: "https://apply/x" }, apt: { name, region } });
+
+  it("사장님이 확인하신 견본 글자 그대로", () => {
+    const text = buildBundleMessage([
+      item("ap-1", "남한산성입구역한신더휴아르크엘", "경기", "2026-12-22"),
+      item("ap-2", "힐스테이트고덕엘리스트A31BL", "경기", "2026-12-22"),
+      item("ap-3", "힐스테이트고덕엘리스트A34BL", "경기", "2026-12-22"),
+      item("ap-4", "수원당수B-3블록 공공분양", "경기", "2026-12-28"),
+    ], stop);
+    expect(text).toBe([
+      "(광고) 미분양아파트",
+      "곧 청약 접수를 시작하는 단지 4곳입니다.",
+      "",
+      "[12월 22일(화) 시작]",
+      "남한산성입구역한신더휴아르크엘 (경기)",
+      "https://미분양아파트.com/apt/ap-1",
+      "힐스테이트고덕엘리스트A31BL (경기)",
+      "https://미분양아파트.com/apt/ap-2",
+      "힐스테이트고덕엘리스트A34BL (경기)",
+      "https://미분양아파트.com/apt/ap-3",
+      "",
+      "[12월 28일(월) 시작]",
+      "수원당수B-3블록 공공분양 (경기)",
+      "https://미분양아파트.com/apt/ap-4",
+      "",
+      "문의 010-9829-8888",
+      "알림 그만 받기",
+      "https://미분양아파트.com/stop/42-abc",
+      "무료수신거부 080-500-4233",
+    ].join("\n"));
+  });
+  it("지역이 없으면 괄호를 빼고, 문자에 못 쓰는 글자는 바꾼다", () => {
+    const text = buildBundleMessage([item("ap-1", "가마을", null, "2026-12-22"), item("ap-2", "나\u2013마을🏠", "서울", "2026-12-22")], stop);
+    expect(text).toContain("\n가마을\nhttps://미분양아파트.com/apt/ap-1\n나-마을 (서울)\n");
+  });
+  it("꼭 2,000바이트는 그대로, 한 글자라도 넘으면 뒤쪽 단지부터 줄인다", () => {
+    /** @param {number} pad */
+    const build = (pad) => buildBundleMessage([
+      item("ap-1", "가마을", "서울", "2026-12-22"), item("ap-2", "a".repeat(pad), "서울", "2026-12-23"),
+    ], stop);
+    const pad = 2000 - smsBytes(build(0));
+    expect(smsBytes(build(pad))).toBe(2000);
+    expect(build(pad)).not.toContain("외 1곳");
+    expect(build(pad + 1)).toBe(
+      "(광고) 미분양아파트\n곧 청약 접수를 시작하는 단지 2곳입니다.\n\n[12월 22일(화) 시작]\n가마을 (서울)\nhttps://미분양아파트.com/apt/ap-1"
+      + `\n\n외 1곳\nhttps://미분양아파트.com/upcoming${TAIL}`,
+    );
+  });
+  it("20곳이 넘쳐도 2,000바이트 안 · 적은 수 + 외 N곳 = 20 · 법이 정한 칸은 그대로", () => {
+    const items = Array.from({ length: 20 }, (_, i) => item(`ap-60269${i + 10}`, `힐스테이트 고덕 엘리스트 센트럴파크 A${i + 10}BL`, "경기", `2026-12-${22 + Math.floor(i / 5)}`));
+    const text = buildBundleMessage(items, stop);
+    const shown = text.match(/\/apt\//g)?.length ?? 0;
+    expect(smsBytes(text)).toBeLessThanOrEqual(2000);
+    expect(smsBytes(text)).toBeGreaterThan(1850); // 한 곳(약 90바이트)을 더 넣을 자리가 없을 때까지 담는다
+    expect(shown).toBeLessThan(20);
+    expect(text).toContain("단지 20곳입니다.");
+    expect(text).toContain(`\n외 ${20 - shown}곳\nhttps://미분양아파트.com/upcoming`);
+    expect(text.startsWith("(광고) 미분양아파트\n")).toBe(true);
+    expect(text.endsWith(TAIL)).toBe(true);
+  });
+  it("거부 주소가 없으면 글을 만들지 않는다", () => {
+    expect(() => buildBundleMessage([item("ap-1", "가", null, "2026-12-22"), item("ap-2", "나", null, "2026-12-22")], "")).toThrow(/거부 주소/);
   });
 });
 
