@@ -378,6 +378,14 @@ describe("한 번호에 한 주 한 통", () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).messages[0].text).toContain("단지 2곳입니다");
   });
 
+  it("기준은 돌리는 그 시각 — 144시간에서 1초 모자라면 0통, 꼭 144시간이면 나간다", async () => {
+    h.sb = fakeDb([sub(1, A)], { notices, apts });
+    expect(await sendAt(MON1)).toBe(1);
+    expect(await sendAt(new Date("2027-01-03T13:59:59+09:00"))).toBe(1);
+    expect(h.telegram.at(-1)).toContain("건너뛴 분 1명");
+    expect(await sendAt(new Date("2027-01-03T14:00:00+09:00"))).toBe(2);
+  });
+
   it("받은 뒤 다른 지역을 더 신청하고 다시 돌려도 0통 — 신청 행이 아니라 번호로 센다", async () => {
     const regional = [apt("ah-1", "서울"), apt("ah-2", "부산")];
     const both = [notices[0], { ...notices[1], special_receipt_bgnde: "2026-12-30" }];
@@ -541,9 +549,10 @@ describe("한 회차에 한 사람 한 통 — 새 공고를 모아서", () => {
   it("전국 + 단지 하나로 신청했는데 20곳이 넘치면, 고른 단지가 맨 앞에 남는다(옛 카드 id 로 골랐어도)", async () => {
     const ids = Array.from({ length: 20 }, (_, i) => `ah-${i + 1}`);
     const many = ids.map((id, i) => notice({ id: i + 1, apartment_id: id, house_manage_no: `H${i}`, special_receipt_bgnde: i === 19 ? "2027-01-01" : "2026-12-29" }));
-    const longNames = ids.map((id) => ({ ...apt(id), name: `예시마을 한신더휴 아르크엘 센트럴파크 공공분양 1블록 ${id}` }));
+    // 묶음 열쇠는 단지 id 와 다른 글자다(같으면 열쇠를 안 거친 비교도 맞아 버린다)
+    const longNames = ids.map((id) => ({ ...apt(id), complex_key: `묶음 ${id}`, name: `예시마을 한신더휴 아르크엘 센트럴파크 공공분양 1블록 ${id}` }));
     h.sb = fakeDb([sub(1, A), sub(2, A, { apartment_id: "ah-99" })], {
-      notices: many, apts: [...longNames, { ...apt("ah-99"), complex_key: "ah-20" }],
+      notices: many, apts: [...longNames, { ...apt("ah-99"), complex_key: "묶음 ah-20" }],
     });
     expect(await run(["--live"])).toBe(0);
     expect(sentTexts()[0].split("\n").slice(1, 9)).toEqual([
@@ -791,6 +800,59 @@ describe("상한 · 잔액 · 연속 실패", () => {
     fetchMock.mockReset().mockResolvedValue(solapi("2000"));
     expect(await run(["--live"])).toBe(0);
     expect(fetchMock).toHaveBeenCalledTimes(again);
+  });
+
+  describe("솔라피가 거절한 적 있는 번호는 맨 뒤 차례", () => {
+    const phone = (/** @type {number} */ i) => `01000000${100 + i}`;
+    /** 솔라피가 거절한 기록 @param {number} id @param {string} created_at */
+    const no = (id, created_at) => ({ id, subscriber_id: id, apartment_id: "ah-1", house_manage_no: "2026000001", event_type: "receipt_start", channel: "sms", status: "failed", fail_reason: "접수 안 됨: 1062 사유", created_at });
+    /** 이 번호들은 늘 거절된다 @param {string[]} bad */
+    const alwaysReject = (bad) => fetchMock.mockImplementation(async (_u, init) =>
+      solapi(bad.includes(JSON.parse(init.body).messages[0].to) ? "1062" : "2000"));
+
+    it("앞 다섯이 계속 거절돼도, 다시 돌리면 뒤의 일곱이 신청 차례대로 모두 받는다", async () => {
+      const bad = [1, 2, 3, 4, 5].map(phone);
+      const good = [6, 7, 8, 9, 10, 11, 12].map(phone);
+      h.sb = fakeDb(many(12));
+      alwaysReject(bad);
+      expect(await run(["--live"])).toBe(1);
+      expect(sentTo()).toEqual(bad); // 연속 5통 실패로 멈춤
+      expect(await run(["--live"])).toBe(1);
+      expect(sentTo().slice(5)).toEqual([...good, ...bad]);
+      expect(h.sb.logs().filter((/** @type {any[]} */ l) => l[2] === "sent").map((/** @type {any[]} */ l) => l[0])).toEqual([6, 7, 8, 9, 10, 11, 12]);
+      expect(await run(["--live"])).toBe(1);
+      expect(sentTo().slice(17)).toEqual(bad); // 받은 일곱은 또 받지 않는다
+    });
+
+    it("거절된 번호끼리는 거절된 지 오래된 차례 — 계속 거절되는 다섯에 여섯째가 갇히지 않는다", async () => {
+      const bad = [1, 2, 3, 4, 5].map(phone);
+      h.sb = fakeDb(many(7), { logs: [...[1, 2, 3, 4, 5].map((id) => no(id, "2026-12-25T04:00:00Z")), no(6, "2026-12-25T03:00:00Z")] });
+      alwaysReject(bad);
+      expect(await run(["--live"])).toBe(1);
+      expect(sentTo()).toEqual([phone(7), phone(6), ...bad]);
+    });
+
+    it("지난주 공고에서 거절된 다섯은 이번 주 새 공고에서도 뒤에 선다", async () => {
+      const bad = [1, 2, 3, 4, 5].map(phone);
+      h.sb = fakeDb(many(12), { notices: [
+        notice({ special_receipt_bgnde: "2026-12-29" }),
+        notice({ id: 2, apartment_id: "ah-2", house_manage_no: "2026000002", special_receipt_bgnde: "2027-01-05" }),
+      ] });
+      alwaysReject(bad);
+      vi.setSystemTime(MON1);
+      expect(await run(["--live"])).toBe(1);
+      expect(sentTo()).toEqual(bad);
+      vi.setSystemTime(MON2);
+      expect(await run(["--live"])).toBe(1);
+      expect(sentTo().slice(5)).toEqual([...[6, 7, 8, 9, 10, 11, 12].map(phone), ...bad]);
+    });
+
+    it("100명이 넘으면 거절된 적 있는 사람이 상한에서 밀린다 — 먼저 신청했어도", async () => {
+      h.sb = fakeDb(many(101), { logs: [no(1, "2026-12-25T04:00:00Z")] });
+      fetchMock.mockResolvedValue(solapi("2000"));
+      expect(await run(["--live"])).toBe(0);
+      expect(sentTo()).toEqual(Array.from({ length: 100 }, (_, i) => phone(i + 2)));
+    });
   });
 
   it("사이에 한 통이라도 가면 처음부터 다시 센다", async () => {

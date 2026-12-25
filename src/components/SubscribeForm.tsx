@@ -8,7 +8,8 @@ import type { SubscribeFormProps } from "@/types/components/SubscribeForm.types"
 
 type SubscribeMessage = { type: "success" | "error"; text: string } | null;
 
-const PHONE_RE = /^01[0-9]-?\d{3,4}-?\d{4}$/;
+/** `api/subscribers.ts` 의 `PHONE_RE` 와 같은 식 — 010 은 뒤 8자리만 */
+const PHONE_RE = /^(?:010-?\d{4}|01[16-9]-?\d{3,4})-?\d{4}$/;
 const REGIONS = [
   "전국",
   "서울특별시",
@@ -111,8 +112,10 @@ export const SubscribeForm = memo(function SubscribeForm({
         setPhone("");
         setConsent(false);
         setAdConsent(false);
+        // 단지 신청 전에 골라 둔 지역은 이 신청과 무관하다 — 다시 나온 지역 칸에 고른 것처럼 남기지 않는다
+        if (defaultApt) setRegion("");
         trackEvent("subscriber_signup", { region: regionToSend, hasApt: !!defaultApt });
-        onSuccess?.();
+        onSuccess?.(defaultApt);
       } catch (err) {
         setMessage({ type: "error", text: (err as Error)?.message || "신청 중 오류가 발생했습니다" });
       } finally {

@@ -421,7 +421,7 @@ export function UpcomingPage({ onOpenDetail, onBackToMain, scored, dataLoading }
                       defaultApt={subscribeAptId ?? undefined}
                       defaultAptName={subscribeAptName}
                       onClearApt={() => setSubscribeAptId(null)}
-                      onSuccess={() => setSubscribeAptId(null)}
+                      onSuccess={(sentApt?: string) => setSubscribeAptId((now) => (now === sentApt ? null : now))}
                     />
                   </Suspense>
                 </div>

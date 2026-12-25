@@ -13,7 +13,8 @@ import crypto from "crypto";
 import { getMibuyangSupabase } from "./_lib/supabase.js";
 import { withHandler } from "./_lib/handler.js";
 
-const PHONE_RE = /^01[0-9]-?\d{3,4}-?\d{4}$/;
+/** 010 은 뒤 8자리만, 011·016~019 는 7~8자리 — 신청 화면 `SubscribeForm.tsx` 의 `PHONE_RE` 와 같은 식 */
+const PHONE_RE = /^(?:010-?\d{4}|01[16-9]-?\d{3,4})-?\d{4}$/;
 const REGION_RE = /^[가-힣]{2,15}$/;
 /** 신청 화면이 「전국」을 고른 것을 알리는 값 — 저장은 지금처럼 region = null(발송기가 전국으로 읽는다) */
 const NATIONWIDE = "전국";
@@ -151,7 +152,7 @@ export function stopSignature(secret: string, id: string): string {
 export function normalizeToE164(phone: unknown): string | null {
   if (!phone || typeof phone !== "string") return null;
   const digits = phone.replace(/\D/g, "");
-  if (!/^010\d{7,8}$/.test(digits) && !/^01[16-9]\d{6,8}$/.test(digits)) return null;
+  if (!/^010\d{8}$/.test(digits) && !/^01[16-9]\d{6,8}$/.test(digits)) return null;
   return `+82${digits.slice(1)}`;
 }
 

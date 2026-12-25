@@ -190,6 +190,31 @@ describe("subscribers POST signup", () => {
     expect(mockUpsert).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["010 뒤 7자리(하이픈)", "010-000-0001", null],
+    ["010 뒤 7자리", "0100000001", null],
+    ["010 뒤 9자리", "010000000011", null],
+    ["010 뒤 8자리", "01000000001", "+821000000001"],
+    ["011 뒤 7자리", "011-000-0001", "+82110000001"],
+    ["011 뒤 8자리", "01100000001", "+821100000001"],
+    ["019 뒤 7자리", "0190000001", "+82190000001"],
+  ])("번호 자릿수 — %s (%s)", async (_n, phone, saved) => {
+    const res = makeRes();
+    await handler({
+      method: "POST",
+      headers: {},
+      body: { phone, region: "전국", consent: true, ad_consent: true },
+    }, res);
+    if (saved) {
+      expect(mockUpsert).toHaveBeenCalledWith(expect.objectContaining({ phone: saved }), expect.anything());
+      expect(res.status).toHaveBeenCalledWith(200);
+    } else {
+      expect(mockUpsert).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ ok: false, error: "올바른 휴대폰 번호를 입력해주세요" });
+    }
+  });
+
   it("단지만 있으면 지역 없이도 받는다", async () => {
     const res = makeRes();
     await handler({
@@ -287,6 +312,10 @@ describe("normalizeToE164", () => {
 
   it("rejects foreign numbers", () => {
     expect(normalizeToE164("+1-234-567-8900")).toBeNull();
+  });
+
+  it("010 은 뒤 8자리가 아니면 거절 — 한 자리 빠진 번호", () => {
+    expect(normalizeToE164("010-000-0001")).toBeNull();
   });
 
   it("rejects too-short numbers", () => {

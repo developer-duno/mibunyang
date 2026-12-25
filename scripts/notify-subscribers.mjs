@@ -33,7 +33,7 @@
  *     코드에 박아 수동 dispatch·재시도까지 방어)
  *   - 회차 첫머리에 솔라피 080 거부 목록을 받아 그 번호의 신청을 지운다(보낼 공고가 없는 주에도) — 못 받으면 발송 0건.
  *     스위치를 껐어도 열쇠가 다 있으면 --live 회차에서 지운다(이때 못 받으면 텔레그램으로만 알린다)
- *   - 한 회차 MAX_SENDS_PER_RUN 통(= 사람 수)까지만, 먼저 신청한 사람부터. 못 보낸 수는 기록·텔레그램에(같은 날 다시 돌리면 이어서 나간다)
+ *   - 한 회차 MAX_SENDS_PER_RUN 통(= 사람 수)까지만, 먼저 신청한 사람부터(솔라피가 거절한 적 있는 번호는 맨 뒤 — `rejectedAt`). 못 보낸 수는 기록·텔레그램에(같은 날 다시 돌리면 이어서 나간다)
  *   - 보내기 전에 솔라피 잔액을 조회 — 보낼 수만큼 안 되거나 조회에 실패하면 발송 0건
  *     (잔액이 모자라도 솔라피는 2000 「발송대기」로 받아 두어, 응답만으로는 알 수 없다)
  *   - 연속 FAIL_STREAK_MAX 통 실패하면 멈춤 — 발신번호 미등록·솔라피 장애에 전원을 실패로 적지 않게
@@ -80,7 +80,7 @@ loadEnv();
 const PHASE = "notify-subscribers";
 /** 접수 시작 윈도우 = 내일부터 이 날수 뒤까지 (일). 주간 cron 간격과 같아야 빠지거나 겹치는 날이 없다. */
 const WINDOW_DAYS = 7;
-/** 실행당 발송 상한(통 = 사람 수) — 넘으면 먼저 신청한 사람부터 여기까지만. 매칭이 잘못돼도 한 회차 요금이 여기서 멈춘다. */
+/** 실행당 발송 상한(통 = 사람 수) — 넘으면 먼저 신청한 사람부터(솔라피가 거절한 적 있는 번호는 맨 뒤) 여기까지만. 매칭이 잘못돼도 한 회차 요금이 여기서 멈춘다. */
 const MAX_SENDS_PER_RUN = 100;
 /** 연속으로 이만큼(통) 실패하면 회차를 멈춘다. */
 const FAIL_STREAK_MAX = 5;
@@ -269,6 +269,25 @@ export function recentPhones(logs, phoneById, now) {
     if (phone && mayHaveGone(l) && !old) phones.add(phone);
   }
   return phones;
+}
+
+/**
+ * 솔라피가 분명히 거절한 기록이 있는 번호 → 마지막으로 거절한 때(모르면 1). 이 번호들은 발송 차례의 맨 뒤, 그 안에서는 거절된 지 오래된 번호부터 —
+ * 계속 거절되는 번호가 앞에 서면 다시 돌려도 번번이 연속 실패로 멈춰 뒷사람이 못 받는다.
+ * 한계: 다른 공고 문자가 나중에 잘 나가도 거절 기록이 남아 있는 동안은 뒤쪽이다(신청자가 MAX_SENDS_PER_RUN 을 넘으면 다시 볼 것).
+ * @param {Array<{ subscriber_id: number, status: string, fail_reason?: string|null, created_at?: string|null }>} logs
+ * @param {Map<number, string>} phoneById
+ * @returns {Map<string, number>}
+ */
+export function rejectedAt(logs, phoneById) {
+  /** @type {Map<string, number>} */
+  const at = new Map();
+  for (const l of logs) {
+    const phone = phoneById.get(l.subscriber_id);
+    if (!phone || l.status !== "failed" || mayHaveGone(l)) continue;
+    at.set(phone, Math.max(at.get(phone) ?? 1, Date.parse(l.created_at ?? "") || 1));
+  }
+  return at;
 }
 
 /**
@@ -798,10 +817,12 @@ export async function main(argv = process.argv.slice(2)) {
   const fresh = untold.filter((p) => !recent.has(p.sub.phone));
   const recentCount = new Set(untold.filter((p) => recent.has(p.sub.phone)).map((p) => p.sub.phone)).size;
   const recentNote = recentCount > 0 ? `최근 6일 안에 문자가 나갔거나 나갔을 수 있어 건너뛴 분 ${recentCount}명` : "";
-  // 먼저 신청한 사람부터 — allSubs 는 신청 번호 순이라 번호마다 처음 나온 자리가 신청 차례다.
+  // 먼저 신청한 사람부터 — allSubs 는 신청 번호 순이라 번호마다 처음 나온 자리가 신청 차례다. 거절된 적 있는 번호는 그 뒤에 선다.
   const order = new Map([...new Set(allSubs.map((s) => s.phone))].map((phone, i) => [phone, i]));
+  const rejected = rejectedAt(logs, phoneById);
   const allUnits = groupByPhone(dedupeByPhone(fresh))
-    .sort((a, b) => (order.get(a.phone) ?? 0) - (order.get(b.phone) ?? 0));
+    .sort((a, b) => (rejected.get(a.phone) ?? 0) - (rejected.get(b.phone) ?? 0)
+      || (order.get(a.phone) ?? 0) - (order.get(b.phone) ?? 0));
   const units = allUnits.slice(0, MAX_SENDS_PER_RUN);
   const overCap = allUnits.length - units.length;
   const capNote = overCap > 0 ? `상한 ${MAX_SENDS_PER_RUN}통을 넘어 못 보낸 ${overCap}통` : "";

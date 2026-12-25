@@ -4,7 +4,7 @@ import {
   pickEvents, addDays, normalizeRegionKey, matchPairs, dedupeByPhone, noticeKey,
   maskPhone, stopSignature, stopUrl, buildMessage, isNightKst, kstHour, hasLiveEnv, isLiveOn,
   e164ToLocal, rosterIds, makeBundleOf, filterConsented, AD_CONSENT_SOURCE,
-  toSmsText, smsBytes, koreanDay, solapiAuth, readSolapiResult, recentPhones, mayHaveGone, groupByPhone, listComplexes, buildBundleMessage,
+  toSmsText, smsBytes, koreanDay, solapiAuth, readSolapiResult, recentPhones, rejectedAt, mayHaveGone, groupByPhone, listComplexes, buildBundleMessage,
 } from "./notify-subscribers.mjs";
 
 const TODAY = "2026-07-06";
@@ -525,6 +525,24 @@ describe("솔라피가 분명히 받지 않은 답(notAccepted) — 이것만 �
   });
 });
 
+describe("rejectedAt — 솔라피가 분명히 거절한 적 있는 번호와 마지막 거절 시각", () => {
+  const phoneById = new Map([[1, "A"], [2, "A"], [3, "B"], [4, "C"]]);
+  const NO = "접수 안 됨: 1062 발신번호 미등록";
+  /** @param {number} id @param {string} status @param {string|null} fail_reason @param {string|null} [created_at] */
+  const l = (id, status, fail_reason, created_at = "2026-12-28T05:00:00Z") => ({ subscriber_id: id, status, fail_reason, created_at });
+  it("한 번호의 신청 행을 모두 보고 가장 늦은 때를 준다 · 시각을 모르면 1", () => {
+    expect([...rejectedAt([
+      l(1, "failed", NO, "2026-12-21T05:00:00Z"), l(2, "failed", NO, "2026-12-28T05:00:00Z"), l(1, "failed", NO, "2026-12-14T05:00:00Z"),
+      l(3, "failed", NO, null),
+    ], phoneById)]).toEqual([["A", 1798434000000], ["B", 1]]);
+  });
+  it("나갔는지 모르는 실패 · 보냄 · 모의 기록 · 모르는 신청 행은 거절이 아니다", () => {
+    expect([...rejectedAt([
+      l(1, "failed", "HTTP 500 InternalError"), l(2, "failed", null), l(3, "sent", null), l(4, "dry_run", null), l(9, "failed", NO),
+    ], phoneById)]).toEqual([]);
+  });
+});
+
 describe("recentPhones — 최근 144시간 안에 나갔거나 나갔을 수 있는 번호", () => {
   const now = new Date("2027-01-04T05:00:00Z");
   const phoneById = new Map([[1, "A"], [2, "A"], [3, "B"]]);
@@ -534,6 +552,10 @@ describe("recentPhones — 최근 144시간 안에 나갔거나 나갔을 수 �
   it("꼭 144시간이면 지난 것, 1밀리초라도 모자라면 최근", () => {
     expect(got(l(1, "sent", "2026-12-29T05:00:00.000Z"))).toEqual([]);
     expect(got(l(1, "sent", "2026-12-29T05:00:00.001Z"))).toEqual(["A"]);
+  });
+  it("시각이 앞날이어도 최근으로 친다 — 조금 앞이든 144시간보다 멀든", () => {
+    expect(got(l(1, "sent", "2027-01-04T05:00:01Z"))).toEqual(["A"]);
+    expect(got(l(1, "sent", "2027-01-20T05:00:00Z"))).toEqual(["A"]);
   });
   it("시각을 모르면 최근으로 친다 · 모르는 신청 행은 세지 않는다", () => {
     expect(got(l(3, "sent", null), l(9, "sent", "2027-01-04T04:00:00Z"))).toEqual(["B"]);
