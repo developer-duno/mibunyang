@@ -13,6 +13,8 @@ import {
   isCleanNoticeRun,
   NOTICE_MARKER_COLLECTOR,
   NOTICE_MARKER_MEANINGS,
+  NOTICE_MARKER_RUN_WINDOW,
+  fetchRegionUnresolvedRuns,
   runDailyGuardedChecks,
   isAlwaysDedup,
 } from "./monitor-collectors.mjs";
@@ -133,6 +135,47 @@ describe("checkNoticeMarkers — dedup 구간", () => {
     expect(b.endsWith(`@${T0}`)).toBe(true);
   });
 
+  /** 최신 = 2026-11-16 부터 d 일째, 창 크기만큼만 준다(조회의 limit 흉내) */
+  const daily = (/** @type {number} */ d, /** @type {number} */ window) =>
+    Array.from({ length: Math.min(d + 1, window) }, (_, i) => run("NTC_UNRESOLVED 1", new Date(Date.UTC(2026, 10, 16 + d - i, 3, 31)).toISOString()));
+
+  it("매일 이어진 표식 — 창이 차기 전까지 지문 하나, 찬 뒤로도 지문 하나(날마다 새 알림 금지)", () => {
+    const keys = Array.from({ length: 260 }, (_, d) => at(daily(d, NOTICE_MARKER_RUN_WINDOW)));
+    expect(new Set(keys.slice(0, 199)).size).toBe(1);
+    expect(new Set(keys.slice(199)).size).toBe(1);
+    expect(keys[259].endsWith("@window-full")).toBe(true);
+  });
+
+  it("창이 꽉 차도 안에 깨끗한 실행이 있으면 그 뒤가 구간 시작", () => {
+    const runs = daily(259, NOTICE_MARKER_RUN_WINDOW);
+    runs[2] = run(null, String(runs[2].finished_at));
+    expect(at(runs).endsWith(`@${runs[1].finished_at}`)).toBe(true);
+  });
+
+  it("꽉 찬 창 — 내용이 다르면 지문도 다르고, 표식 없는 실패가 섞여도 꽉 찬 것으로 본다", () => {
+    const base = daily(259, NOTICE_MARKER_RUN_WINDOW);
+    const changed = [run("NTC_UNRESOLVED 2", String(base[0].finished_at)), ...base.slice(1)];
+    expect(at(changed).endsWith("@window-full")).toBe(true);
+    expect(at(changed)).not.toBe(at(base));
+    const mixed = base.map((r, i) => (i % 3 === 1 ? run("NTC_WRITE x", String(r.finished_at), "failure") : r));
+    expect(at(mixed)).toBe(at(base));
+  });
+
+  it("깨끗한 실행이 창 뒤쪽(150번째)에 있어도 꽉 찬 것이 아니다", () => {
+    const runs = daily(259, NOTICE_MARKER_RUN_WINDOW);
+    runs[150] = run(null, String(runs[150].finished_at));
+    expect(at(runs).endsWith(`@${runs[149].finished_at}`)).toBe(true);
+  });
+
+  it("조회는 넘겨준 창만큼 읽고, 생략하면 ⑪ 의 24행", async () => {
+    /** @type {number[]} */
+    const limits = [];
+    const q = { select: () => q, eq: () => q, order: () => q, limit: async (/** @type {number} */ n) => (limits.push(n), { data: [], error: null }) };
+    await fetchRegionUnresolvedRuns(["x"], { from: () => q }, NOTICE_MARKER_RUN_WINDOW);
+    await fetchRegionUnresolvedRuns(["x"], { from: () => q });
+    expect(limits).toEqual([200, 24]);
+  });
+
   it("내용이 바뀌면 다른 지문", () => {
     expect(at([run("NTC_UNRESOLVED 3", T2)]).split("@")[0]).not.toBe(at([run("NTC_UNRESOLVED 2", T2)]).split("@")[0]);
   });
@@ -179,6 +222,11 @@ describe("㉑ 배선", () => {
     expect(asked).toEqual([["applyhome-detail"]]);
     expect(issues.filter((i) => i.kind === "notice-markers")).toHaveLength(1);
     expect(issues.filter((i) => i.kind === "check-failed")).toEqual([]);
+  });
+
+  it("운영 기본 조회가 ㉑ 전용 창을 쓴다(⑪ 의 24행으로 돌아가면 빨강)", () => {
+    const src = readFileSync(fileURLToPath(new URL("./monitor-collectors.mjs", import.meta.url)), "utf8");
+    expect(src).toMatch(/const fetchNoticeRuns = deps\.fetchNoticeRuns \?\? \(.*fetchRegionUnresolvedRuns\(names, null, NOTICE_MARKER_RUN_WINDOW\)\);/);
   });
 
   it("수집기 PHASE·표식 문구·이음이 감시와 같다(한쪽만 바뀌면 빨강)", () => {
