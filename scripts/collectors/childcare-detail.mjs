@@ -4,7 +4,7 @@
  *
  * 자원: info.childcare.go.kr 보육정보공개 API
  * endpoint: http://api.childcare.go.kr/mediate/rest/cpmsapi030/cpmsapi030/request
- * 요청 parameter: key (인증키) + arcode (시군구코드 5자 = GU_LAWD_MAP) — stcode 는 넣지 않는다
+ * 요청 parameter: key (인증키) + arcode (시군구코드 5자 = GU_LAWD_MAP, 창구 번호가 다른 곳은 _childcare-arcode.mjs) — stcode 는 넣지 않는다
  * 응답 형식: REST + XML, 1 arcode = 그 시군구 시설 전체(<item> 여러 개, 좌표+상세)
  *   세션606 탐침(.omc/artifacts/session603/probe_1007.log): 파주 41480 → 346건, 겹침 330/330.
  *   2u 실측(childcare_api.py): stcode 키를 빈 값으로라도 넣으면 ERROR-100, key 를 먼저.
@@ -42,6 +42,7 @@
 import { loadEnv, getSupabase, log, logError, createReporter, fetchWithRetry, recordApiQuota, recordCollectorRun, sleep, selectAll, GU_LAWD_MAP } from "./_shared.mjs";
 import { extractTag, pickLatestPerKey } from "./childcare-info.mjs";
 import { JEJU_ARCODE_MAP } from "./childcare-info-jeju.mjs";
+import { childcareArcode, childcareCityArcode } from "./_childcare-arcode.mjs";
 import { isNoAnswer, isStatementTimeout } from "./sync-naver-complex.mjs";
 
 loadEnv();
@@ -371,6 +372,7 @@ export function selectLatestRegions(allRegions) {
  * (admin-district-code-reform §3).
  * 제주는 GU_LAWD_MAP(50110/50130)이 아니라 제주 수집기의 49xxx 를 쓴다 — 세션606 탐침 2026-10-07 05:23
  * (`probe_jeju_city.mjs`): cpmsapi030 49110 → 270건 · 49130 → 99건 · 50110 → INFO-200 0건.
+ * 여주·당진·용인 기흥/수지 등 창구 번호가 표준과 다른 곳은 CHILDCARE_ARCODES 가 먼저다(021 목록과 같은 번호).
  * @param {string} region
  * @param {string | null} gu
  * @returns {string | null}
@@ -380,6 +382,8 @@ export function resolveArcode(region, gu) {
   if (region === "제주") {
     return Object.prototype.hasOwnProperty.call(JEJU_ARCODE_MAP, gu) ? JEJU_ARCODE_MAP[gu] : null;
   }
+  const special = childcareArcode(region, gu);
+  if (special) return special;
   const map = /** @type {Record<string, Record<string, string>>} */ (GU_LAWD_MAP);
   if (!Object.prototype.hasOwnProperty.call(map, region)) return null;
   const sido = map[region];
@@ -560,6 +564,33 @@ export async function main() {
   let unchangedRegions = 0;
   const rpt = createReporter("childcare-detail");
 
+  // 시 전체 번호는 그 시의 구들이 같이 쓴다 — 두 곳 이상이 쓰는 번호만 응답을 기억해 한 번만 부른다.
+  /** @type {Map<string, number>} */
+  const users = new Map();
+  for (const r of targets) {
+    const p = planRegion(r);
+    if (p.action !== "call") continue;
+    for (const code of [p.arcode, childcareCityArcode(r.region, r.gu)]) {
+      if (code) users.set(code, (users.get(code) ?? 0) + 1);
+    }
+  }
+  /** @type {Map<string, string>} */
+  const xmlByArcode = new Map();
+  let apiCalls = 0;
+  const key = API_KEY;
+  /** @param {string} code */
+  const fetchDetailXml = async (code) => {
+    const hit = xmlByArcode.get(code);
+    if (hit !== undefined) return hit;
+    const res = await fetchWithRetry(buildDetailUrl(key, code));
+    const body = await res.text();
+    apiCalls++;
+    assertNoQuotaError(body);  // INFO-300/400 = 전역 종료 신호 (0건 응답과 구분)
+    if ((users.get(code) ?? 0) > 1) xmlByArcode.set(code, body);
+    await sleep(300);  // rate limit (population-sex-age L144 답습)
+    return body;
+  };
+
   for (const r of targets) {
     if (rpt.interrupted()) break;
     const plan = planRegion(r);
@@ -580,10 +611,10 @@ export async function main() {
     /** @type {string} */
     let xml;
     try {
-      const res = await fetchWithRetry(buildDetailUrl(API_KEY, arcode));
-      xml = await res.text();
-      assertNoQuotaError(xml);  // INFO-300/400 = 전역 종료 신호 (0건 응답과 구분)
-      await sleep(300);  // rate limit (population-sex-age L144 답습)
+      xml = await fetchDetailXml(arcode);
+      // 구 목록에는 시 전체 번호에서 온 시설도 있다(childcare-info) — 그 상세·좌표는 시 번호 응답에만 있다.
+      const cityArcode = childcareCityArcode(r.region, r.gu);
+      if (cityArcode) xml += await fetchDetailXml(cityArcode);
     } catch (e) {
       // INFO-300/400 = 오늘 더 호출 불가 → 즉시 전역 종료, failure 로 기록(다음 회차 재시도).
       if (e instanceof QuotaExceededError) {
@@ -646,7 +677,7 @@ export async function main() {
 
   log("done", `cpmsapi030 시도 ${c.attempted}회 (응답 ${c.processed} · 실패 ${c.failedRegions}) / 0건 ${c.zeroRegions} / 바뀜 없음 ${unchangedRegions} / regions UPDATE ${updatedRegions}건${c.stopReason ? ` / ${c.stopReason}` : ""}`);
 
-  if (!dryRun) await recordApiQuota("childcare-detail", "CHILDCARE_BASIC_API_KEY", c.processed);
+  if (!dryRun) await recordApiQuota("childcare-detail", "CHILDCARE_BASIC_API_KEY", apiCalls);
   const summary = rpt.summary();
   const verdict = decideRunStatus({
     attempted: c.attempted,

@@ -37,6 +37,7 @@
  *   SUPABASE_SERVICE_KEY
  */
 import { loadEnv, getSupabase, log, logError, createReporter, fetchWithRetry, GU_LAWD_MAP, today, recordApiQuota, recordCollectorRun, sleep, selectAll } from "./_shared.mjs";
+import { childcareArcode, assignByAddress, isExpectedZero } from "./_childcare-arcode.mjs";
 
 loadEnv();
 
@@ -179,15 +180,17 @@ export function mergePreserveCoords(newAgg, prevChildcare) {
 }
 
 /**
- * GU_LAWD_MAP 전체 순회 → {region, gu, arcode} 리스트.
+ * GU_LAWD_MAP 전체 순회 → {region, gu, arcode} 리스트. 창구 번호가 표준과 다른 곳은 CHILDCARE_ARCODES 로 바꾼다.
  * @returns {Array<{region: string, gu: string, arcode: string}>}
  */
 export function listAllSgg() {
   /** @type {Array<{region: string, gu: string, arcode: string}>} */
   const list = [];
-  for (const [region, guMap] of Object.entries(GU_LAWD_MAP)) {
-    for (const [gu, arcode] of Object.entries(guMap)) {
-      list.push({ region, gu, arcode });
+  for (const [mapRegion, guMap] of Object.entries(GU_LAWD_MAP)) {
+    for (const [gu, lawdCd] of Object.entries(guMap)) {
+      // 군위군은 표에 경북으로 남아 있지만 regions 행은 대구다(2023-07 편입) — 경북으로 저장하면 새 행이 생긴다.
+      const region = gu === "군위군" ? "대구" : mapRegion;
+      list.push({ region, gu, arcode: childcareArcode(region, gu) ?? lawdCd });
     }
   }
   return list;
@@ -229,29 +232,59 @@ export async function main() {
   const sggList = dryRun ? listAllSgg().slice(0, 5) : listAllSgg();
   log("init", `대상: ${sggList.length}개 시군구 (arcode 단위)${dryRun ? " — dry-run sample" : ""}`);
 
-  /** @type {Array<{region: string, gu: string, agg: ChildcareAggregate}>} */
-  const rows = [];
+  /** @type {Array<import("./_childcare-arcode.mjs").FetchedSgg<ChildcareItem>>} */
+  const fetched = [];
+  /** @type {Map<string, ChildcareItem[]>} 포항 남구·북구처럼 번호가 같으면 한 번만 부른다 */
+  const byArcode = new Map();
   let apiCalls = 0;
   const rpt = createReporter("childcare-info");
   for (const { region, gu, arcode } of sggList) {
     if (rpt.interrupted()) break;
+    const known = byArcode.get(arcode);
+    if (known) {
+      fetched.push({ region, gu, arcode, items: known });
+      continue;
+    }
     try {
       const items = await fetchChildcare(arcode);
       apiCalls++;
+      byArcode.set(arcode, items);
+      fetched.push({ region, gu, arcode, items });
       if (items.length === 0) {
         log("fetch", `  ${region} ${gu} (${arcode}): 0건 — skip`);
-        continue;
+      } else {
+        log("fetch", `  ${region} ${gu} (${arcode}): ${items.length}건 / 정원 ${aggregateChildcare(items, fetchedAt).total_capacity.toLocaleString()}`);
       }
-      const agg = aggregateChildcare(items, fetchedAt);
-      rows.push({ region, gu, agg });
-      log("fetch", `  ${region} ${gu} (${arcode}): ${items.length}건 / 정원 ${agg.total_capacity.toLocaleString()}`);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       logError("fetch", `  ${region} ${gu} (${arcode}): ${msg}`);
+      fetched.push({ region, gu, arcode, items: null });
       rpt.fail(1);
     }
     await sleep(150);  // rate limit 답습 (population-sex-age L144)
   }
+
+  // 주소로 구를 확인한 뒤에만 저장 대상에 넣는다 — 옆 구 자료가 붙는 것은 0건보다 나쁘다(2026-12-26 용인 기흥구).
+  /** @type {Array<{region: string, gu: string, agg: ChildcareAggregate}>} */
+  const rows = [];
+  /** @type {string[]} */
+  const surprises = [];
+  for (const a of assignByAddress(fetched)) {
+    const name = `${a.region} ${a.gu} (${a.arcode})`;
+    if (a.mismatched > 0) surprises.push(`${name}: 주소가 다른 시군구인 ${a.mismatched}건 — 저장 안 함`);
+    if (a.unplaced > 0) surprises.push(`${name}: 주소에 구 이름이 없는 ${a.unplaced}건 — 어느 구에도 안 담음`);
+    if (a.cityFailed) {
+      surprises.push(`${name}: 시 전체 번호 호출 실패 — 목록이 줄어들므로 이번 회차는 저장 안 함`);
+      continue;
+    }
+    if (a.items.length === 0) {
+      if (!isExpectedZero(a.region, a.gu)) surprises.push(`${name}: 담을 것이 0건 — 창구 번호가 바뀌었는지 확인 필요`);
+      continue;
+    }
+    if (a.fromCity > 0) log("split", `  ${name}: 시 전체 번호에서 ${a.fromCity}건 더함 → ${a.items.length}건`);
+    rows.push({ region: a.region, gu: a.gu, agg: aggregateChildcare(a.items, fetchedAt) });
+  }
+  for (const s of surprises) log("warn", `⚠️ ${s}`);
 
   log("calc", `${rows.length}/${sggList.length}개 시군구 집계 완료 (API 호출 ${apiCalls}회)`);
 
