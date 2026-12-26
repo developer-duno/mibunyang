@@ -889,6 +889,7 @@ describe("resolveBusStopsAtchFileId — atchFileId 하드코딩 금지, 매 실�
     const [, options] = fetchWithRetry.mock.calls[0];
     const body = new URLSearchParams(/** @type {any} */ (options.body));
     expect(body.get("publicDataPk")).toBe("15067528");
+    expect(body.get("publicDataDetailPk")).toBe("uddi:f74b9799-9db1-4754-a5d0-b66e2ae705f3");
     expect(body.get("atchFileId")).toBe(""); // 빈 값으로 보내 서버가 최신 값을 resolve
   });
 });

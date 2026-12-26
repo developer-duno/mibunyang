@@ -2,8 +2,9 @@
 /**
  * MOLIT 공동주택공시가격 CSV → regions.housing_price SMALLINT 채움 (세션 247 W6-C v2)
  *
- * 자원: data.go.kr #3073746 (국토교통부_주택 공시가격 정보_20250626, 활용신청 불필요)
- * 다운로드: 151MB zip → 3.45GB raw CSV (15,580,435 행, UTF-8) → streaming parse → 시군구 평균 (만원/㎡)
+ * 자원: data.go.kr #3073746 (국토교통부_주택 공시가격 정보, 연 1회 새 판, 활용신청 불필요)
+ *   받을 파일 번호는 매번 포털에서 알아낸다(`_datago-file.mjs`) — 못 알아내면 실패로 끝난다.
+ * 다운로드: 약 150MB zip → 3GB+ raw CSV (약 1,585만 행, UTF-8) → streaming parse → 시군구 평균 (만원/㎡)
  * 헤더: 기준연도, 기준월, 법정동코드, 도로명주소, 시도, 시군구, 읍면, 동리, 특수지코드, 본번, 부번, 특수지명,
  *       단지명, 동명, 호명, 전용면적, 공시가격, 단지코드, 동코드, 호코드, 건축물대장PK
  *
@@ -16,12 +17,16 @@
 import { Buffer } from "node:buffer";
 import readline from "node:readline";
 import unzipper from "unzipper";
+import { resolveLatestFile, fileDownloadUrl } from "./_datago-file.mjs";
 import { loadEnv, getSupabase, log, logError, createReporter, recordCollectorRun, REGION_MAP, today, normalizeGu } from "./_shared.mjs";
 
 loadEnv();
 
-// data.go.kr 3073746 직접 다운로드 URL (세션 247 실증, atchFileId=FILE_000000003525375)
-const DOWNLOAD_URL = "https://www.data.go.kr/cmm/cmm/fileDownload.do?atchFileId=FILE_000000003525375&fileDetailSn=1&insertDataPrcus=N";
+const PUBLIC_DATA_PK = "3073746";
+
+// 새 판을 저절로 받으므로 칸 이름이 바뀐 판도 저절로 들어온다. 이 칸이 없으면 전 행이 조용히 걸러져
+// 「0건 성공」이 되니 첫 줄에서 멈춘다.
+const REQUIRED_HEADERS = ["기준연도", "시도", "시군구", "전용면적", "공시가격"];
 
 // zip 내부 파일명이 EUC-KR/CP949 인코딩되어 unzipper UTF-8 가정 시 mojibake → 한글 정규식 매칭 불가.
 // 대안: .csv 확장자 + 압축 해제 크기 최대 파일 = raw 데이터 (샘플 21MB << raw 3.45GB).
@@ -145,11 +150,21 @@ function aggregateBySggu(rows) {
 }
 
 /**
+ * @param {string[]} headers
+ * @returns {void}
+ */
+export function assertHeaders(headers) {
+  const missing = REQUIRED_HEADERS.filter(h => !headers.includes(h));
+  if (missing.length) throw new Error(`CSV 헤더에 ${missing.join(", ")} 칸이 없음 — 새 판의 칸 이름이 바뀌었는지 확인 필요 (받은 헤더: ${headers.join(",").slice(0, 200)})`);
+}
+
+/**
  * zip 다운로드 + streaming unzip + CSV 라인 단위 yield.
+ * @param {string} url
  * @returns {AsyncGenerator<Record<string, string>>}
  */
-async function* streamRows() {
-  log("fetch", `다운로드 시작: ${DOWNLOAD_URL.slice(0, 80)}...`);
+async function* streamRows(url) {
+  log("fetch", `다운로드 시작: ${url}`);
   // data.go.kr 가 빈 User-Agent 요청을 ECONNRESET 으로 거부 — 브라우저 UA 명시 의무.
   // 추가: TLS keep-alive 한계로 transient ECONNRESET 가능 → 3회 재시도 (지수 백오프)
   /** @type {Buffer | null} */
@@ -157,7 +172,7 @@ async function* streamRows() {
   let lastErr = null;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const res = await fetch(DOWNLOAD_URL, {
+      const res = await fetch(url, {
         redirect: "follow",
         headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
       });
@@ -195,6 +210,7 @@ async function* streamRows() {
     const fields = parseCsvLine(line);
     if (!headers) {
       headers = fields.map(h => h.replace(/^"|"$/g, ""));
+      assertHeaders(headers);
       continue;
     }
     lineCount++;
@@ -204,15 +220,32 @@ async function* streamRows() {
   log("parse", `총 ${lineCount.toLocaleString()} 행 파싱 완료`);
 }
 
+// 저장 전 상식 검사의 선 — 2025·2026년 판 실측은 둘 다 252곳 · 중앙값 172만원/㎡.
+const MIN_SGGU = 200;
+const MEDIAN_RANGE = [50, 2000];
+
+/**
+ * 집계가 이상하면 던진다 — 새 판이 저절로 들어오므로, 모자라거나 단위가 바뀐 판이 「성공」으로 저장되지 않게.
+ * @param {Array<{ avgUnitPrice: number }>} aggregated
+ * @param {Set<string>} years CSV 에 나온 기준연도 글자(서로 다른 것)
+ * @returns {void}
+ */
+export function assertAggregate(aggregated, years) {
+  if (years.size > 1) throw new Error(`CSV 기준연도가 여러 가지(${[...years].join(", ")}) — 판이 섞인 파일이라 저장하지 않음`);
+  if (aggregated.length < MIN_SGGU) throw new Error(`시군구 ${aggregated.length}곳뿐(최소 ${MIN_SGGU}) — 모자란 파일이라 저장하지 않음`);
+  const sorted = aggregated.map(r => r.avgUnitPrice).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  if (!(median >= MEDIAN_RANGE[0] && median <= MEDIAN_RANGE[1])) {
+    throw new Error(`시군구 값의 중앙값 ${median.toFixed(1)}만원/㎡ 이 ${MEDIAN_RANGE.join("~")} 밖 — 금액 표기나 단위가 바뀌었는지 확인 필요, 저장하지 않음`);
+  }
+}
+
 /**
  * CSV 가 말하는 기준연도를 채택하되, 받은 파일이 낡았으면 실패시킨다 (세션 504).
  *
- * `DOWNLOAD_URL` 의 `atchFileId` 는 원본이 갱신되면 바뀐다(차기 등록 예정 2026-10-30).
- * 그런데 그 값이 코드에 박혀 있어서, 새 파일이 나와도 **조용히 옛 파일을 계속 받는다**.
- * 같은 함정을 `transport-tago.mjs` 가 이미 주석으로 경고하고 있다 — 여기엔 가드가 없었다.
- *
- * 받은 CSV 의 기준연도가 현재보다 2년 이상 뒤처지면 그 신호로 본다.
- * 1년 차이는 정상이다 — 공시가격은 그 해 중반에 공표돼 다음 해까지 최신본으로 쓰인다.
+ * 파일 번호는 이제 매번 포털에서 알아내지만(`_datago-file.mjs`), 포털이 옛 판을 주거나 새 판 등록이
+ * 늦어지면 여기서 걸린다. 받은 CSV 의 기준연도가 현재보다 2년 이상 뒤처지면 그 신호로 본다.
+ * 1년 차이는 정상이다 — 그 해 공시가격 파일은 하반기에 올라와(2026년 판 = 10-01 등록) 다음 해까지 최신본으로 쓰인다.
  *
  * @param {number | null} csvBaseYear CSV 첫 유효 행의 `기준연도` (못 읽었으면 null)
  * @param {number} currentYear
@@ -220,15 +253,14 @@ async function* streamRows() {
  */
 export function resolveTargetYear(csvBaseYear, currentYear) {
   if (csvBaseYear === null) {
-    // 못 읽었으면 옛 동작(현재 연도)으로 폴백하되 조용히 넘어가지는 않는다 — 헤더 변경 신호다.
-    logError("year", "CSV 에서 기준연도를 읽지 못했습니다 — 현재 연도로 폴백(헤더가 바뀌었는지 확인 필요)");
-    return currentYear;
+    // 현재 연도로 어림하면 옛 판이 새 연도로 저장된다.
+    throw new Error("CSV 에서 기준연도를 읽지 못했습니다 — 칸 값의 표기가 바뀌었는지 확인 필요, 저장하지 않음");
   }
   const lag = currentYear - csvBaseYear;
   if (lag >= 2) {
     throw new Error(
       `CSV 기준연도 ${csvBaseYear} 가 현재(${currentYear})보다 ${lag}년 뒤처집니다 — ` +
-      `DOWNLOAD_URL 의 atchFileId 가 낡아 옛 파일을 받고 있을 수 있습니다. data.go.kr #3073746 재확인 필요.`,
+      `포털이 준 atchFileId 가 옛 판이거나 새 판이 아직 안 올라왔을 수 있습니다. data.go.kr #3073746 재확인 필요.`,
     );
   }
   if (lag < 0) {
@@ -237,9 +269,11 @@ export function resolveTargetYear(csvBaseYear, currentYear) {
   return csvBaseYear;
 }
 
-async function main() {
+export async function main() {
   const dryRun = process.argv.includes("--dry-run");
-  log("init", "공동주택공시가격 CSV 수집 시작 (data.go.kr 3073746)");
+  log("init", `공동주택공시가격 CSV 수집 시작 (data.go.kr ${PUBLIC_DATA_PK})`);
+  const file = await resolveLatestFile(PUBLIC_DATA_PK);
+  log("fetch", `지금 판: ${file.name || "이름 없음"} (atchFileId=${file.atchFileId})`);
 
   // streaming generator → 점진 집계 (250 시군구 acc 만 메모리 누적, 1,500만 행 raw 미보존)
   /** @type {Map<string, { region: string, gu: string, sum: number, count: number }>} */
@@ -248,7 +282,10 @@ async function main() {
   // (옛 주석은 "streaming 한계로 보류" 라 했지만 한계가 아니었다).
   /** @type {number | null} */
   let csvBaseYear = null;
-  for await (const row of streamRows()) {
+  /** @type {Set<string>} */
+  const years = new Set();
+  for await (const row of streamRows(fileDownloadUrl(file))) {
+    if (years.size < 5) years.add(String(row["기준연도"] ?? "").trim()); // 5 = 오류 글에 보일 만큼만
     if (csvBaseYear === null) {
       const y = Number(String(row["기준연도"] ?? "").trim());
       if (Number.isInteger(y) && y >= 2000 && y <= 2100) csvBaseYear = y;
@@ -281,12 +318,11 @@ async function main() {
 
   // 데이터 기준일 — CSV 가 실제로 말하는 연도를 쓴다 (세션 504).
   //
-  // 옛 코드는 `new Date().getFullYear()` 를 썼다. 원본은 "2025.1.1. 기준" 공시가격인데
-  // 2026년에 돌리면 recorded_at 이 2026-01-01 로 찍혀 **1년 미래로 라벨**된다.
-  // 내년 1월에 또 돌면 같은 2025 데이터가 2027-01-01 로 찍힌다 — 시계열이 통째로 어긋난다.
+  // 옛 코드는 `new Date().getFullYear()` 를 썼다. 원본이 "2025.1.1. 기준" 인데
+  // 2026년에 돌리면 recorded_at 이 2026-01-01 로 찍혀 **1년 미래로 라벨**됐다 — 시계열이 통째로 어긋난다.
   const targetYear = resolveTargetYear(csvBaseYear, new Date().getFullYear());
   const recordedAt = `${targetYear}-01-01`;  // 공시기준일은 매년 1월 1일
-  log("calc", `기준연도 ${targetYear} (CSV 기준연도 ${csvBaseYear ?? "미확인"}) → recorded_at=${recordedAt}`);
+  log("calc", `기준연도 ${targetYear} (CSV 기준연도 ${csvBaseYear}) → recorded_at=${recordedAt}`);
 
   if (dryRun) {
     log("dry-run", "미리보기 모드 — DB 미저장");
@@ -296,8 +332,9 @@ async function main() {
       const sm = Math.round(r.avgUnitPrice);
       console.log(`  ${r.region} ${r.gu}: ${sm.toLocaleString()} 만원/㎡ (sample ${r.sampleCount.toLocaleString()}건)`);
     }
-    return;
   }
+  assertAggregate(aggregated, years); // 미리보기 뒤 — 걸려도 숫자는 볼 수 있게
+  if (dryRun) return;
 
   const sb = getSupabase();
   const rpt = createReporter("housing-price");
