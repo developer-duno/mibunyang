@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const h = vi.hoisted(() => ({
-  /** @type {Record<string, Array<[string, string]> | Error>} 번호 → [시설번호, 주소] */ answers: {},
+  /** @type {Record<string, Array<[string, string]> | Error | string>} 번호 → [시설번호, 주소] · 오류 · 결과코드 */ answers: {},
   /** @type {string[]} */ asked: [],
   /** @type {any[]} */ regions: [],
   /** @type {Array<{ id: number, childcare: any }>} */ saved: [],
@@ -38,7 +38,7 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
       h.asked.push(code);
       const a = h.answers[code];
       if (a instanceof Error) throw a;
-      if (!a) return new Response("<response><resultCode>INFO-200</resultCode></response>");
+      if (!a || typeof a === "string") return new Response(`<response><resultCode>${a ?? "INFO-200"}</resultCode></response>`);
       return new Response(`<response>${a.map(([s, addr]) => `<item><stcode>${s}</stcode><crname>${s}</crname><craddr>${addr}</craddr><crcapat>10</crcapat><la>37.1</la><lo>127.1</lo><crtypename>가정</crtypename></item>`).join("")}</response>`);
     },
     recordApiQuota: async (/** @type {any[]} */ ...a) => { h.quota.push(a); },
@@ -189,10 +189,11 @@ describe("수집기 main 을 끝까지", () => {
       47110: [["N1", "경상북도 포항시 북구 1"], ["S1", "경상북도 포항시 남구 1"]],
       27720: [["W1", "대구광역시 군위군 군위읍 1"]],
       41463: [["J1", "경기도 용인시 수지구 1"]],
+      41460: [["C9", "경기도 용인시 처인구 1"]],
     };
-    h.regions = [row(1, "경기", "여주시"), row(2, "경북", "포항시 남구"), row(3, "경북", "포항시 북구"), row(4, "대구", "군위군"), row(5, "경기", "용인시 수지구"), row(6, "경기", "용인시 기흥구")];
+    h.regions = [row(1, "경기", "여주시"), row(2, "경북", "포항시 남구"), row(3, "경북", "포항시 북구"), row(4, "대구", "군위군"), row(5, "경기", "용인시 수지구"), row(6, "경기", "용인시 기흥구"), row(11, "경기", "용인시")];
     await infoMain();
-    expect(savedCodes()).toEqual({ 1: ["Y1"], 2: ["S1"], 3: ["N1"], 4: ["W1"], 5: ["J1"] });
+    expect(savedCodes()).toEqual({ 1: ["Y1"], 2: ["S1"], 3: ["N1"], 4: ["W1"], 5: ["J1"], 11: ["C9"] });
     expect(h.asked.filter((c) => c === "47110")).toHaveLength(1);
     expect(h.asked).not.toContain("41670");
     expect(h.quota[0]).toEqual(["childcare-info", "CHILDCARE_API_KEY", h.asked.length]);
@@ -216,6 +217,70 @@ describe("수집기 main 을 끝까지", () => {
     await infoMain();
     expect(savedCodes()).toEqual({ 1: ["Y1"] });
     expect(warns()).toContain("경기 수원시 권선구 (41113): 시 전체 번호 호출 실패");
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it("★ 목록: 구 번호가 0건이거나 옆 구 자료만 주면 시 전체 번호 몫만으로 옛 목록을 덮지 않는다", async () => {
+    h.answers = {
+      41110: [["C1", "경기도 수원시 권선구 1"], ["C2", "경기도 수원시 팔달구 1"], ["C3", "경기도 수원시 장안구 1"]],
+      41115: [["J9", "경기도 수원시 장안구 9"]], // 팔달구 번호가 장안구 자료를 준다
+      41111: [["J1", "경기도 수원시 장안구 2"]],
+    };
+    h.regions = [row(7, "경기", "수원시 권선구", ["K1", "K2"]), row(8, "경기", "수원시 팔달구", ["P1"]), row(9, "경기", "수원시 장안구", ["J1"]), row(11, "경기", "수원시")];
+    await infoMain();
+    expect(savedCodes()).toEqual({ 9: ["J1", "C3"], 11: ["C1", "C2", "C3"] });
+    expect(warns()).toContain("경기 수원시 권선구 (41113): 담을 것이 0건");
+    expect(warns()).toContain("경기 수원시 팔달구 (41115): 담을 것이 0건");
+  });
+
+  it.each([
+    ["0건", undefined],
+    ["주소에 구 이름 없음", /** @type {Array<[string, string]>} */ ([["C1", "경기도 수원시 1"], ["C2", ""]])],
+  ])("★ 목록: 시 전체 번호 응답이 %s 이면 실패와 같게 그 시의 구를 저장하지 않는다", async (why, city) => {
+    if (city) h.answers[41110] = city;
+    h.answers[41113] = [["K1", "경기도 수원시 권선구 1"]];
+    h.answers[41281] = [["D1", "경기도 고양시 덕양구 1"]]; // 고양시 번호는 원래 0건이라 그대로 저장한다
+    h.regions = [row(7, "경기", "수원시 권선구", ["K1", "C1"]), row(10, "경기", "고양시 덕양구"), row(11, "경기", "수원시")];
+    await infoMain();
+    expect(savedCodes()).toEqual({ 10: ["D1"], ...(city ? { 11: ["C1", "C2"] } : {}) }); // 시 전체 행은 응답 그대로
+    expect(warns()).toContain(`경기 수원시 권선구 (41113): 시 전체 번호 ${why}`);
+  });
+
+  it("★ 상세: 시 전체 번호만 실패하면 제 번호 상세는 저장하고 경고하며, 그 번호를 구마다 다시 부르지 않는다", async () => {
+    // 여섯 구 — 시 번호 실패를 구의 실패로 세면 연속 5곳에서 회차가 멈춘다
+    const gus = /** @type {const} */ ([["수원시 장안구", 41111, 41110], ["수원시 권선구", 41113, 41110], ["수원시 팔달구", 41115, 41110], ["수원시 영통구", 41117, 41110], ["안양시 만안구", 41171, 41170], ["안양시 동안구", 41173, 41170]]);
+    gus.forEach(([gu, code, city], i) => {
+      h.answers[code] = [[`G${i}`, `경기도 ${gu} 1`]];
+      h.answers[city] = new Error("fetch failed");
+      h.regions.push(row(i + 1, "경기", gu, [`G${i}`]));
+    });
+    await detailMain();
+    expect(h.saved.map((s) => s.id).sort()).toEqual([1, 2, 3, 4, 5, 6]);
+    for (const s of h.saved) expect(s.childcare.facilities[0].la).toBe("37.1");
+    expect(h.asked.filter((c) => c === "41110" || c === "41170").sort()).toEqual(["41110", "41170"]);
+    expect(warns()).toMatch(/수원시 .*\(41110\).*fetch failed/);
+    expect(h.runs[0][1]).toMatchObject({ status: "success", errorMessage: null });
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("상세: 시 전체 행이 먼저 실패했으면 구에서 그 번호를 또 부르지 않는다", async () => {
+    h.answers = { 41110: new Error("fetch failed"), 41113: [["K1", "경기도 수원시 권선구 1"]] };
+    h.regions = [row(9, "경기", "수원시", ["C1"]), row(7, "경기", "수원시 권선구", ["K1"])];
+    await detailMain();
+    expect(h.asked).toEqual(["41110", "41113"]);
+    expect(savedCodes()).toEqual({ 7: ["K1"] });
+  });
+
+  it.each([
+    ["제 번호", { 41113: "INFO-300" }, ["41113"]],
+    ["시 전체 번호", { 41113: [["K1", "경기도 수원시 권선구 1"]], 41110: "INFO-300" }, ["41113", "41110"]],
+  ])("★ 상세: %s에서 한도 초과(INFO-300)가 오면 거기서 멈추고 failure", async (_where, answers, asked) => {
+    h.answers = { ...(/** @type {any} */ (answers)), 41730: [["Y1", "경기도 여주시 1"]] };
+    h.regions = [row(9, "경기", "수원시 권선구", ["K1"]), row(1, "경기", "여주시", ["Y1"])];
+    await detailMain();
+    expect(h.asked).toEqual(asked);
+    expect(h.saved).toEqual([]);
+    expect(h.runs[0][1]).toMatchObject({ status: "failure", errorMessage: expect.stringContaining("INFO-300") });
     expect(exit).toHaveBeenCalledWith(1);
   });
 

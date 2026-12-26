@@ -576,6 +576,8 @@ export async function main() {
   }
   /** @type {Map<string, string>} */
   const xmlByArcode = new Map();
+  /** @type {Set<string>} 이번 회차에 실패한 번호 — 구마다 다시 부르지 않는다 */
+  const failedArcodes = new Set();
   let apiCalls = 0;
   const key = API_KEY;
   /** @param {string} code */
@@ -614,7 +616,16 @@ export async function main() {
       xml = await fetchDetailXml(arcode);
       // 구 목록에는 시 전체 번호에서 온 시설도 있다(childcare-info) — 그 상세·좌표는 시 번호 응답에만 있다.
       const cityArcode = childcareCityArcode(r.region, r.gu);
-      if (cityArcode) xml += await fetchDetailXml(cityArcode);
+      if (cityArcode && !failedArcodes.has(cityArcode)) {
+        try {
+          xml += await fetchDetailXml(cityArcode);
+        } catch (e) {
+          if (e instanceof QuotaExceededError) throw e;
+          // 시 번호 몫은 덤이다 — 실패해도 제 번호로 받은 상세는 저장한다(시설을 빼지 않으므로 옛 상세도 남는다).
+          failedArcodes.add(cityArcode);
+          log("warn", `⚠️ ${r.region} ${r.gu}: 시 전체 번호(${cityArcode}) 호출 실패 — 이 시의 구는 제 번호 상세만 저장: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
     } catch (e) {
       // INFO-300/400 = 오늘 더 호출 불가 → 즉시 전역 종료, failure 로 기록(다음 회차 재시도).
       if (e instanceof QuotaExceededError) {
@@ -622,6 +633,7 @@ export async function main() {
         c = advanceRunCounters(c, { type: "quota", code: e.code });
         break;
       }
+      failedArcodes.add(arcode);
       const msg = e instanceof Error ? e.message : String(e);
       // 네트워크 레벨 실패(해외 IP 차단 등)가 연속 N 시군구면 전면 차단 → 전역 종료(stopReason).
       c = advanceRunCounters(c, { type: "fetchFail", network: isNetworkError(msg) });

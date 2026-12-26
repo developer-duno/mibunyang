@@ -104,7 +104,7 @@ monitor NULL 급증 경보가 영구화되고 있었다. **처방은 감시를 �
 
 등록/변경: `powershell -ExecutionPolicy Bypass -File scripts/register-childcare-task.ps1`
 
-KOSIS(월간 일자 디스패치)와 달리 childcare 는 3종을 한 번에 실행(세션612 부터 **화요일만** — `shouldRunToday`) — detail 은 시군구당 1회(arcode = `GU_LAWD_MAP`, 다만 창구 번호가 다른 곳은 `_childcare-arcode.mjs` 표(여주·당진·용인 기흥/수지·천안 서북·포항·군위 · 2026-12-26 실측) · 시 번호에만 있는 시설 때문에 구가 있는 시는 시 번호도 한 번 더 부름 · 제주는 `JEJU_ARCODE_MAP` 49xxx — 탐침 10/07 05:23 50110 은 0건 · 회차당 ≈260회 · `DAILY_LIMIT` 1000), info(243건)/jeju(2건). 감시 = monitor ⑤ `EXTERNAL_API_COLLECTORS`(childcare-detail/info/info-jeju, stale_days **14** — 주간, 세션612. 러너 생존 신호는 kosis 러너의 air-quality(3)가 맡는다). 시간 분리 = childcare 04:30 / KOSIS 05:30 / naver 02:00·08:00. detail 의 circuit breaker(세션 398 · 세션606 부터 연속 네트워크 실패 시군구 호출 `GLOBAL_DEAD_CIRCUIT`)는 로컬(한국 IP)에선 차단이 없어 발동 안 함 = 무해(외부 장애 시 안전망으로 보존). (0건 응답 + 호출 실패) 시군구가 시도의 10% 를 넘거나 전역 종료면 failure(세션606 차단기).
+KOSIS(월간 일자 디스패치)와 달리 childcare 는 3종을 한 번에 실행(세션612 부터 **화요일만** — `shouldRunToday`) — detail 은 시군구당 1회(arcode = `GU_LAWD_MAP`, 다만 창구 번호가 다른 곳은 `_childcare-arcode.mjs` 표(여주·당진·용인 기흥/수지·천안 서북·포항·군위 · 2026-12-26 실측) · 시 번호에만 있는 시설 때문에 시 번호도 한 번 더 부르는 곳은 `GU_LAWD_MAP` 에 시가 있는 경기 7시(수원·성남·안양·안산·고양·용인·부천)뿐 · 제주는 `JEJU_ARCODE_MAP` 49xxx — 탐침 10/07 05:23 50110 은 0건 · 회차당 ≈260회 · `DAILY_LIMIT` 1000), info(243건 · 2026-12-26 부터 262회 호출)/jeju(2건). 감시 = monitor ⑤ `EXTERNAL_API_COLLECTORS`(childcare-detail/info/info-jeju, stale_days **14** — 주간, 세션612. 러너 생존 신호는 kosis 러너의 air-quality(3)가 맡는다). 시간 분리 = childcare 04:30 / KOSIS 05:30 / naver 02:00·08:00. detail 의 circuit breaker(세션 398 · 세션606 부터 연속 네트워크 실패 시군구 호출 `GLOBAL_DEAD_CIRCUIT`)는 로컬(한국 IP)에선 차단이 없어 발동 안 함 = 무해(외부 장애 시 안전망으로 보존). (0건 응답 + 호출 실패) 시군구가 시도의 10% 를 넘거나 전역 종료면 failure(세션606 차단기).
 
 ---
 

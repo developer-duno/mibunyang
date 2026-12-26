@@ -273,8 +273,8 @@ export async function main() {
     const name = `${a.region} ${a.gu} (${a.arcode})`;
     if (a.mismatched > 0) surprises.push(`${name}: 주소가 다른 시군구인 ${a.mismatched}건 — 저장 안 함`);
     if (a.unplaced > 0) surprises.push(`${name}: 주소에 구 이름이 없는 ${a.unplaced}건 — 어느 구에도 안 담음`);
-    if (a.cityFailed) {
-      surprises.push(`${name}: 시 전체 번호 호출 실패 — 목록이 줄어들므로 이번 회차는 저장 안 함`);
+    if (a.cityProblem) {
+      surprises.push(`${name}: 시 전체 번호 ${a.cityProblem} — 목록이 줄어들므로 이번 회차는 저장 안 함`);
       continue;
     }
     if (a.items.length === 0) {

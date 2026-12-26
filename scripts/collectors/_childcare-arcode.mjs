@@ -105,11 +105,13 @@ export function addressFit(gu, craddr) {
  * 시군구별 응답을 주소로 확인해 각 구에 담을 시설을 정한다.
  * - 제 번호 응답: 주소가 다른 구면 버리고 센다(mismatched). 구 이름이 없으면 제 번호가 준 것이니 둔다.
  * - 여러 구가 한 번호를 쓰면(포항): 주소가 맞는 것만 담는다. 구 이름이 없는 시설은 아무 구에도 안 담는다(unplaced).
- * - 시 번호 응답(수원시 등): 주소가 맞는 것만 구에 더한다.
+ * - 시 번호 응답(수원시 등): 주소가 맞는 것만 구에 더한다. 제 번호 몫이 0건인 구에는 더하지 않는다 —
+ *   시 몫만으로는 일부라서 옛 목록을 줄여 덮는다(0건으로 두면 호출자가 옛 것을 두고 경고한다).
+ * - 시 번호가 실패·0건이거나 주소에서 구를 못 읽으면 cityProblem — 구 목록이 모자라므로 저장하면 안 된다.
  * 한 시설번호는 구 하나에만 들어간다. 시 전체 행("수원시")은 구가 아니라 응답 그대로 둔다.
  * @template {{ stcode: string, craddr: string }} T
  * @param {FetchedSgg<T>[]} fetched
- * @returns {Array<{ region: string, gu: string, arcode: string, items: T[], mismatched: number, unplaced: number, fromCity: number, cityFailed: boolean }>}
+ * @returns {Array<{ region: string, gu: string, arcode: string, items: T[], mismatched: number, unplaced: number, fromCity: number, cityProblem: string | null }>}
  */
 export function assignByAddress(fetched) {
   /** @type {Map<string, number>} */
@@ -124,7 +126,7 @@ export function assignByAddress(fetched) {
     if (!f.items) continue;
     const isDistrict = f.gu.includes(" ");
     const shared = (users.get(f.arcode) ?? 0) > 1;
-    const row = { region: f.region, gu: f.gu, arcode: f.arcode, items: /** @type {T[]} */ ([]), mismatched: 0, unplaced: 0, fromCity: 0, cityFailed: false };
+    const row = { region: f.region, gu: f.gu, arcode: f.arcode, items: /** @type {T[]} */ ([]), mismatched: 0, unplaced: 0, fromCity: 0, cityProblem: /** @type {string | null} */ (null) };
     for (const it of f.items) {
       const fit = addressFit(f.gu, it.craddr);
       if (fit === "other") {
@@ -146,11 +148,11 @@ export function assignByAddress(fetched) {
   // 제 번호로 받은 것이 먼저다 — 시 번호 몫은 모든 구를 담은 뒤에 더한다.
   for (const row of rows) {
     const city = row.gu.includes(" ") ? byKey.get(`${row.region}|${row.gu.split(" ")[0]}`) : undefined;
-    if (!city) continue;
-    if (!city.items) {
-      row.cityFailed = true;
-      continue;
-    }
+    if (!city || row.items.length === 0) continue;
+    if (!city.items) row.cityProblem = "호출 실패";
+    else if (city.items.length === 0) row.cityProblem = isExpectedZero(city.region, city.gu) ? null : "0건";
+    else if (!city.items.some((it) => parseAddressGu(it.craddr).district)) row.cityProblem = "주소에 구 이름 없음";
+    if (row.cityProblem || !city.items) continue;
     for (const it of city.items) {
       if (taken.has(it.stcode) || addressFit(row.gu, it.craddr) !== "match") continue;
       taken.add(it.stcode);
