@@ -20,14 +20,14 @@
  *   node scripts/collectors/transport-tago.mjs --budget-min=180    (벽시계 예산 분 — 기본 180, 0=무제한)
  */
 import { parse } from "csv-parse/sync";
-import { resolveAtchFileId, fileDownloadUrl } from "./_datago-file.mjs";
+import { resolveAtchFileId, resolveLatestFile, fileDownloadUrl } from "./_datago-file.mjs";
 import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, recordCollectorRun, createReporter, selectAll, budgetExceeded, haversineKm, createConnectionBreaker, isConnectionFailure, assertKakaoShape, joinRunMessage, TRANSPORT_GONE_BLOCKED } from "./_shared.mjs";
 
 /**
  * @typedef {{ place_name?: string, category_name?: string, distance?: string|number, x?: string|number, y?: string|number }} KakaoDoc
  * @typedef {{ documents?: KakaoDoc[], meta?: { is_end?: boolean } }} KakaoSearchResponse
  * @typedef {{ nodenm?: string, [k: string]: unknown }} TagoBusStop
- * @typedef {{ name: string, lat: number, lng: number }} BusStopRecord
+ * @typedef {{ name: string, lat: number, lng: number, city?: string }} BusStopRecord
  * @typedef {{ apartment_id: string, updated_at: string, subway_dist: number, ic_dist: number, ktx_dist: number, bus_routes: number }} OldTransportRow
  */
 
@@ -111,7 +111,22 @@ const BUS_RADIUS_M = 500;
 const BUS_UNIQUE_CAP = 20;
 const BUS_GRID_CELL_DEG = 0.01; // ≈1.1km — 반경 500m 조회 시 자기 셀+인접 8셀로 충분
 const BUS_STOPS_PUBLIC_DATA_PK = "15067528";
-const BUS_STOPS_PUBLIC_DATA_DETAIL_PK = "uddi:f74b9799-9db1-4754-a5d0-b66e2ae705f3";
+/**
+ * 비교 기준 판(20251031)의 식별자 — **값은 지금 판(`resolveLatestFile`)에서 읽고, 이 판은 새 판의 구멍을 찾고 메우는 데만 쓴다**
+ * (`fillBusStopHoles`). 지금 판 20261109 엔 홍성(1302→8)·예산(1364→1)·양양(396→9)이 통째로 빠져 있다(2026-12-27 실측).
+ * 한계 · 언제 바꿔야 하나: 메운 시군의 값은 2025-10 에 멈춰 있다. 그 시군들이 다 들어 있는 더 새 판이 나오면 그 판의 식별자로 올린다.
+ * 구멍 난 판(20261109)으로 올리면 그 시군은 영영 못 메운다.
+ */
+const BUS_STOPS_BASELINE_DETAIL_PK = "uddi:f74b9799-9db1-4754-a5d0-b66e2ae705f3";
+/**
+ * 시군 구멍 판정 — 기준 판의 그 시군 정류장 가운데 새 판 정류장이 50m 안에 있는 비율이 절반 아래면 「통째로 빠졌다」로 본다.
+ * 2026-12-27 두 판 159개 시군 실측: 빠진 넷(양양 2% · 속초 8% · 홍성 9% · 예산 10%) 다음이 강릉 65%(20곳짜리) ·
+ * 정류장 100곳 넘는 시군의 최저는 함양 90% — 10% 와 65% 사이가 비어 있어 문턱이 어느 쪽으로도 빠듯하지 않다.
+ * 이름이 아니라 **위치**로 맞대는 까닭: 새 판은 광주·전남의 도시 이름을 「전남광주통합특별시 …」로 바꿨다.
+ * 한계: 시군의 일부만 빠진 것은 안 잡는다(태안 서쪽 끝·함양 남쪽 — 그 곁 화면 단지 0곳).
+ */
+const BUS_HOLE_NEAR_M = 50;
+const BUS_HOLE_MIN_NEAR_RATIO = 0.5;
 
 /**
  * 카카오 받기 — 200 이어도 모양이 깨진 응답(meta·documents 배열 없음)은 「0건」이 아니라 받기 실패로 던진다
@@ -176,22 +191,9 @@ async function searchKakaoCategory(lat, lng, categoryCode, radius) {
 }
 
 /**
- * data.go.kr 파일 다운로드 흐름 — atchFileId 는 연 1회 갱신될 때 바뀌므로 절대 하드코딩하지
- * 않고 매 실행 시 resolve 한다(세션497 지시 · 공용 `_datago-file.mjs`).
+ * GET fileDownload.do 로 실제 CSV(EUC-KR) 를 받는다. 파일 번호(atchFileId)는 판마다 다르므로 하드코딩하지 않고
+ * 매 실행 시 물어본다(세션497 지시 · 공용 `_datago-file.mjs`).
  *
- * 1) POST selectFileDataDownload.do 로 `BUS_STOPS_PUBLIC_DATA_DETAIL_PK` 판의 atchFileId 를 얻는다.
- *    ⚠️ 이 식별자는 새 판마다 바뀌는데 여기엔 박혀 있어 **그 판(20251031)의 번호**가 온다 — 최신 판이 아니다
- *    (2026-12-26 실측 · 지금 판은 20261109). 최신 판은 `resolveLatestFile` 이 알아낸다.
- * 2) GET fileDownload.do 로 실제 CSV(EUC-KR) 를 받는다.
- *
- * @returns {Promise<{ atchFileId: string, fileDetailSn: string }>}
- */
-export async function resolveBusStopsAtchFileId() {
-  const { atchFileId, fileDetailSn } = await resolveAtchFileId(BUS_STOPS_PUBLIC_DATA_PK, BUS_STOPS_PUBLIC_DATA_DETAIL_PK);
-  return { atchFileId, fileDetailSn };
-}
-
-/**
  * @param {{ atchFileId: string, fileDetailSn: string }} ref
  * @returns {Promise<Buffer>}
  */
@@ -204,10 +206,10 @@ export async function downloadBusStopsCsv(ref) {
 
 /**
  * CSV 텍스트(정류장번호,정류장명,위도,경도,정보수집일,모바일단축번호,도시코드,도시명,관리도시명)
- * → { name, lat, lng }[]. RFC4180 인용부호(정류장명에 콤마 포함 케이스 존재) 대응을 위해
+ * → { name, lat, lng, city }[]. RFC4180 인용부호(정류장명에 콤마 포함 케이스 존재) 대응을 위해
  * csv-parse(MIT) 사용 — naive split(",") 은 세션497 조사에서 미확정 정정을 낳았다(oss-first 답습).
  *
- * EUC-KR 디코딩은 호출부(`loadBusStopGrid`) 책임 — 이 함수는 이미 디코딩된 텍스트만 받는다
+ * EUC-KR 디코딩은 호출부(`loadBusStops`) 책임 — 이 함수는 이미 디코딩된 텍스트만 받는다
  * (IO 와 순수 파싱 로직을 분리해 EUC-KR 인코더 없이도 단위 테스트 가능하게 한다).
  *
  * @param {string} text
@@ -222,7 +224,7 @@ export function parseBusStopsCsv(text) {
     const lng = parseFloat(r["경도"]);
     const name = r["정류장명"];
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || !name) continue;
-    stops.push({ name, lat, lng });
+    stops.push({ name, lat, lng, city: r["도시명"] });
   }
   return stops;
 }
@@ -247,6 +249,55 @@ export function buildBusStopGrid(stops) {
 }
 
 /**
+ * 그 좌표의 자기 셀+인접 8셀에 든 정류장(반경 1km 아래 조회용).
+ * @param {Map<string, BusStopRecord[]>} grid
+ * @param {number} lat
+ * @param {number} lng
+ * @returns {BusStopRecord[]}
+ */
+function stopsInNearCells(grid, lat, lng) {
+  const latCell = Math.floor(lat / BUS_GRID_CELL_DEG);
+  const lngCell = Math.floor(lng / BUS_GRID_CELL_DEG);
+  /** @type {BusStopRecord[]} */
+  const candidates = [];
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const arr = grid.get(`${latCell + dy}_${lngCell + dx}`);
+      if (arr) candidates.push(...arr);
+    }
+  }
+  return candidates;
+}
+
+/**
+ * 새 판에서 통째로 빠진 시군을 기준 판의 정류장으로 메운다(판정 = 위 BUS_HOLE_* 주석). 그 밖의 시군은 새 판 그대로 —
+ * 정류장이 정상적으로 준 곳까지 옛 값에 묶지 않는다. 메운 시군에 새 판이 남긴 몇 곳은 함께 두고, 겹치는 것은
+ * `matchNearbyBusStops` 의 이름 dedup 이 거른다.
+ *
+ * @param {BusStopRecord[]} latest 지금 판
+ * @param {BusStopRecord[]} baseline 비교 기준 판
+ * @returns {{ stops: BusStopRecord[], holes: { city: string, before: number, near: number }[] }}
+ *   before = 기준 판 정류장 수 · near = 그 가운데 새 판 정류장이 곁(50m)에 있는 수
+ */
+export function fillBusStopHoles(latest, baseline) {
+  const grid = buildBusStopGrid(latest);
+  /** @type {Map<string, { stops: BusStopRecord[], near: number }>} */
+  const byCity = new Map();
+  for (const s of baseline) {
+    const city = s.city ?? "";
+    let c = byCity.get(city);
+    if (!c) byCity.set(city, (c = { stops: [], near: 0 }));
+    c.stops.push(s);
+    if (stopsInNearCells(grid, s.lat, s.lng).some((t) => haversineKm(s.lat, s.lng, t.lat, t.lng) * 1000 <= BUS_HOLE_NEAR_M)) c.near++;
+  }
+  const holes = [...byCity].filter(([, c]) => c.near / c.stops.length < BUS_HOLE_MIN_NEAR_RATIO);
+  return {
+    stops: [...latest, ...holes.flatMap(([, c]) => c.stops)],
+    holes: holes.map(([city, c]) => ({ city, before: c.stops.length, near: c.near })),
+  };
+}
+
+/**
  * 반경 500m 이내 정류장을 거리순으로 정렬해 **가까운 순 고유 정류장 최대 20개**를 돌려준다.
  *
  * ⚠️ 순서가 핵심이다 — **이름 dedup 이 먼저, 자르기가 나중**이다(세션498 정정). 반대로 하면
@@ -262,17 +313,7 @@ export function buildBusStopGrid(stops) {
  * @returns {TagoBusStop[]}
  */
 export function matchNearbyBusStops(grid, lat, lng) {
-  const latCell = Math.floor(lat / BUS_GRID_CELL_DEG);
-  const lngCell = Math.floor(lng / BUS_GRID_CELL_DEG);
-  /** @type {BusStopRecord[]} */
-  const candidates = [];
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      const arr = grid.get(`${latCell + dy}_${lngCell + dx}`);
-      if (arr) candidates.push(...arr);
-    }
-  }
-  const sorted = candidates
+  const sorted = stopsInNearCells(grid, lat, lng)
     .map((s) => ({ name: s.name, dist: haversineKm(lat, lng, s.lat, s.lng) * 1000 }))
     .filter((s) => s.dist <= BUS_RADIUS_M)
     .sort((a, b) => a.dist - b.dist);
@@ -291,23 +332,42 @@ export function matchNearbyBusStops(grid, lat, lng) {
 }
 
 /**
- * 버스정류장 파일을 resolve→다운로드→파싱→그리드 구축까지 1회 수행한다(수집기 실행당 1번,
+ * 판 하나를 받아 정류장 목록으로.
+ * @param {string} label 로그에 적을 판 이름
+ * @param {{ atchFileId: string, fileDetailSn: string, name: string }} ref
+ * @returns {Promise<BusStopRecord[]>}
+ */
+async function loadBusStops(label, ref) {
+  log(PHASE, `버스정류장 ${label}: ${ref.name || "이름 없음"} atchFileId=${ref.atchFileId}`);
+  const buf = await downloadBusStopsCsv(ref);
+  const stops = parseBusStopsCsv(new TextDecoder("euc-kr").decode(buf));
+  if (stops.length === 0) throw new Error(`${label} 파싱된 정류장 0건`);
+  log(PHASE, `버스정류장 ${label}: ${(buf.length / 1024 / 1024).toFixed(1)}MB · ${stops.length}건`);
+  return stops;
+}
+
+/**
+ * 버스정류장 파일 두 판(지금 판·비교 기준 판)을 받아 구멍을 메우고 그리드를 만든다(수집기 실행당 1번,
  * 아파트마다가 아니다 — 네트워크 호출은 여기서만 발생하고 이후 매칭은 전부 인메모리다).
  *
  * 실패(네트워크·파싱 이상) 시 null 을 반환 — 호출부는 이번 회차 전체를 "버스 수집 실패"로
  * 취급해 세션98 이래의 null(실패)/[](성공·0건) 구분 계약을 그대로 유지한다.
+ * **기준 판만 못 받아도 null 이다** — 구멍이 어디인지 모른 채 새 판을 쓰면 빠진 시군이 「정류장 0개」로 저장되고,
+ * 기준 판만 쓰면 이미 새 값이 된 단지가 옛 값으로 되돌아간다. null 이면 옛 값이 남고 다음 회차가 다시 한다.
  *
  * @returns {Promise<Map<string, BusStopRecord[]> | null>}
  */
 export async function loadBusStopGrid() {
   try {
-    const ref = await resolveBusStopsAtchFileId();
-    log(PHASE, `버스정류장 파일 resolve: atchFileId=${ref.atchFileId}`);
-    const buf = await downloadBusStopsCsv(ref);
-    log(PHASE, `버스정류장 파일 다운로드: ${(buf.length / 1024 / 1024).toFixed(1)}MB`);
-    const text = new TextDecoder("euc-kr").decode(buf);
-    const stops = parseBusStopsCsv(text);
-    if (stops.length === 0) throw new Error("파싱된 정류장 0건");
+    const latestRef = await resolveLatestFile(BUS_STOPS_PUBLIC_DATA_PK);
+    const baselineRef = await resolveAtchFileId(BUS_STOPS_PUBLIC_DATA_PK, BUS_STOPS_BASELINE_DETAIL_PK);
+    // 포털이 옛 식별자에도 지금 판을 주기 시작하면 두 판이 같아져 구멍이 하나도 안 보인다
+    if (latestRef.atchFileId === baselineRef.atchFileId) throw new Error(`지금 판과 비교 기준 판이 같은 파일(${latestRef.atchFileId}) — 구멍을 찾을 수 없음`);
+    const latest = await loadBusStops("지금 판", latestRef);
+    const { stops, holes } = fillBusStopHoles(latest, await loadBusStops("비교 기준 판", baselineRef));
+    for (const h of holes) {
+      logError(PHASE, `⚠️ 버스정류장 지금 판에 「${h.city}」 가 통째로 빠짐 — 기준 판 ${h.before}곳 중 ${h.near}곳만 남아 기준 판 정류장으로 메움`);
+    }
     const grid = buildBusStopGrid(stops);
     log(PHASE, `버스정류장 ${stops.length}건 → 그리드 ${grid.size}셀 구축 완료`);
     return grid;
@@ -622,7 +682,7 @@ export async function main() {
     log(PHASE, `전체 ${withCoords.length}건 중 수집완료 ${doneCount}건 → 미수집 ${targets.length}건 (신규 ${ordered.newCount}·재시도 ${ordered.retryCount})`);
   }
 
-  // 버스정류장 파일: 수집기 실행당 1회만 resolve→다운로드→파싱→그리드 구축 (세션497).
+  // 버스정류장 파일(두 판): 수집기 실행당 1회만 받아 그리드 구축 (세션497).
   // 대상이 0건이어도(전량 수집완료) 매일 재다운로드는 낭비이므로 대상 있을 때만 로드.
   const anyTarget = targets.length + stale.length > 0;
   const busGrid = anyTarget ? await loadBusStopGrid() : null;
