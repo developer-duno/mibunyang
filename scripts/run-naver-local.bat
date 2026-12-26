@@ -44,6 +44,18 @@ REM Sibling runners kosis-local-runner.bat / childcare-local-runner.bat already 
 REM run-naver-local.sh is intentionally left alone: it is the hand-run path where the
 REM operator watches the console, so redirecting would hide progress.
 
+REM Steps 1-2 are switched off (owner decision 2026-12-26): new.land.naver.com was closed on
+REM 2026-12-23. Kept, not deleted. To turn on: NAVER_LAND_ENABLED in scripts\collectors\_naver-land.mjs.
+REM Exit 0 = on, anything else = off. Skipped steps are not warnings (WARN stays as is).
+REM Step 2 needs no run here: the daily GitHub job (collect-naver-listings.yml) runs the same script.
+set NAVER_LAND=0
+call node scripts\collectors\_naver-land.mjs >> "%LOG%" 2>&1 && set NAVER_LAND=1
+if "%NAVER_LAND%"=="0" (
+  echo steps 1-2 skipped: naver listing collection is switched off
+  echo [%date% %time%] steps 1-2 skipped: naver listing collection is switched off >> "%LOG%"
+  goto after_naver_land
+)
+
 echo === 1/5 naver listing collect (Python) ===
 echo [%date% %time%] === 1/5 naver listing collect (Python) === >> "%LOG%"
 REM Session 118: use MIBUNYANG_PYTHON if set, else py -3 (avoid Windows Store stub loop).
@@ -82,6 +94,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
+:after_naver_land
 echo === 3/5 naver presale info (pre.land) ===
 echo [%date% %time%] === 3/5 naver presale info (pre.land) === >> "%LOG%"
 call node scripts/collectors/naver-presale.mjs >> "%LOG%" 2>&1
@@ -114,7 +127,9 @@ if errorlevel 1 (
 )
 
 REM finish record: ok = steps without a warning, skip = warned (non-fatal) steps
+REM steps 1-2 are in neither count while switched off
 set /a OK_STEPS=5-WARN
+if "%NAVER_LAND%"=="0" set /a OK_STEPS-=2
 call node scripts\record-pipeline-run.mjs done --collector=naver-pipeline --ok=!OK_STEPS! --skip=!WARN! "--warn=!WARN_NAMES!" >> "%LOG%" 2>&1
 echo [%date% %time%] naver collect done >> "%LOG%"
 echo Done!

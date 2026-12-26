@@ -31,6 +31,7 @@ const {
 const { AUDIT_FIELDS } = await import("./collectors/data-audit.mjs");
 // 세션 517: 크론(로컬 러너 DAY_TABLE) ↔ 감시(EXTERNAL_API_COLLECTORS) 를 한 테스트로 묶기 위해 함께 읽는다.
 const { DAY_TABLE } = await import("./kosis-local-runner.mjs");
+const { NAVER_LAND_ENABLED } = await import("./collectors/_naver-land.mjs");
 
 describe("checkFailedRuns — ① 실패/취소", () => {
   it("conclusion 이 failure/cancelled/timed_out 이면 이상 + 각각 conclusion 필드 박힘", () => {
@@ -1345,6 +1346,19 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
       new Date("2026-07-03T00:00:00Z"),
     );
     expect(issues).toHaveLength(0);
+  });
+
+  it("네이버 매물 창구 스위치: 꺼짐이면 naver-collect·naver-devplan 만 침묵, 분양 정보·완주 기록은 그대로 울린다 · 켜짐이면 넷 다", () => {
+    const names = ["naver-collect", "naver-devplan", "naver-pipeline", "naver-presale"];
+    const targets = EXTERNAL_API_COLLECTORS.filter((c) => c.collector.startsWith("naver-"));
+    expect(targets.map((c) => c.collector).sort()).toEqual(names);
+    // 넷 다 40일 넘게 안 돈 상태(월간 38일도 넘김)
+    const runs = Object.fromEntries(names.map((n) => [n, [{ status: "success", ok_count: 5, skip_count: 0, finished_at: "2026-12-21T00:00:00Z" }]]));
+    const heard = (/** @type {boolean | undefined} */ naverLandOn) =>
+      checkExternalApiStale(targets, runs, new Date("2027-02-10T00:00:00Z"), { naverLandOn }).map((i) => i.collector).sort();
+    expect(heard(false)).toEqual(["naver-pipeline", "naver-presale"]);
+    expect(heard(true)).toEqual(names);
+    expect(heard(undefined), "안 주면 스위치 값을 따른다").toEqual(heard(NAVER_LAND_ENABLED));
   });
 
   it("naver-collect 가 감시 목록에 등재돼 있다 — 1단계만 죽는 유형이 한 달 잠복했던 구멍 (세션 495)", () => {

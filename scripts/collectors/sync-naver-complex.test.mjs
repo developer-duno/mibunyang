@@ -25,6 +25,10 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
   };
 });
 
+// 네이버 매물 수집 스위치 — 이 파일의 기존 시험은 전부 「켜짐」(옛 동작)에서 돈다. 꺼짐은 끝의 전용 묶음만.
+const naverLand = vi.hoisted(() => ({ on: true }));
+vi.mock("./_naver-land.mjs", () => ({ get NAVER_LAND_ENABLED() { return naverLand.on; } }));
+
 const { matchApartments, median, parseFloor, buildSpatialGrid, findNearbyComplexes, fetchAllPages, flushUpdates, main, distanceM, withinMatchRange, MATCH_MAX_M, prepareAptNames, isNoAnswer, readWithRetry,
   isStatementTimeout, cpxCharCounts, WRITE_STOP_MIN_MS } = await import("./sync-naver-complex.mjs");
 const { getMibuyangSupabase, recordCollectorRun, log, logError, sleep, stringSimilarity } = /** @type {any} */ (await import("./_shared.mjs"));
@@ -1925,6 +1929,45 @@ describe("세션589 짝 짓기 게이트 — Phase 1(N2)·Phase 4(N1·V6) 실전
     const w = sellWrites(updateCalls, "apt-r");
     expect(w).toHaveLength(1);
     expect(w[0].row).toMatchObject({ naver_sell_count: 9, naver_jeonse_count: 4 });
+  });
+
+  // 2026-12-26: 매물 수집이 꺼지면 매물 수·확인 시각만 멈추고, 단지정보·시세·관리비/방향은 계속 채운다.
+  it("매물 수집 꺼짐 — 매물 수·확인 시각은 안 쓰고 단지정보(1)·주변 통계(3)·방향(4)은 켜짐과 똑같이 쓴다", async () => {
+    const runWith = async (/** @type {boolean} */ on) => {
+      const { sb, updateCalls } = makeSb({
+        complexes: [cpx("CX-own", "평촌롯데캐슬", 0.001, { floor_area_ratio: 250, use_approve_ymd: "20190601" })],
+        apartments: [{ ...apt("apt-r", "평촌롯데캐슬", "201906"), naver_fetched_at: null }],
+        articles: [...sells("CX-own", 9, 4), ...listing("CX-own", 30, "남향")].map((a) => ({ ...a, last_seen_at: "2026-12-21T00:00:00Z" })),
+      });
+      getMibuyangSupabase.mockReturnValue(/** @type {any} */ (sb));
+      naverLand.on = on;
+      try { await main({ now: NOW }); } finally { naverLand.on = true; }
+      const { updated_at: _at, ...row } = merged(updateCalls, "apt-r");
+      return row;
+    };
+    const { naver_sell_count, naver_jeonse_count, naver_fetched_at, ...rest } = await runWith(true);
+    expect({ naver_sell_count, naver_jeonse_count, naver_fetched_at }).toEqual({ naver_sell_count: 9, naver_jeonse_count: 4, naver_fetched_at: "2026-12-21T00:00:00Z" });
+    expect(rest).toMatchObject({ floor_area_ratio: 250, naver_build_year: 2019, naver_nearby_count: 1, avg_maintenance_cost: 30, primary_direction: "남향" });
+    expect(await runWith(false)).toEqual(rest);
+  });
+
+  it("매물 수집 꺼짐 + 활성 매물 0건 — 멈추지 않고 단지정보를 채운다(켜짐이면 회차 실패)", async () => {
+    const data = {
+      complexes: [cpx("CX-own", "평촌롯데캐슬", 0.001, { floor_area_ratio: 250 })],
+      apartments: [apt("apt-r", "평촌롯데캐슬", "201906")],
+      articles: [],
+    };
+    const on = makeSb(data);
+    getMibuyangSupabase.mockReturnValue(/** @type {any} */ (on.sb));
+    await expect(main({ now: NOW })).rejects.toThrow("활성 매물 0건");
+    expect(on.updateCalls).toEqual([]);
+
+    const off = makeSb(data);
+    getMibuyangSupabase.mockReturnValue(/** @type {any} */ (off.sb));
+    naverLand.on = false;
+    try { await main({ now: NOW }); } finally { naverLand.on = true; }
+    expect(merged(off.updateCalls, "apt-r").floor_area_ratio).toBe(250);
+    expect(recordCollectorRun.mock.calls.at(-1)[1]).toMatchObject({ status: "success", fail: 0 });
   });
 
   it("Phase 2 ③ 통과 단지가 둘이면 가까운 쪽 — 마지막 단지가 아니다", async () => {

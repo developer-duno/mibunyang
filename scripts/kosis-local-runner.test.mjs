@@ -51,6 +51,7 @@ import {
   spawnOptionsFor,
   judgeSpawnResult,
 } from "./kosis-local-runner.mjs";
+import { NAVER_LAND_ENABLED } from "./collectors/_naver-land.mjs";
 
 /** @param {number} y @param {number} m @param {number} d */
 const at = (y, m, d) => new Date(y, m - 1, d);
@@ -463,6 +464,17 @@ describe("행안부 인구 2종 이전 (세션 550)", () => {
     expect(src).toMatch(/const res = spawnSync\(process\.execPath, plan\.args, /);
   });
 
+  it("네이버 매물 창구 스위치: 꺼짐이면 naver-devplan 만 건너뛰고(실패 아님), 켜짐이면 옛 인자 그대로 — 21일 lhzone 은 무관", () => {
+    const naver = DAY_TABLE.filter((e) => e.needsNaverLand === true);
+    expect(naver.map((e) => e.script)).toEqual(["naver-devplan.mjs"]);
+    const off = planEntryRun(naver[0], "/x/naver-devplan.mjs", false, false);
+    expect(off).toEqual({ skip: "⏭ naver-devplan.mjs — 네이버 매물 창구 수집 꺼짐 — 건너뜀(켜는 법 = scripts/collectors/_naver-land.mjs)" });
+    expect(planEntryRun(naver[0], "/x/naver-devplan.mjs", false, true)).toEqual({ args: ["/x/naver-devplan.mjs", "--kinds=road,rail,station,jigu"] });
+    expect("skip" in planEntryRun(naver[0], "/x/naver-devplan.mjs", false), "인자를 안 주면 스위치 값을 따른다").toBe(!NAVER_LAND_ENABLED);
+    const lhzone = /** @type {(typeof DAY_TABLE)[number]} */ (DAY_TABLE.find((e) => e.script === "lhzone-status.mjs"));
+    expect(planEntryRun(lhzone, "/x/lhzone-status.mjs", false, false)).toEqual({ args: ["/x/lhzone-status.mjs"] });
+  });
+
   it("6일은 market-stats → trades 순서 그대로다 (인구가 끼어들지 않았다 · molit-units 는 세션612 에 뺐다)", () => {
     expect(collectorsDueOn(at(2026, 9, 6))).toEqual([
       "collect-market-stats.mjs",
@@ -811,8 +823,8 @@ describe("planRun — 놓친 화·금의 교통·편의시설만 한 번 보충"
 
   // main 이 이 계획대로 실제로 부르는지 — 러너 파일을 임시 폴더로 베끼고 spawnSync·_shared·텔레그램·fetch 를 전부 가짜로 바꿔 돌린다
   //   (진짜 수집기·상태 파일·네트워크에 닿지 않는다 · 수집기마다 프로세스를 띄우면 PC 가 바쁠 때 1분을 넘겨 가짜는 적기만 한다). 오늘 = 2026-12-23(수) 고정.
-  /** @param {string | null} lastProcessed @param {string[]} [args] */
-  const runCopy = (lastProcessed, args = []) => {
+  /** @param {string | null} lastProcessed @param {string[]} [args] @param {boolean} [naverLandOn] */
+  const runCopy = (lastProcessed, args = [], naverLandOn = false) => {
     const root = mkdtempSync(path.join(tmpdir(), "kosis-main-"));
     try {
       const scripts = path.join(root, "scripts");
@@ -824,6 +836,7 @@ describe("planRun — 놓친 화·금의 교통·편의시설만 한 번 보충"
       writeFileSync(path.join(scripts, "kosis-local-runner.mjs"), copy, "utf8");
       writeFileSync(path.join(scripts, "notify-telegram.mjs"), "export const sendTelegram = async () => ({ sent: true });\n", "utf8");
       writeFileSync(path.join(collectors, "_shared.mjs"), "export const loadEnv = () => {};\nexport const log = (_p, m) => console.log(m);\nexport const logError = log;\n", "utf8");
+      writeFileSync(path.join(collectors, "_naver-land.mjs"), `export const NAVER_LAND_ENABLED = ${naverLandOn};\n`, "utf8");
       const ran = path.join(root, "ran.txt");
       writeFileSync(
         path.join(scripts, "fake-child.mjs"),
@@ -858,6 +871,17 @@ describe("planRun — 놓친 화·금의 교통·편의시설만 한 번 보충"
     expect(r.out).toContain("놓친 화·금 따로 보충(이번 회차에 한 번): transport-tago.mjs(2026-12-22), infra-kakao.mjs(2026-12-22)");
     expect(r.status).toBe(0);
     expect(r.last).toBe("2026-12-23");
+  }, 90_000);
+
+  it("20일 naver-devplan — 스위치가 꺼짐이면 부르지 않고 실패도 놓친 날도 아니다 · 켜짐이면 옛 인자로 부른다", () => {
+    const off = runCopy("2026-12-19"); // 가장 오래된 놓친 날 = 20일
+    expect(off.ran, off.out).toEqual([...DAILY_RAN, ...DAILY_RAN, ...TUE_FRI_RAN]);
+    expect(off.out).toContain("⏭ naver-devplan.mjs — 네이버 매물 창구 수집 꺼짐");
+    expect(off.out).not.toMatch(/실패 \(/);
+    expect(off.status).toBe(0);
+    expect(off.last).toBe("2026-12-23");
+    const on = runCopy("2026-12-19", [], true);
+    expect(on.ran, on.out).toEqual(["naver-devplan.mjs --kinds=road,rail,station,jigu", ...DAILY_RAN, ...DAILY_RAN, ...TUE_FRI_RAN]);
   }, 90_000);
 
   it("--no-catchup·--date= 는 그날만 · --dry-run 은 둘을 부르지 않고 처리일도 안 바꾼다", () => {

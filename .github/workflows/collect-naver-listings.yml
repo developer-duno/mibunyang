@@ -40,6 +40,8 @@ jobs:
             exit 1
           fi
 
+      # 네이버 매물 수집이 꺼져 있는 동안(scripts/collectors/_naver-land.mjs · 2026-12-26) 이 단계는 매물 수만 건너뛰고
+      # 단지정보·주변 시세·관리비/방향은 계속 채운다 — 단계째 빼면 새 단지의 그 칸들이 비게 된다.
       - name: Sync naver complex data to apartments
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

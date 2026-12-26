@@ -1,10 +1,12 @@
 // @ts-check
 import { describe, it, expect } from "vitest";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as yaml from "js-yaml";
 import { PIPELINE_TOTAL_STEPS } from "./record-pipeline-run.mjs";
 import { DAY_TABLE } from "./kosis-local-runner.mjs";
+import { NAVER_LAND_ENABLED } from "./collectors/_naver-land.mjs";
 
 // run-naver-local.bat 정적 가드(세션570). Windows 예약 작업이 이 파일을 그대로 실행하므로
 // ① CRLF 가 깨지면 스케줄러 발화가 실패하고(세션400·470 재발) ② 완주 기록 호출이 빠지면
@@ -196,6 +198,40 @@ describe("run-naver-local.bat — 완주 기록 호출(naver-pipeline)", () => {
     expect(other).toBeGreaterThan(skip);
     expect(sync).toBe(other + 1);
   });
+
+  // 2026-12-26: 닫힌 네이버 매물 창구는 스위치(collectors/_naver-land.mjs)로 1·2단계를 건너뛴다 — 경고로 세지 않는다.
+  it("스위치가 꺼짐이면 1·2단계 명령에 닿기 전에 3단계로 뛰고, 그 길엔 경고·실패 기록이 없다", () => {
+    const at = (/** @type {string} */ s) => {
+      expect(lines.filter((l) => l.trim() === s), s).toHaveLength(1);
+      return lines.findIndex((l) => l.trim() === s);
+    };
+    const read = at('call node scripts\\collectors\\_naver-land.mjs >> "%LOG%" 2>&1 && set NAVER_LAND=1');
+    expect(lines[read - 1].trim(), "못 읽으면 꺼짐").toBe("set NAVER_LAND=0");
+    expect(lines[read + 1].trim()).toBe('if "%NAVER_LAND%"=="0" (');
+    const close = lines.findIndex((l, i) => i > read && l.trim() === ")");
+    const block = lines.slice(read + 2, close).map((l) => l.trim());
+    expect(block.at(-1)).toBe("goto after_naver_land");
+    expect(block.slice(0, -1).every((l) => l.startsWith("echo ")), block.join(" / ")).toBe(true);
+    expect(block.join("\n")).not.toMatch(/WARN|ERROR/);
+    const step1 = lines.findIndex((l) => l.startsWith("echo === 1/5"));
+    const sync = lines.findIndex((l) => l.trim().startsWith("call node scripts/collectors/sync-naver-complex.mjs"));
+    const label = at(":after_naver_land");
+    expect(close).toBeLessThan(step1);
+    expect(sync).toBeLessThan(label);
+    expect(lines[label + 1], "3단계(분양 정보)는 꺼져도 돈다").toMatch(/^echo === 3\/5 /);
+  });
+
+  it("꺼짐이면 완주 기록의 ok 에서 건너뛴 두 단계를 뺀다(done 바로 앞)", () => {
+    const ok = lines.findIndex((l) => l.trim() === "set /a OK_STEPS=5-WARN");
+    expect(lines[ok + 1].trim()).toBe('if "%NAVER_LAND%"=="0" set /a OK_STEPS-=2');
+    expect(lines[ok + 2].trim().startsWith(`${RECORD} done`)).toBe(true);
+  });
+
+  it("스위치 파일의 끝 코드 — bat 이 읽는 값: 켜짐 0 · 꺼짐 3", () => {
+    const res = spawnSync(process.execPath, [fileURLToPath(new URL("./collectors/_naver-land.mjs", import.meta.url))], { encoding: "utf8" });
+    expect(res.stdout).toContain(`NAVER_LAND_ENABLED=${NAVER_LAND_ENABLED}`);
+    expect(res.status).toBe(NAVER_LAND_ENABLED ? 0 : 3);
+  }, 30_000);
 
   it("경고(non-fatal) 블록마다 WARN 누적 — 경고 줄 수 = 누적 수", () => {
     const warnEcho = lines.filter((l) => l.includes("WARNING:") && l.includes("non-fatal"));
