@@ -101,7 +101,7 @@ async function main() {
       const items = await fetchChildcareJeju(arcode);
       apiCalls++;
       if (items.length === 0) {
-        log("fetch", `  ${region} ${gu} (${arcode}): 0건 — skip`);
+        log("warn", `⚠️ ${region} ${gu} (${arcode}): 0건 — 창구 번호가 바뀌었는지 확인 필요, skip`);
         rpt.skip(1);
         continue;
       }
