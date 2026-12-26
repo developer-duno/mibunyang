@@ -150,14 +150,14 @@ describe("checkLocalFailures — 판정", () => {
     expect(checkLocalFailures([{ ...row, error_message: "fetch failed — 실패 단지 단지1" }], { now: NOW })).toEqual([]);
   });
 
-  it("버스 파일 때문에 다시 받기를 쉰 성공 회차의 사유 글은 ⑬·②·브리핑을 안 울린다 (2u 세션553)", () => {
+  it("버스 파일 때문에 다시 받기를 쉰 성공 회차는 아침 브리핑 경고 줄에만 뜬다 — ⑬·② 는 안 울린다 (2u 세션553 · 2026-12-27 브리핑에 띄움)", () => {
     const row = {
       collector: "transport-tago", status: "success", ok_count: 0, fail_count: 0, skip_count: 3605, finished_at: at(1),
-      error_message: "버스 정류장 파일을 못 받아 다시 받기 500곳을 쉼", // transport-tago.test 의 글과 같은 꼴
+      error_message: "WARN_STEPS: 버스 정류장 파일을 못 받아 다시 받기 500곳을 쉼(fetch failed)", // transport-tago.test 의 글과 같은 꼴
     };
     expect(checkLocalFailures([row], { now: NOW })).toEqual([]);
     expect(checkEmptyRuns([row], {}, { now: NOW })).toEqual([]);
-    expect(extractWarnRuns([row])).toEqual([]);
+    expect(extractWarnRuns([row])).toEqual([{ collector: "transport-tago", steps: ["버스 정류장 파일을 못 받아 다시 받기 500곳을 쉼(fetch failed)"] }]);
     expect(extractInfraMissingRuns([row])).toEqual([]);
     expect(splitRuns([row], new Set())).toEqual({ active: [], idle: ["transport-tago"], totalOk: 0 });
   });

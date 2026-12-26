@@ -49,8 +49,8 @@ process.env.KAKAO_KEY = "test-key";
 const {
   main, extractSubwayName, extractSubwayLines, isValidStation, isValidIC, buildTransportRow,
   fetchCollectedApartmentIds, fetchTransportRows, orderTargets, findStale, countChanges, REFRESH_DAYS, REFRESH_LIMIT, REFRESH_STOP_MIN, GONE_SAVE_LIMIT, findHighFailureRates,
-  parseBusStopsCsv, buildBusStopGrid, matchNearbyBusStops,
-  resolveBusStopsAtchFileId, downloadBusStopsCsv, loadBusStopGrid,
+  parseBusStopsCsv, buildBusStopGrid, matchNearbyBusStops, fillBusStopHoles,
+  downloadBusStopsCsv, loadBusStopGrid,
   RADIUS, KAKAO_MAX_RADIUS_M, FILTER_FIX_AT, searchKakaoUntilMatch,
 } = await import("./transport-tago.mjs");
 const { fetchWithRetry, getSupabase, recordCollectorRun, log, logError } = /** @type {Record<"fetchWithRetry" | "getSupabase" | "recordCollectorRun" | "log" | "logError", import("vitest").Mock>} */ (
@@ -735,11 +735,11 @@ describe("findHighFailureRates — 신호별 실패율 50% 초과 경고", () =>
 
 // ── parseBusStopsCsv — 세션497: TAGO 실시간 API → data.go.kr 정적 파일 전환 ──
 describe("parseBusStopsCsv — EUC-KR CSV 파싱", () => {
-  it("정상 행 파싱: name/lat/lng 추출", () => {
+  it("정상 행 파싱: name/lat/lng/city 추출", () => {
     const csv = "정류장번호,정류장명,위도,경도,정보수집일,모바일단축번호,도시코드,도시명,관리도시명\n"
       + "ADB1,test stop,36.458658,128.891228,2025-10-31,1,37040,city,BIS\n";
     const stops = parseBusStopsCsv(csv);
-    expect(stops).toEqual([{ name: "test stop", lat: 36.458658, lng: 128.891228 }]);
+    expect(stops).toEqual([{ name: "test stop", lat: 36.458658, lng: 128.891228, city: "city" }]);
   });
 
   it("위도/경도가 숫자가 아닌 행은 제외", () => {
@@ -747,7 +747,7 @@ describe("parseBusStopsCsv — EUC-KR CSV 파싱", () => {
       + "ADB1,bad row,NaN,128.891228,2025-10-31,1,37040,city,BIS\n"
       + "ADB2,good row,36.1,128.1,2025-10-31,1,37040,city,BIS\n";
     const stops = parseBusStopsCsv(csv);
-    expect(stops).toEqual([{ name: "good row", lat: 36.1, lng: 128.1 }]);
+    expect(stops).toEqual([{ name: "good row", lat: 36.1, lng: 128.1, city: "city" }]);
   });
 
   it("정류장명이 빈 값이면 제외", () => {
@@ -766,7 +766,7 @@ describe("parseBusStopsCsv — EUC-KR CSV 파싱", () => {
     const csv = "정류장번호,정류장명,위도,경도,정보수집일,모바일단축번호,도시코드,도시명,관리도시명\n"
       + 'ADB1,"역A,역B",36.1,128.1,2025-10-31,1,37040,city,BIS\n';
     const stops = parseBusStopsCsv(csv);
-    expect(stops).toEqual([{ name: "역A,역B", lat: 36.1, lng: 128.1 }]);
+    expect(stops).toEqual([{ name: "역A,역B", lat: 36.1, lng: 128.1, city: "city" }]);
   });
 });
 
@@ -866,34 +866,6 @@ describe("matchNearbyBusStops — 반경500m·거리순·이름 dedup 先·고�
   });
 });
 
-describe("resolveBusStopsAtchFileId — atchFileId 하드코딩 금지, 매 실행 resolve", () => {
-  it("정상 응답: atchFileId·fileDetailSn 반환", async () => {
-    fetchWithRetry.mockResolvedValueOnce(mockJsonResponse({ status: true, atchFileId: "FILE_X", fileDetailSn: "1" }));
-    const ref = await resolveBusStopsAtchFileId();
-    expect(ref).toEqual({ atchFileId: "FILE_X", fileDetailSn: "1" });
-  });
-
-  it("status:false 응답이면 throw (하드코딩 폴백 없음 — 실패를 명시적으로 알린다)", async () => {
-    fetchWithRetry.mockResolvedValueOnce(mockJsonResponse({ status: false, error: "not found" }));
-    await expect(resolveBusStopsAtchFileId()).rejects.toThrow();
-  });
-
-  it("atchFileId 없는 응답이면 throw", async () => {
-    fetchWithRetry.mockResolvedValueOnce(mockJsonResponse({ status: true }));
-    await expect(resolveBusStopsAtchFileId()).rejects.toThrow();
-  });
-
-  it("POST body 에 publicDataPk/publicDataDetailPk 가 하드코딩된 파일ID 없이 실린다", async () => {
-    fetchWithRetry.mockResolvedValueOnce(mockJsonResponse({ status: true, atchFileId: "FILE_X", fileDetailSn: "1" }));
-    await resolveBusStopsAtchFileId();
-    const [, options] = fetchWithRetry.mock.calls[0];
-    const body = new URLSearchParams(/** @type {any} */ (options.body));
-    expect(body.get("publicDataPk")).toBe("15067528");
-    expect(body.get("publicDataDetailPk")).toBe("uddi:f74b9799-9db1-4754-a5d0-b66e2ae705f3");
-    expect(body.get("atchFileId")).toBe(""); // 빈 값으로 보내 서버가 최신 값을 resolve
-  });
-});
-
 describe("downloadBusStopsCsv — 빈 응답은 실패로 취급", () => {
   it("정상 다운로드: Buffer 반환", async () => {
     const bytes = new TextEncoder().encode("a,b\n1,2\n").buffer;
@@ -908,30 +880,247 @@ describe("downloadBusStopsCsv — 빈 응답은 실패로 취급", () => {
   });
 });
 
-describe("loadBusStopGrid — 전체 오케스트레이션 + 실패 시 null(전량 재시도 유도)", () => {
-  it("resolve 실패 시 null 반환(throw 전파 안 함 — main() 이 이번 회차만 버스 없이 진행)", async () => {
-    fetchWithRetry.mockRejectedValueOnce(new Error("network down"));
-    const grid = await loadBusStopGrid();
-    expect(grid).toBeNull();
+describe("fillBusStopHoles — 새 판에서 통째로 빠진 시군과 뭉텅이로 빠진 칸만 기준 판으로 메운다", () => {
+  /** 한 줄로 200m 남짓 간격의 정류장 n곳(서로 50m 밖). @param {string} city @param {number} lat @param {number} n @param {string} [tag] */
+  const line = (city, lat, n, tag = "") => Array.from({ length: n }, (_, i) => ({ name: `${city}${tag}${i}`, lat: lat + i * 0.002, lng: 127, city }));
+  const names = (/** @type {{ name: string }[]} */ stops) => stops.map((s) => s.name);
+
+  it("빠진 시군은 기준 판 정류장이 돌아오고, 조금 준 시군은 새 판 그대로다", () => {
+    const hong = line("홍성군", 36.6, 10), buc = line("부천시", 37.5, 10);
+    const { stops, holes, cells, cellStops } = fillBusStopHoles([...hong.slice(0, 1), ...buc.slice(0, 6)], [...hong, ...buc]);
+    expect(holes).toEqual([{ city: "홍성군", before: 10, near: 1 }]);
+    expect({ cells, cellStops }).toEqual({ cells: 0, cellStops: 0 }); // 통째로 빠진 시군은 칸 수에 안 센다
+    expect(stops).toHaveLength(17); // 새 판 7 + 홍성 10 — 칸으로 또 메워 두 번 들어가지 않는다
+    expect(new Set(names(stops))).toEqual(new Set([...names(hong), ...names(buc.slice(0, 6))]));
   });
 
-  it("resolve 성공 + download 성공 + 파싱 성공 → Map 반환 (실제 EUC-KR 바이트 왕복 검증)", async () => {
-    const eucKrBuf = Buffer.from(EUC_KR_CSV_B64, "base64");
-    fetchWithRetry
-      .mockResolvedValueOnce(mockJsonResponse({ status: true, atchFileId: "FILE_X", fileDetailSn: "1" }))
-      .mockResolvedValueOnce({ ok: true, arrayBuffer: async () => eucKrBuf.buffer.slice(eucKrBuf.byteOffset, eucKrBuf.byteOffset + eucKrBuf.byteLength) });
-    const grid = await loadBusStopGrid();
-    expect(grid).not.toBeNull();
-    expect(grid?.size).toBe(1);
+  it("딱 절반 남았으면 새 판을 따르고, 절반 아래면 메운다", () => {
+    const old = line("가", 36, 10);
+    expect(fillBusStopHoles(old.slice(0, 5), old).holes).toEqual([]);
+    expect(fillBusStopHoles(old.slice(0, 4), old).holes).toEqual([{ city: "가", before: 10, near: 4 }]);
   });
 
-  it("파싱 결과 0건(예: 헤더만) → null (silent 0-stop 그리드 방지)", async () => {
-    const eucKrBuf = Buffer.from(EUC_KR_CSV_HEADER_ONLY_B64, "base64");
-    fetchWithRetry
-      .mockResolvedValueOnce(mockJsonResponse({ status: true, atchFileId: "FILE_X", fileDetailSn: "1" }))
-      .mockResolvedValueOnce({ ok: true, arrayBuffer: async () => eucKrBuf.buffer.slice(eucKrBuf.byteOffset, eucKrBuf.byteOffset + eucKrBuf.byteLength) });
-    const grid = await loadBusStopGrid();
-    expect(grid).toBeNull();
+  it("도시·정류장 이름이 바뀌어도 자리가 같으면 구멍이 아니다(전남·광주 통합 개칭)", () => {
+    const latest = line("전남광주통합특별시 광주", 35.1, 10, "새");
+    expect(fillBusStopHoles(latest, line("광주광역시", 35.1, 10))).toEqual({ stops: latest, holes: [], back: [], cells: 0, cellStops: 0 });
+  });
+
+  it("곁 = 50m — 44m 옮긴 것은 남은 것, 67m 는 빠진 것(격자 셀이 갈려도)", () => {
+    const old = [{ name: "a", lat: 36.0999, lng: 127, city: "가" }]; // 셀 경계(36.10) 바로 아래
+    expect(fillBusStopHoles([{ ...old[0], lat: 36.1003 }], old).holes).toEqual([]);
+    expect(fillBusStopHoles([{ ...old[0], lat: 36.1005 }], old).holes).toHaveLength(1);
+    const east = [{ name: "a", lat: 36.105, lng: 126.9999, city: "가" }]; // 경도 쪽 셀 경계(127.00) 바로 서쪽
+    expect(fillBusStopHoles([{ ...east[0], lng: 127.0002 }], east).holes).toEqual([]);
+  });
+
+  it("도시명이 빈 정류장도 한 묶음으로 세어 빠졌으면 메운다", () => {
+    const old = [...line("", 36, 4, "빈칸"), ...line("가", 37, 4)];
+    const { stops, holes } = fillBusStopHoles(old.slice(4), old);
+    expect(holes).toEqual([{ city: "", before: 4, near: 0 }]);
+    expect(names(stops)).toContain("빈칸0");
+  });
+
+  it("알던 구멍이 새 판에 돌아오면 back 에 담는다 — 기준 판에 없는 시군은 안 센다", () => {
+    const old = [...line("충청남도 홍성군", 36.6, 4), ...line("충청남도 예산군", 36.7, 4)];
+    expect(fillBusStopHoles(old.slice(0, 4), old)).toMatchObject({ holes: [{ city: "충청남도 예산군" }], back: ["충청남도 홍성군"] });
+  });
+
+  // 0.02도 칸 하나에 정류장 9곳(36.001 ~ 36.017). 칸마다 lat 을 0.02 씩 옮긴다.
+  const cell = (/** @type {number} */ k, n = 9, lng = 127.001, city = "큰시") => Array.from({ length: n }, (_, i) => ({ name: `${city}-${k}-${lng}-${i}`, lat: 36.001 + k * 0.02 + i * 0.002, lng, city }));
+
+  it("시군의 일부만 뭉텅이로 빠지면 그 칸만 메운다 — 조금 준 칸은 새 판을 따른다", () => {
+    const [a, b, c] = [cell(0), cell(1), cell(2)];
+    const latest = [...b, ...c.slice(0, 6)];
+    const r = fillBusStopHoles(latest, [...a, ...b, ...c]);
+    expect(r).toEqual({ stops: [...latest, ...a], holes: [], back: [], cells: 1, cellStops: 9 });
+  });
+
+  it("칸도 딱 절반 남았으면 새 판을 따르고, 절반 아래면 메운다", () => {
+    const [a, b] = [cell(0, 8), cell(1)];
+    expect(fillBusStopHoles([...a.slice(0, 4), ...b], [...a, ...b])).toMatchObject({ cells: 0 });
+    expect(fillBusStopHoles([...a.slice(0, 3), ...b], [...a, ...b])).toMatchObject({ cells: 1, cellStops: 8 });
+  });
+
+  it("정류장이 두 곳뿐인 칸은 다 없어져도 새 판을 따르고, 세 곳부터 메운다", () => {
+    const b = cell(1);
+    expect(fillBusStopHoles(b, [...cell(0, 2), ...b])).toMatchObject({ holes: [], cells: 0 });
+    expect(fillBusStopHoles(b, [...cell(0, 3), ...b])).toMatchObject({ holes: [], cells: 1, cellStops: 3 });
+  });
+
+  it("칸은 동서로도 갈린다 — 같은 위도의 옆 칸이 멀쩡해도 빠진 칸은 메운다", () => {
+    const [gone, kept] = [cell(0, 5, 127.001), cell(0, 9, 127.021)];
+    expect(fillBusStopHoles(kept, [...gone, ...kept])).toMatchObject({ holes: [], cells: 1, cellStops: 5 });
+  });
+
+  it("칸의 크기는 0.02도 — 옆 칸 정류장과 섞어 세지 않는다", () => {
+    const [gone, kept] = [cell(0, 9), cell(1, 9)]; // 0.04도였다면 18곳 중 9곳 = 절반이라 안 메운다
+    expect(fillBusStopHoles(kept, [...gone, ...kept])).toMatchObject({ cells: 1, cellStops: 9 });
+    const wide = Array.from({ length: 4 }, (_, i) => ({ name: `w${i}`, lat: 36.004 + i * 0.004, lng: 127.001, city: "큰시" })); // 0.01도로 쪼개면 2곳씩이라 안 메운다
+    expect(fillBusStopHoles(kept, [...wide, ...kept])).toMatchObject({ cells: 1, cellStops: 4 });
+  });
+
+  it("통째로 빠진 시군과 한 칸을 나눠 쓰는 옆 시군의 정류장도 메우되, 칸 수엔 그 시군 밖 것만 센다", () => {
+    const [hole, side, rest] = [cell(0, 9, 127.001, "빠진군"), cell(0, 2, 127.006, "옆시"), cell(1, 9, 127.001, "옆시")];
+    const r = fillBusStopHoles(rest, [...hole, ...side, ...rest]);
+    expect(r).toMatchObject({ holes: [{ city: "빠진군" }], cells: 1, cellStops: 2 });
+    expect(r.stops).toHaveLength(9 + 9 + 2);
+  });
+
+  it("새 판에만 있는 시군은 그대로 둔다", () => {
+    const latest = line("새도시", 36, 3);
+    expect(fillBusStopHoles([...latest, ...line("가", 37, 3)], line("가", 37, 3))).toMatchObject({ holes: [] });
+  });
+});
+
+// 2026-12-27 에 받은 /data/15067528/fileData.do 와 selectFileDataDownload.do 응답에서 옮긴 글자.
+const LATEST_UDDI = "uddi:ed6af349-4869-4c9a-82e1-82ecc32c686e";
+const BASELINE_UDDI = "uddi:f74b9799-9db1-4754-a5d0-b66e2ae705f3";
+const LATEST_FILE = "FILE_000000007759750";
+const BASELINE_FILE = "FILE_000000003558143";
+/** 알던 구멍 네 시군의 EUC-KR 바이트(Node 엔 EUC-KR 인코더가 없다). @type {Record<string, string>} */
+const CITY_B64 = {
+  "강원특별자치도 속초시": "sK2/+MavurDA2sShtbUgvNPDyr3D", "강원특별자치도 양양군": "sK2/+MavurDA2sShtbUgvue+57G6",
+  "충청남도 예산군": "w+bDu7OytbUgv7m76rG6", "충청남도 홍성군": "w+bDu7OytbUgyKu8urG6",
+};
+const KNOWN_HOLES = Object.keys(CITY_B64);
+/** @typedef {[name: string, lat: number, lng: number, city: string]} BusRow */
+/** 정류장 CSV 바이트 — 머리줄과 알던 네 시군은 실제 EUC-KR, 나머지는 ASCII. @param {BusRow[]} rows */
+const busCsv = (rows) => new Uint8Array(Buffer.concat([
+  Buffer.from(EUC_KR_CSV_HEADER_ONLY_B64, "base64"),
+  ...rows.flatMap(([n, a, o, c], i) => [Buffer.from(`ID${i},${n},${a},${o},2026-11-09,1,1,`), Buffer.from(CITY_B64[c] ?? c, CITY_B64[c] ? "base64" : "utf8"), Buffer.from(",BIS\n")]),
+])).buffer;
+/** 시험 단지에서 먼 곳의 정류장 n곳 — 두 판에 같이 넣어 「반쪽 판」 막음(기준 판의 90%)에 안 걸리게 한다. @param {number} n @returns {BusRow[]} */
+const far = (n) => Array.from({ length: n }, (_, i) => [`far${i}`, 33, 124 + i * 0.002, "Fcity"]);
+/**
+ * data.go.kr 흉내 — 안내 페이지 → 번호 묻기 → 받기. 번호를 물은 식별자에 맞는 판을 준다.
+ * @param {string} u
+ * @param {any} options
+ * @param {{ latest: ArrayBuffer, baseline: ArrayBuffer, down?: "page" | "latestRef" | "baselineRef" | "latestFile" | "baselineFile", baselineFile?: string, latestEd?: string, baselineEd?: string, why?: string }} p
+ *   down = 연결이 안 되는 자리(why = 그 오류 글) · latestEd·baselineEd = 판 이름 끝의 날짜
+ */
+function portal(u, options, { latest, baseline, down, baselineFile = BASELINE_FILE, latestEd = "20261109", baselineEd = "20251031", why = "fetch failed" }) {
+  const url = new URL(u);
+  const fail = (/** @type {string} */ at) => { if (down === at) throw new TypeError(why); };
+  if (url.pathname === "/data/15067528/fileData.do") {
+    fail("page");
+    return { ok: true, text: async () => `<input type="hidden" id="publicDataDetailPk" name="publicDataDetailPk" value="${LATEST_UDDI}" />` };
+  }
+  if (url.pathname.endsWith("selectFileDataDownload.do")) {
+    const isLatest = options.body.get("publicDataDetailPk") === LATEST_UDDI;
+    if (!isLatest && options.body.get("publicDataDetailPk") !== BASELINE_UDDI) throw new Error("모르는 식별자");
+    fail(isLatest ? "latestRef" : "baselineRef");
+    return mockJsonResponse({ status: true, atchFileId: isLatest ? LATEST_FILE : baselineFile, fileDetailSn: "1", dataSetFileDetailInfo: { publicDataPk: "15067528", dataNm: `국토교통부_전국 버스정류장 위치정보_${isLatest ? latestEd : baselineEd}` } });
+  }
+  const isLatest = url.searchParams.get("atchFileId") === LATEST_FILE;
+  fail(isLatest ? "latestFile" : "baselineFile");
+  return { ok: true, arrayBuffer: async () => (isLatest ? latest : baseline) };
+}
+
+describe("loadBusStopGrid — 지금 판을 받고 구멍만 기준 판으로 · 실패 시 null(전량 재시도 유도)", () => {
+  const BASE = busCsv([["oldA", 36.1, 128.1, "Acity"], ["oldB", 37.1, 127.1, "Bcity"], ...far(20)]);
+  const LATEST = busCsv([["newA", 36.1, 128.1, "Acity2"], ...far(20)]); // A 는 이름이 바뀌었고 B 는 통째로 빠짐
+  /** @param {Partial<Parameters<typeof portal>[2]>} [over] */
+  const loadAll = (over = {}) => {
+    fetchWithRetry.mockImplementation(async (/** @type {string} */ u, /** @type {any} */ o) => portal(u, o, { latest: LATEST, baseline: BASE, ...over }));
+    return loadBusStopGrid();
+  };
+  /** @param {Parameters<typeof loadAll>[0]} [over] */
+  const load = async (over) => (await loadAll(over)).grid;
+  beforeEach(() => { fetchWithRetry.mockReset(); log.mockClear(); logError.mockClear(); });
+  afterEach(() => { fetchWithRetry.mockReset(); });
+
+  it("값은 지금 판에서 읽고, 빠진 시군만 기준 판으로 메우고, 메운 곳을 경고로 남긴다", async () => {
+    const grid = /** @type {Map<string, any>} */ (await load());
+    expect(matchNearbyBusStops(grid, 36.1, 128.1)).toEqual([{ nodenm: "newA" }]);
+    expect(matchNearbyBusStops(grid, 37.1, 127.1)).toEqual([{ nodenm: "oldB" }]);
+    expect(logError.mock.calls.map((c) => c[1])).toEqual(["⚠️ 버스정류장 지금 판에 「Bcity」 가 통째로 빠짐 — 기준 판 1곳 중 0곳만 남아 기준 판 정류장으로 메움"]);
+    expect(log.mock.calls.some((c) => String(c[1]).includes("위치정보_20261109"))).toBe(true);
+  });
+
+  it("빠진 시군이 없으면 경고도 기준 판 정류장도 없다", async () => {
+    const grid = /** @type {Map<string, any>} */ (await load({ latest: busCsv([["newA", 36.1, 128.1, "Acity"], ["newB", 37.1, 127.1, "Bcity"], ...far(20)]) }));
+    expect(matchNearbyBusStops(grid, 37.1, 127.1)).toEqual([{ nodenm: "newB" }]);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("지금 판 식별자는 안내 페이지에서, 기준 판은 박힌 식별자로 묻는다 — 파일 번호는 박지 않는다", async () => {
+    await load();
+    const asked = fetchWithRetry.mock.calls.filter(([u]) => u.endsWith("selectFileDataDownload.do")).map(([, o]) => [o.body.get("publicDataPk"), o.body.get("publicDataDetailPk"), o.body.get("atchFileId")]);
+    expect(asked).toEqual([["15067528", LATEST_UDDI, ""], ["15067528", BASELINE_UDDI, ""]]);
+  });
+
+  for (const down of /** @type {const} */ (["page", "latestRef", "baselineRef", "latestFile", "baselineFile"])) {
+    it(`${down} 를 못 받으면 null — 구멍을 모른 채 한 판만으로 진행하지 않는다`, async () => {
+      expect(await load({ down })).toBeNull();
+    });
+  }
+
+  for (const which of /** @type {const} */ (["latest", "baseline"])) {
+    it(`${which} 파싱 결과 0건(헤더만) → null (silent 0-stop 그리드 방지)`, async () => {
+      expect(await load({ [which]: busCsv([]) })).toBeNull();
+    });
+  }
+
+  it("포털이 옛 식별자에도 지금 판을 주면(같은 파일 번호) null — 구멍이 안 보인다", async () => {
+    expect(await load({ baselineFile: LATEST_FILE })).toBeNull();
+    expect(logError.mock.calls[0][1]).toContain("같은 파일");
+  });
+
+  for (const [why, ed] of /** @type {const} */ ([
+    ["번호는 달라도 같은 판", { baselineEd: "20261109" }],
+    ["지금 판이 기준 판보다 옛 판", { latestEd: "20241031" }],
+    ["지금 판 날짜를 모름", { latestEd: "" }],
+    ["기준 판 날짜를 모름", { baselineEd: "" }],
+  ])) {
+    it(`${why} → null · 큰 파일은 받지도 않는다`, async () => {
+      const { grid, note } = await loadAll(ed);
+      expect(grid).toBeNull();
+      expect(note).toContain("새 판이 아님");
+      expect(fetchWithRetry.mock.calls.filter(([u]) => u.includes("fileDownload.do"))).toEqual([]);
+    });
+  }
+
+  // 반쪽 파일 — 실제 판처럼 시군이 뭉쳐 이어진 꼴(시군 8곳 × 100)
+  const FULL = Array.from({ length: 800 }, (_, i) => /** @type {BusRow} */ ([`s${i}`, 34 + Math.floor(i / 100) * 0.5 + (i % 100) * 0.002, 127, `C${Math.floor(i / 100)}`]));
+  for (const [n, ok] of /** @type {const} */ ([[400, false], [640, false], [719, false], [720, true], [800, true]])) {
+    it(`지금 판이 앞 ${n}/800 줄뿐이면 ${ok ? "쓴다" : "반쪽으로 보고 null"}`, async () => {
+      const { grid, note } = await loadAll({ latest: busCsv(FULL.slice(0, n)), baseline: busCsv(FULL) });
+      expect(grid !== null).toBe(ok);
+      if (!ok) expect(note).toBe(`지금 판이 반쪽인 듯 — 정류장 ${n}곳(기준 판 800곳)`);
+    });
+  }
+
+  it("통째로 빠진 시군 10곳까지는 메우고 11곳이면 null — 정류장 수가 넉넉해도", async () => {
+    /** @type {BusRow[]} */
+    const small = Array.from({ length: 11 }, (_, i) => [`t${i}`, 35 + i * 0.1, 128, `T${i}`]);
+    const baseline = busCsv([...small, ...far(200)]);
+    expect((await loadAll({ latest: busCsv([small[0], ...far(200)]), baseline })).grid).not.toBeNull();
+    expect(await loadAll({ latest: busCsv(far(200)), baseline })).toEqual({ grid: null, note: "지금 판이 깨진 듯 — 통째로 빠진 시군 11곳" });
+  });
+
+  it("시군 일부에서 뭉텅이로 빠진 정류장은 600곳까지 메우고 601곳이면 null", async () => {
+    // 빠진 것이 전체의 10% 를 안 넘게(반쪽 막음에 안 걸리게) 같은 시군의 멀쩡한 정류장을 넉넉히 둔다
+    const gone = (/** @type {number} */ n) => Array.from({ length: n }, (_, i) => /** @type {BusRow} */ ([`g${i}`, 35.001, 128.001, "Fcity"]));
+    const latest = busCsv(far(5500));
+    const ok = await loadAll({ latest, baseline: busCsv([...gone(600), ...far(5500)]) });
+    expect(ok.note).toBeNull();
+    expect(matchNearbyBusStops(/** @type {Map<string, any>} */ (ok.grid), 35.001, 128.001)).toHaveLength(20);
+    expect(log.mock.calls.map((c) => c[1])).toContain("버스정류장 시군 일부에서 빠진 1칸 600곳도 기준 판 정류장으로 메움");
+    expect(await loadAll({ latest, baseline: busCsv([...gone(601), ...far(5500)]) })).toEqual({ grid: null, note: "지금 판이 깨진 듯 — 시군 일부에서 뭉텅이로 빠진 정류장 601곳(1칸)" });
+  });
+
+  it("메운 시군이 알던 넷 그대로면 남길 말이 없고, 달라지면 무엇이 빠지고 돌아왔는지 남긴다", async () => {
+    const four = KNOWN_HOLES.map((c, i) => /** @type {BusRow} */ ([`k${i}`, 36 + i * 0.1, 128, c]));
+    const baseline = busCsv([...four, ["b", 37.1, 127.1, "Bcity"], ...far(100)]);
+    /** @type {BusRow} */
+    const b = ["b", 37.1, 127.1, "Bcity"];
+    expect((await loadAll({ latest: busCsv([b, ...far(100)]), baseline })).note).toBeNull();
+    expect((await loadAll({ latest: busCsv([four[3], ...far(100)]), baseline })).note).toBe("버스정류장 메운 시군이 달라짐 — 새로 빠짐 Bcity · 돌아옴 충청남도 홍성군");
+  });
+
+  it("실제 EUC-KR 바이트(한글 머리줄) 왕복", async () => {
+    const raw = new Uint8Array(Buffer.from(EUC_KR_CSV_B64, "base64")).buffer;
+    expect((await load({ latest: raw, baseline: raw }))?.size).toBe(1);
   });
 });
 /**
@@ -1070,11 +1259,11 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
    * 가짜 시계로 main 을 한 번 돌린다.
    * @param {ReturnType<typeof makeDb>} db
    * @param {(i: number, kind: Kind, t: number) => Reply} reply 단지 순번(lat)·종류·시각(시작 뒤 ms)별 카카오 응답
-   * @param {{ busFile?: boolean, failMs?: number, brokenBody?: unknown, brokenMs?: number, now?: string, args?: string[] }} [opts]
+   * @param {{ busFile?: boolean, bus?: Partial<Parameters<typeof portal>[2]>, failMs?: number, brokenBody?: unknown, brokenMs?: number, now?: string, args?: string[] }} [opts]
    *   failMs = 연결 실패 한 번이 끝나기까지(사고 꼴 36.5초 · 즉시 거절 5초) — 그 사이 돌아왔으면 성공으로 끝난다
-   *   brokenMs = 깨진 응답 하나가 오기까지 · now = 회차 시작 시각(없으면 지금) · args = 명령 인자
+   *   bus = 정류장 파일 두 판 바꾸기(portal) · brokenMs = 깨진 응답 하나가 오기까지 · now = 회차 시작 시각(없으면 지금) · args = 명령 인자
    */
-  async function run(db, reply, { busFile = true, failMs = 36_500, brokenBody = {}, brokenMs = 0, now, args = [] } = {}) {
+  async function run(db, reply, { busFile = true, bus = {}, failMs = 36_500, brokenBody = {}, brokenMs = 0, now, args = [] } = {}) {
     vi.useFakeTimers();
     if (now) vi.setSystemTime(now);
     process.argv = ["node", "transport", ...args];
@@ -1085,12 +1274,12 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     const calls = [];
     /** @type {Set<string | undefined>} 카카오 요청마다 붙은 열쇠 머리글 */
     const auths = new Set();
-    fetchWithRetry.mockImplementation(async (/** @type {string} */ u, /** @type {{ headers?: Record<string, string> } | undefined} */ options) => {
+    fetchWithRetry.mockImplementation(async (/** @type {string} */ u, /** @type {any} */ options) => {
       const url = new URL(u);
       if (url.hostname === "www.data.go.kr") {
         if (!busFile) throw new TypeError("fetch failed");
-        if (url.pathname.endsWith("selectFileDataDownload.do")) return mockJsonResponse({ status: true, atchFileId: "F", fileDetailSn: "1" });
-        return { arrayBuffer: async () => new Uint8Array(Buffer.from(EUC_KR_CSV_B64, "base64")).buffer };
+        const file = new Uint8Array(Buffer.from(EUC_KR_CSV_B64, "base64")).buffer;
+        return portal(u, options, { latest: file, baseline: file, ...bus });
       }
       const q = url.searchParams.get("query");
       const kind = q === null ? "subway" : q === "KTX역" ? "ktx" : "ic";
@@ -1348,7 +1537,60 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     expect(db.transport.get("ap-1")).toEqual(saved(1, 90));
     expect(result).toMatchObject({ status: "success", ok: 2, skip: 1 });
     expect(logged()).toContain("다시 받기 0 · 다음 회차로 넘김 1");
-    expect(result.errorMessage).toBe("버스 정류장 파일을 못 받아 다시 받기 1곳을 쉼");
+    expect(result.errorMessage).toBe("WARN_STEPS: 버스 정류장 파일을 못 받아 다시 받기 1곳을 쉼(fetch failed)");
+  });
+
+  // 새 판 20261109 에 홍성·예산·양양이 통째로 빠져 있었다 — 그대로 쓰면 그 시군 단지가 「정류장 0개」가 되고, 20곳을 넘으면 회차가 막힌다
+  it("새 판에서 통째로 빠진 시군 21곳은 옛 개수를 지키고 저장된다 · 빠지지 않은 시군은 새 판을 따라 준다", async () => {
+    const hole = Array.from({ length: 21 }, (_, i) => /** @type {[string, number, number, string]} */ ([`h${i}`, i + 1, 127, "충청남도 홍성군"]));
+    const kept = /** @type {[string, number, number, string][]} */ ([["k1", 22, 127, "Kcity"], ["k2", 22.003, 127, "Kcity"]]);
+    const db = makeDb(22, [...staleRows(21, { bus_routes: 1 }), saved(22, 90, { bus_routes: 2 })]);
+    const { result } = await run(db, () => "ok", { now: NOW, bus: { latest: busCsv([...kept.slice(0, 1), ...far(300)]), baseline: busCsv([...hole, ...kept, ...far(300)]) } });
+    expect(result).toMatchObject({ status: "success", ok: 22, fail: 0, errorMessage: null });
+    expect(db.transport.get("ap-1")).toMatchObject({ bus_routes: 1, bus_stop_names: "h0", updated_at: NOW });
+    expect(db.transport.get("ap-22")).toMatchObject({ bus_routes: 1, bus_stop_names: "k1" });
+  });
+
+  it("알던 넷이 아닌 시군이 빠지면 값은 메우고 성공으로 끝내되 아침 브리핑이 읽는 경고를 남긴다", async () => {
+    const db = makeDb(1, [saved(1, 90, { bus_routes: 1 })]);
+    const { result } = await run(db, () => "ok", { now: NOW, bus: { latest: busCsv(far(100)), baseline: busCsv([["n", 1, 127, "Ncity"], ...far(100)]) } });
+    expect(db.transport.get("ap-1")).toMatchObject({ bus_routes: 1, updated_at: NOW });
+    expect(result).toMatchObject({ status: "success", ok: 1, errorMessage: "WARN_STEPS: 버스정류장 메운 시군이 달라짐 — 새로 빠짐 Ncity" });
+  });
+
+  for (const part of [0.5, 0.8]) {
+    it(`지금 판이 앞 ${part * 100}% 만 올라온 회차 — 다시 받기 저장 0 · 신규는 bus_routes 빈칸`, async () => {
+      const rows = Array.from({ length: 40 }, (_, i) => /** @type {BusRow} */ ([`p${i}`, i + 1, 127, `P${i}`]));
+      const db = makeDb(41, Array.from({ length: 40 }, (_, i) => saved(i + 1, 90, { bus_routes: 1 })));
+      const { result } = await run(db, () => "ok", { now: NOW, bus: { latest: busCsv(rows.slice(0, 40 * part)), baseline: busCsv(rows) } });
+      expect(db.upserts).toEqual(["infra:ap-41", "transport:ap-41"]);
+      expect(db.transport.get("ap-41")).toMatchObject({ bus_routes: null });
+      expect(db.transport.get("ap-40")).toEqual(saved(40, 90, { bus_routes: 1 }));
+      expect(result.errorMessage).toBe(`WARN_STEPS: 버스 정류장 파일을 못 받아 다시 받기 40곳을 쉼(지금 판이 반쪽인 듯 — 정류장 ${40 * part}곳(기준 판 40곳))`);
+    });
+  }
+
+  it("못 받은 까닭에 쉼표·HTML 이 섞여도 브리핑 한 단계로 남고 텔레그램이 거절할 글자가 없다", async () => {
+    const db = makeDb(1, [saved(1, 90)]);
+    const { result } = await run(db, () => "ok", { now: NOW, bus: { down: "page", why: "<html>점검, 중\n& 끝" } });
+    expect(result.errorMessage).toBe("WARN_STEPS: 버스 정류장 파일을 못 받아 다시 받기 1곳을 쉼( html 점검 중 끝)");
+  });
+
+  it("--force 인데 버스 파일을 못 받으면 카카오도 안 부르고 저장 0 · 실패로 이유를 남긴다", async () => {
+    const db = makeDb(2, [saved(1, 5, { bus_routes: 3 })]);
+    const { calls, result } = await run(db, () => "ok", { now: NOW, args: ["--force"], busFile: false });
+    expect(calls).toEqual([]);
+    expect(db.upserts).toEqual([]);
+    expect(db.transport.get("ap-1")).toEqual(saved(1, 5, { bus_routes: 3 }));
+    expect(result).toMatchObject({ status: "failure", ok: 0, errorMessage: "버스 정류장 파일을 못 받아 --force 를 시작하지 않음(fetch failed)" });
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  it("비교 기준 판만 못 받아도 다시 받기를 쉰다 — 값 있는 행에 쓰기 0", async () => {
+    const db = makeDb(1, [saved(1, 90, { bus_routes: 1 })]);
+    const { result } = await run(db, () => "ok", { now: NOW, bus: { down: "baselineFile" } });
+    expect(db.upserts).toEqual([]);
+    expect(result.errorMessage).toBe("WARN_STEPS: 버스 정류장 파일을 못 받아 다시 받기 1곳을 쉼(fetch failed)");
   });
 
   it("버스 파일 때문에 쉰 사유 — 실패가 있으면 그쪽이 먼저 · 쉴 단지가 없었으면 안 적는다", async () => {
