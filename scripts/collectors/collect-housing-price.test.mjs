@@ -1,7 +1,7 @@
 // @ts-check
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
-import { resolveRegion, parseGu, unitPriceManwon, aggregateBySggu, parseCsvLine, rowFromFields, resolveTargetYear } from "./collect-housing-price.mjs";
+import { resolveRegion, parseGu, unitPriceManwon, aggregateBySggu, parseCsvLine, rowFromFields, resolveTargetYear, assertHeaders } from "./collect-housing-price.mjs";
 
 // --- resolveRegion ---
 describe("resolveRegion", () => {
@@ -182,10 +182,8 @@ describe("rowFromFields", () => {
 // `new Date().getFullYear()` 를 써서 2026년에 돌리면 recorded_at 이 2026-01-01 이 된다.
 // 내년 1월에 또 돌면 같은 데이터가 2027-01-01 로 찍혀 시계열이 통째로 어긋난다.
 //
-// 사고 2 — DOWNLOAD_URL 의 atchFileId 가 코드에 박혀 있다. 원본이 갱신되면(차기 2026-10-30)
-// 그 값이 바뀌는데, 지금 코드는 **조용히 옛 파일을 계속 받는다**. 같은 함정을
-// transport-tago.mjs 는 주석으로 경고하고 있지만 여기엔 가드가 없었다.
-// 받은 CSV 의 기준연도가 현재보다 2년 이상 뒤처지면 그 신호로 본다.
+// 사고 2 — atchFileId 가 코드에 박혀 있어 새 판이 올라와도 조용히 옛 파일을 받았다. 지금은 매번 포털에서
+// 알아내지만(`_datago-file.mjs`), 포털이 옛 판을 주는 경우는 이 가드가 막는다(기준연도 2년 이상 뒤처짐).
 describe("resolveTargetYear — CSV 가 말하는 연도를 쓰고, 낡은 파일은 막는다", () => {
   it("CSV 기준연도를 그대로 채택한다 (현재 연도가 아니라)", () => {
     expect(resolveTargetYear(2025, 2026)).toBe(2025);
@@ -222,5 +220,39 @@ describe("collect-housing-price — 기준연도 배선이 main 에 박혀 있�
 
   it("recorded_at 을 CSV 기준연도로 만든다 (현재 연도 직접 사용 아님)", () => {
     expect(src).toMatch(/const targetYear = resolveTargetYear\(csvBaseYear, new Date\(\)\.getFullYear\(\)\);/);
+  });
+});
+
+describe("collect-housing-price — 지금 올라와 있는 판을 받는다", () => {
+  const code = readFileSync("scripts/collectors/collect-housing-price.mjs", "utf-8")
+    .replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+  it("알아낸 파일 번호가 받기 주소까지 이어진다", () => {
+    expect(code).toMatch(/const PUBLIC_DATA_PK = "3073746";/);
+    expect(code).toMatch(/const file = await resolveLatestFile\(PUBLIC_DATA_PK\);/);
+    expect(code).toMatch(/of streamRows\(fileDownloadUrl\(file\)\)\)/);
+    expect(code).toMatch(/await fetch\(url, \{/);
+  });
+
+  it("박아 둔 파일 번호가 없다(못 알아냈을 때 돌아갈 옛 번호도 없다)", () => {
+    expect(code).not.toMatch(/FILE_\d+/);
+  });
+});
+
+describe("assertHeaders — 칸 이름이 바뀐 새 판은 첫 줄에서 멈춘다", () => {
+  // 2026-01-01 판 CSV 첫 줄 그대로
+  const REAL = "기준연도,기준월,법정동코드,도로명주소,시도,시군구,읍면,동리,특수지코드,본번,부번,특수지명,단지명,동명,호명,전용면적,공시가격,단지코드,동코드,호코드,건축물대장PK".split(",");
+
+  it("실제 헤더는 통과", () => {
+    expect(() => assertHeaders(REAL)).not.toThrow();
+  });
+
+  it.each(["기준연도", "시도", "시군구", "전용면적", "공시가격"])("%s 칸이 없으면 던진다", (name) => {
+    expect(() => assertHeaders(REAL.filter(h => h !== name))).toThrow(new RegExp(name));
+  });
+
+  it("스트리밍이 첫 줄에서 부른다", () => {
+    const src = readFileSync("scripts/collectors/collect-housing-price.mjs", "utf-8");
+    expect(src).toMatch(/headers = fields\.map\([^\n]+\r?\n\s+assertHeaders\(headers\);/);
   });
 });

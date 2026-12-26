@@ -20,6 +20,7 @@
  *   node scripts/collectors/transport-tago.mjs --budget-min=180    (벽시계 예산 분 — 기본 180, 0=무제한)
  */
 import { parse } from "csv-parse/sync";
+import { resolveAtchFileId, fileDownloadUrl } from "./_datago-file.mjs";
 import { loadEnv, getSupabase, log, logError, fetchWithRetry, sleep, recordCollectorRun, createReporter, selectAll, budgetExceeded, haversineKm, createConnectionBreaker, isConnectionFailure, assertKakaoShape, joinRunMessage, TRANSPORT_GONE_BLOCKED } from "./_shared.mjs";
 
 /**
@@ -176,7 +177,7 @@ async function searchKakaoCategory(lat, lng, categoryCode, radius) {
 
 /**
  * data.go.kr 파일 다운로드 흐름 — atchFileId 는 연 1회 갱신될 때 바뀌므로 절대 하드코딩하지
- * 않고 매 실행 시 resolve 한다(collect-housing-price.mjs 의 알려진 함정 답습 — 세션497 지시).
+ * 않고 매 실행 시 resolve 한다(세션497 지시 · 공용 `_datago-file.mjs`).
  *
  * 1) POST selectFileDataDownload.do 로 최신 atchFileId 를 얻는다.
  * 2) GET fileDownload.do 로 실제 CSV(EUC-KR) 를 받는다.
@@ -184,36 +185,16 @@ async function searchKakaoCategory(lat, lng, categoryCode, radius) {
  * @returns {Promise<{ atchFileId: string, fileDetailSn: string }>}
  */
 export async function resolveBusStopsAtchFileId() {
-  const res = await fetchWithRetry(
-    "https://www.data.go.kr/tcs/dss/selectFileDataDownload.do",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "Mozilla/5.0" },
-      body: new URLSearchParams({
-        publicDataPk: BUS_STOPS_PUBLIC_DATA_PK,
-        publicDataDetailPk: BUS_STOPS_PUBLIC_DATA_DETAIL_PK,
-        atchFileId: "",
-        fileDetailSn: "1",
-        publicDataTyCode: "PR0051",
-      }),
-      signal: AbortSignal.timeout(20000),
-    },
-    3,
-  );
-  const json = await res.json();
-  if (!json?.status || !json?.atchFileId) {
-    throw new Error(`atchFileId resolve 응답 이상: ${JSON.stringify(json).slice(0, 200)}`);
-  }
-  return { atchFileId: json.atchFileId, fileDetailSn: String(json.fileDetailSn ?? "1") };
+  const { atchFileId, fileDetailSn } = await resolveAtchFileId(BUS_STOPS_PUBLIC_DATA_PK, BUS_STOPS_PUBLIC_DATA_DETAIL_PK);
+  return { atchFileId, fileDetailSn };
 }
 
 /**
  * @param {{ atchFileId: string, fileDetailSn: string }} ref
  * @returns {Promise<Buffer>}
  */
-export async function downloadBusStopsCsv({ atchFileId, fileDetailSn }) {
-  const url = `https://www.data.go.kr/cmm/cmm/fileDownload.do?atchFileId=${encodeURIComponent(atchFileId)}&fileDetailSn=${encodeURIComponent(fileDetailSn)}&insertDataPrcus=N`;
-  const res = await fetchWithRetry(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(60000) }, 3);
+export async function downloadBusStopsCsv(ref) {
+  const res = await fetchWithRetry(fileDownloadUrl(ref), { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(60000) }, 3);
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length === 0) throw new Error("버스정류장 파일 다운로드 결과가 비어 있음");
   return buf;
