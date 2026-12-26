@@ -45,6 +45,7 @@
  */
 import { readFileSync } from "node:fs";
 import { loadEnv, getSupabase, selectAll, viewJoinGu, parseRegionUnresolved, isApplyhomeExpired, isAsOfFuture, asOfRespectState, kstDayOf, APPLYHOME_EXPIRY_MONTHS, GOVLIST_EXPIRY_MONTHS, HWASEONG_LAWD_CODES, parseSgisSidoMismatch, hasSgisFirstRunPending, KAKAO_CONN_BREAKER, TRANSPORT_GONE_BLOCKED } from "./collectors/_shared.mjs";
+import { NAVER_LAND_ENABLED } from "./collectors/_naver-land.mjs";
 import { isMissingTable } from "./collectors/_trade-deals.mjs";
 import { isLeaseUnit } from "../src/constants/leaseTypes.mjs";
 import { GOVLIST_DROP_RATIO } from "./collectors/_govlist-plan.mjs";
@@ -443,7 +444,8 @@ export const EXTERNAL_API_COLLECTORS = [
   //   stale_days=14: 월/목 발화라 정상 최대 간격이 4일(목→월) « 14 → 오탐 0 (자매 naver-presale 답습).
   //   ⑤-a(빈 성공 3연속)는 이 수집기에선 구조적으로 안 울린다 — 시간예산에 잘리면 status="partial" 이라
   //   연속이 끊기고, 3회가 다 success 여도 가장 오래된 행이 7~11일 전이라 14일 임계를 못 넘는다.
-  { collector: "naver-collect",    stale_days: 14, owner: "네이버 매물·시세 1단계 (로컬 월/목 08:00)" },
+  //   needsNaverLand = 네이버 매물 창구 수집이 꺼져 있는 동안(collectors/_naver-land.mjs) ⑤ 가 이 행을 안 본다 — 일부러 안 돌리는 것이라서.
+  { collector: "naver-collect",    stale_days: 14, owner: "네이버 매물·시세 1단계 (로컬 월/목 08:00)", needsNaverLand: true },
   // naver-pipeline = run-naver-local.bat 6단계 **완주 기록**(세션570, scripts/record-pipeline-run.mjs done/failed).
   //   왜 등재하나: 9/10·9/17·9/24 세 주 연속 4~6단계가 끊겼는데(점심 무렵 PC 재시작 = 예약 작업 결과 267014)
   //   어느 감시도 울리지 않았다 — 단계별 수집기 행만 있고 "끝까지 갔다"는 행이 없었기 때문이다.
@@ -464,7 +466,7 @@ export const EXTERNAL_API_COLLECTORS = [
   //   collector_runs 신선도가 유일한 "안 돌면 알림".
   //   월간(매월 20일) 이므로 31일 + 1주 여유 = 38 (일일=14 / 주간=14 / 월간=38 / 분기=100 기준표).
   //   DAY_TABLE 의 발화주기를 바꾸면 이 값도 함께 바꿀 것 — monitor-collectors.test.mjs 가 두 파일을 묶는다.
-  { collector: "naver-devplan",    stale_days: 38, owner: "네이버 개발계획 도로·철도·역·지구 (로컬 매월 20일)" },
+  { collector: "naver-devplan",    stale_days: 38, owner: "네이버 개발계획 도로·철도·역·지구 (로컬 매월 20일)", needsNaverLand: true },
   // sgis-map-emd = SGIS 좌표→행정동 매핑(세션614 · SGIS 1단계). 로컬 러너 매주 화요일(DAY_TABLE `dow: 2`) —
   //   GH run 이 없어 ①③ 대상 밖이므로 collector_runs 신선도가 유일한 "안 돌면 알림". 주간 = 7 + 여유 1주기 = 14.
   //   대상 0건 주간은 skip=1 로 기록해(수집기 쌍둥이 주석) ⑤-a 빈 성공 오탐이 없다.
@@ -955,12 +957,14 @@ function sinceGuideLine(collector) {
  *   - checkExternalApiStale: 최근 N행 모두 ok=0 + 첫 ok=0 시각 stale_days 초과 시만 알림
  *     (housing-permits 식 silent partial 누적을 잡되 단발 0건 오탐은 ②가 잡으니 중복 회피)
  *
- * @param {Array<{ collector: string, stale_days: number, owner: string, since?: string }>} targets
+ * @param {Array<{ collector: string, stale_days: number, owner: string, since?: string, needsNaverLand?: boolean }>} targets
  *   since(선택, "YYYY-MM-DD") = 등재일. 행이 0개일 때의 기준 시각으로 쓴다(세션571) — 없으면 종전대로 skip.
+ *   needsNaverLand(선택) = true 면 네이버 매물 창구 수집이 꺼져 있는 동안 판정하지 않는다.
  * @param {Record<string, Array<{ status?: string, ok_count?: number|null, skip_count?: number|null, finished_at?: string|null }>>} runsByCollector
  *   collector 별 최근 N행 (finished_at DESC). 빈 배열이면 since 가 있을 때만 "등재 뒤 행 0" 판정, 없으면 skip.
  * @param {Date} [now] 기준 시각 (테스트 주입용).
- * @param {{ queryFailed?: ReadonlySet<string> }} [opts] queryFailed = collector_runs 조회 자체가 실패한
+ * @param {{ queryFailed?: ReadonlySet<string>, naverLandOn?: boolean }} [opts] naverLandOn = 시험 주입용(생략하면 스위치 값) ·
+ *   queryFailed = collector_runs 조회 자체가 실패한
  *   collector 이름 집합(세션571). 여기 있으면 rows=[] 이어도 "등재 뒤 행 0"으로 판정하지 않는다 —
  *   조회 실패는 check-failed 이슈가 따로 알린다(호출부 참조).
  * @returns {Issue[]}
@@ -968,7 +972,9 @@ function sinceGuideLine(collector) {
 export function checkExternalApiStale(targets, runsByCollector, now = new Date(), opts = {}) {
   /** @type {Issue[]} */
   const issues = [];
-  for (const { collector, stale_days, owner, since } of targets) {
+  const naverLandOn = opts.naverLandOn ?? NAVER_LAND_ENABLED;
+  for (const { collector, stale_days, owner, since, needsNaverLand } of targets) {
+    if (needsNaverLand && !naverLandOn) continue;
     const rows = runsByCollector[collector] ?? [];
     // 행이 0개면 기준 시각 자체가 없어 아래 두 분기 다 판정 불가 (세션 504).
     // 단 등재일(since)이 있으면 그것을 기준 시각으로 쓴다(세션571) — 기록 자체가 한 번도 안 남는 사고

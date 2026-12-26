@@ -10,12 +10,16 @@
  * Phase 3: 시세/통계 → apartments (중위가, 전세가율, 건축연도, 층수, 주변단지수)
  * Phase 4: articles 집계 → apartments (평균 관리비, 대표 방향)
  *
+ * 네이버 매물 수집이 꺼져 있으면(`_naver-land.mjs`) Phase 2 만 건너뛴다 — 나머지는 이미 저장된 단지·실거래(공유 표,
+ * 2u 가 공공 자료로 계속 채운다)·옛 매물로 새 단지의 빈칸을 채우므로 창구가 닫혀도 돈다.
+ *
  * 사용법:
  *   node scripts/collectors/sync-naver-complex.mjs              (Supabase UPDATE)
  *   node scripts/collectors/sync-naver-complex.mjs --dry-run    (미리보기만)
  */
 import { loadEnv, getSupabase, getMibuyangSupabase, log, logError, stringSimilarity, createSemaphore, recordCollectorRun, sleep, isPlausibleExclRatio, canUseComplexForExclRatio } from "./_shared.mjs";
 import { namesCompatible, pickNaverComplexForListing, isMovedIn } from "./_match-gates.mjs";
+import { NAVER_LAND_ENABLED } from "./_naver-land.mjs";
 
 /** @typedef {{ complex_no: string; complex_name: string | null; floor_area_ratio: number | null; total_parking_count: number | null; total_household_count: number | null; high_floor: number | null; has_pool: boolean | null; use_approve_ymd: string | null; latitude: number | null; longitude: number | null; heat_fuel_type: string | null; corridor_type: string | null; building_coverage_ratio: number | null; real_estate_type_name: string | null }} ComplexRow */
 /** @typedef {{ id: string; name: string; lat: number | null; lng: number | null; floor_area_ratio: number | null; parking_ratio: number | null; max_floor: number | null; has_pool: boolean | null; heating: string | null; exclusive_ratio: number | null; quake_design: unknown; view: string | null; sunlight: string | null; heat_fuel: string | null; corridor_type: string | null; building_coverage_ratio: number | null; completion?: string | null }} AptBaseRow */
@@ -505,7 +509,8 @@ export async function main(opts = {}) {
   // 반만 읽은 매물로는 매물 수·층수·관리비가 실제보다 적거나 틀리게 계산된다 → 쓰지 않고 회차 실패(세션555).
   if (artFetchErr) throw new Error(`articles 통합 조회 실패: ${artFetchErr}`);
   // 활성 매물이 통째로 0건이면 고른 단지가 하나도 없어 전 단지의 확인 시각이 null 이 된다 → 첫 쓰기 전에 멈춘다(2u 세션574).
-  if (allArticles.length === 0) throw new Error("articles 통합 조회 실패: 활성 매물 0건");
+  // 수집이 꺼져 있으면 Phase 2 가 안 돌아 그 일이 없고, 새 매물이 안 들어와 언젠가 0건이 될 수 있다 → 멈추지 않는다.
+  if (NAVER_LAND_ENABLED && allArticles.length === 0) throw new Error("articles 통합 조회 실패: 활성 매물 0건");
   logStep(`articles 통합: ${allArticles.length}건`);
 
   /** @type {Record<string, ArticleAreaRow[]>} */
@@ -698,9 +703,11 @@ export async function main(opts = {}) {
 
   // ── Phase 2: articles 매물 수 집계 → unsold / unsold_rate 업데이트 ──
   // (통합 fetch 한 allArticles 재사용 — trade_type_name·last_seen_at 만 읽음)
-  logStep("\n── Phase 2: 매물 수 기반 미분양 추정 ──");
+  if (!NAVER_LAND_ENABLED) {
+    logStep("\n── Phase 2: 건너뜀 — 네이버 매물 수집 꺼짐(_naver-land.mjs) ──");
+  } else {
+    logStep("\n── Phase 2: 매물 수 기반 미분양 추정 ──");
 
-  {
     // 집계: { complex_no: { sell, jeonse, wolse, lastSeen } } — lastSeen = 그 단지 매물을 마지막으로 본 시각(last_seen_at 최댓값)
     /** @type {Record<string, { sell: number; jeonse: number; wolse: number; lastSeen: string | null }>} */
     const counts = {};

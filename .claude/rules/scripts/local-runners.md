@@ -42,7 +42,7 @@ paths:
 | 17 | sale-price-index | 1·4·7·10월만 |
 | 17 | **housing-price** | 세션519 신규 — 옛 cron `0 22 16 * *`(UTC)는 **KST 17일** |
 | 18 | jeonse-price-index | - |
-| 20 | **naver-devplan** `--kinds=road,rail,station,jigu` | 네이버 4종만 (V-WORLD 축 제외 — 전량은 ~7.5h·중간 체크포인트 없음) |
+| 20 | **naver-devplan** `--kinds=road,rail,station,jigu` | 네이버 4종만 (V-WORLD 축 제외 — 전량은 ~7.5h·중간 체크포인트 없음) · **2026-12-26~ 꺼짐**(건너뜀 = 실패 아님 — 아래 「네이버 매물 창구 스위치」) |
 | 21 | **lhzone-status** | 세션522 신규 (택지정보시스템 → dev_plans.progression_step) — 요약표 누락분 세션533 보충 |
 | **매주 화** | **sgis-map-emd** | 세션614 신규(`dow: 2`) — 단지 좌표 → SGIS 행정동 코드(`apartments.sgis_emd_cd`, 빈칸만). 월요일 청약홈 seed 다음 날. 첫 회차(≈2,6xx콜)는 `--dry-run --impact-out` 전이표 승인 뒤 사람이 `--first-run --expect-ok=N` 으로(그 전 화요일 실행은 관문에 걸려 쓰기 0 · 감시 ⑱) · 감시 ⑤ 14일 |
 | **매주 화·금** | **transport-tago** `--budget-min=30` → **infra-kakao** | 2u 세션570 신규(옛 GitHub `collect-naver-listings-incremental.yml` 의 두 단계 — 카카오·버스 파일 연결이 자주 끊겨 이전 · 2026-12-22 부터 **여기만** 돈다 · 학교는 열쇠가 없어 GitHub 에 남음). 매일 대기질 **뒤**(표 맨 끝) · 강제 상한 35분·20분(`timeoutMin`) · 러너 `--dry-run` 은 건너뜀(수집기 dry-run 도 카카오를 부른다) · 감시 ⑤ 14일 |
@@ -133,9 +133,12 @@ KOSIS(월간 일자 디스패치)와 달리 childcare 는 3종을 한 번에 실
 
 **세션89 변경**: 4/6 단계가 `naver-units.mjs`(네이버 크롤링, IP 차단)에서 `molit-units.mjs`(국토부 API)로 교체됨. **세션233 영구 삭제**. 실패 시 WARNING 처리로 5/6, 6/6 계속 진행. `run-naver-local.bat`/`.sh` 양쪽 동일.
 
-**2u 세션573 — 1단계 실패는 경고**: 네이버 옛 매물 창구(new.land)가 2026-12-23 닫혀(404) 1단계가 늘 실패한다.
-bat 은 멈추지 않고 2단계만 건너뛴 뒤(옛 매물에 오늘 `naver_fetched_at` 이 찍히는 것 방지) 3~5단계를 돈다.
-기록 = success · `WARN_STEPS: naver-collect,sync-naver`(아침 브리핑 ⚠️ 줄). 창구가 다시 열리면 저절로 원래대로. `.sh` 는 그대로(1단계 실패 = 멈춤).
+**네이버 매물 창구 스위치(2026-12-26)**: 네이버 옛 매물 창구(new.land)가 2026-12-23 닫혀(404) 사장님 결정으로 **끄되 지우지 않는다**.
+스위치 = `scripts/collectors/_naver-land.mjs` `NAVER_LAND_ENABLED`(지금 false · 다시 켜려면 true 로 바꿔 합치고 집 PC 본 폴더를 당겨 받는다).
+- 꺼짐: bat 1·2단계 건너뜀(경고 아님 · 완주 기록 = success, ok 3) · 3~5단계(분양 정보 pre.land 포함)는 그대로 · 러너 20일 `naver-devplan` 건너뜀 ·
+  `sync-naver-complex.mjs`(매일 GitHub)는 매물 수(Phase 2)만 건너뛰고 단지정보·시세·관리비/방향은 계속 · 감시 ⑤ 는 `naver-collect`·`naver-devplan` 미발화를 안 본다.
+- 켜짐: 옛 동작 그대로 — 1단계가 실패하면 멈추지 않고 2단계만 건너뛴 뒤(2u 세션573) 3~5단계, 기록 = success · `WARN_STEPS: naver-collect,sync-naver`.
+- 손 실행 `.sh` 는 스위치를 안 본다(1단계 실패 = 멈춤).
 
 **세션518 — 실패 원인이 남는다 (로그 리다이렉션)**: 스케줄러 작업 `MibunyangNaverCollect` 는
 `Command=F:\mibunyang\scripts\run-naver-local.bat` 를 **인자 없이** 부른다(실측). 즉 stdout/stderr 가
@@ -276,8 +279,8 @@ PostgREST 에 **행마다 다른 값을 넣는 배치 UPDATE 문법이 없어** 
 
 | 단계(bat 표기) | 스크립트 | 실패하면 |
 |------|---------|---------|
-| 1/6 | naver-collect.py (Python, `--max-minutes=120` — 자체 로그 `naver-collect-py.log`) | 중단 (`exit /b 1`) |
-| 2/6 | sync-naver-complex.mjs — 네이버 단지 필드 동기화 | 중단 |
+| 1/6 | naver-collect.py (Python, `--max-minutes=120` — 자체 로그 `naver-collect-py.log`) · 2026-12-26~ 꺼짐 | 계속 (WARNING) — 2단계만 건너뜀 |
+| 2/6 | sync-naver-complex.mjs — 네이버 단지 필드 동기화 · 2026-12-26~ 꺼짐 | 중단 |
 | 3/6 | naver-presale.mjs — 네이버 분양 일정 | 계속 (WARNING) |
 | 4/6 | molit-units.mjs — 세대수 2차 보정 (국토부 API, 세션89 교체) | 계속 (WARNING) |
 | 5/6 | calc-exclusive-ratio.mjs — 전용률 | 중단 |
@@ -293,7 +296,7 @@ PostgREST 에 **행마다 다른 값을 넣는 배치 UPDATE 문법이 없어** 
 | 시간(KST) | 프로젝트 | 작업 | 실행일 |
 |-----------|---------|------|--------|
 | 03:00 | naver-estate-web | discover_regions | 일요일 |
-| 08:00 | mibunyang | naver-collect.py (bat 5단계 — 세션612) | 월/목 |
+| 08:00 | mibunyang | naver-presale.mjs(pre.land) — naver-collect.py 는 2026-12-26~ 꺼짐 (bat 5단계 — 세션612) | 월/목 |
 | 매12시간 | naver-estate-web | crawl_articles | 매일 |
 | 매4시간 | naver-estate-web | crawl_details | 매일 |
 | 04:00 | naver-estate-web | collect_prices | 수요일 |

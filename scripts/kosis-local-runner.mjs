@@ -61,6 +61,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { NAVER_LAND_ENABLED } from "./collectors/_naver-land.mjs";
 import { loadEnv, log, logError } from "./collectors/_shared.mjs";
 import { sendTelegram } from "./notify-telegram.mjs";
 
@@ -194,13 +195,14 @@ const KAKAO_DRY_RUN_WHY = "수집기 --dry-run 도 카카오를 실제로 부름
  *                    없으면 옛 동작 그대로(상한 없음)
  *   catchupAnyMissed true 면 놓친 날이 며칠이든 그 사이에 이 항목의 날이 있었으면 이번 회차에 **한 번** 돌린다
  *                    (`planRun` · 2u 세션570). 없으면 「가장 오래된 하루」만 메우는 규칙 그대로 — data.go.kr 일일 한도를 쓰는 항목엔 달지 않는다
+ *   needsNaverLand   true 면 네이버 매물 창구 수집이 꺼져 있는 동안(`collectors/_naver-land.mjs`) 건너뛴다(로그 한 줄 · 실패로 안 셈 — `planEntryRun`)
  *   (세션603: 쓰는 항목이 없어진 요일 게이트 skipIfDow·onlyIfPrevDayDow 는 코드째 삭제)
  *
  * ⚠️ **GH cron 을 이식할 땐 UTC→KST(+9h) 로 날짜·요일을 다시 계산한다.** 러너는 KST 05:30 에
  * 도는데 이 표도 KST 기준이라, cron 의 숫자를 그대로 베끼면 하루/한 요일이 밀린다.
  * 실례(세션519): `0 22 16 * *`(UTC 16일 22시)는 **KST 17일** 07시고,
  * `0 15 * * 1`(UTC 월 15시)은 **KST 화요일** 00시다.
- * @type {Array<{ day?: number, dow?: number, daily?: boolean, script: string, months?: number[], args?: string[], noDryRun?: boolean, noDryRunWhy?: string, timeoutMin?: number, catchupAnyMissed?: boolean }>}
+ * @type {Array<{ day?: number, dow?: number, daily?: boolean, script: string, months?: number[], args?: string[], noDryRun?: boolean, noDryRunWhy?: string, timeoutMin?: number, catchupAnyMissed?: boolean, needsNaverLand?: boolean }>}
  */
 export const DAY_TABLE = [
   { day: 2, script: "collect-housing-supply-ratio.mjs" },
@@ -286,7 +288,8 @@ export const DAY_TABLE = [
   // 네이버 소스라 data.go.kr 일일 쿼터를 0 쓴다(다른 항목과 쿼터 충돌 없음).
   // --kinds 를 넘기면 V-WORLD 축(전량 ~7.5h·중간 체크포인트 없음)은 자동 스킵된다 —
   // 전량 수집은 체크포인트 설계 후 별도 트랙. 네이버 4종만 ≈30분.
-  { day: 20, script: "naver-devplan.mjs", args: ["--kinds=road,rail,station,jigu"] },
+  // 2026-12-26: 네이버 4종도 닫힌 창구(new.land)라 꺼 둔 동안 건너뛴다 — 켜는 법 = collectors/_naver-land.mjs.
+  { day: 20, script: "naver-devplan.mjs", args: ["--kinds=road,rail,station,jigu"], needsNaverLand: true },
   // 세션522: 택지정보시스템(openapi.jigu.go.kr) 지구단계정보 → dev_plans.progression_step(lh_zone).
   // 21일 = 20일 naver-devplan **다음날**. 순서에 뜻이 있다 — 네이버/V-WORLD 축이 먼저 지구 목록을
   // 새로 긁고, 이 수집기가 그 위에 정부 장부의 조성 단계를 덮는다(신규 지구도 같은 달에 채워진다).
@@ -426,12 +429,17 @@ export function describeEntry(e) {
 /**
  * 한 항목을 어떻게 부를지 — 수집기 인자 또는 건너뜀 로그 한 줄(세션696 B3).
  * 러너 `--dry-run` 이면 뒤에 `--dry-run` 을 덧붙이되, `noDryRun` 항목은 부르지 않는다(외부 호출 0 · 실패로 안 셈).
+ * `needsNaverLand` 항목은 네이버 매물 창구 수집이 꺼져 있으면 부르지 않는다(실패로 안 셈 · 처리일은 그대로 남아 놓친 날도 아님).
  * @param {(typeof DAY_TABLE)[number]} entry
  * @param {string} scriptPath
  * @param {boolean} dryRun
+ * @param {boolean} [naverLandOn] 시험 주입용 — 생략하면 스위치 값
  * @returns {{ args: string[] } | { skip: string }}
  */
-export function planEntryRun(entry, scriptPath, dryRun) {
+export function planEntryRun(entry, scriptPath, dryRun, naverLandOn = NAVER_LAND_ENABLED) {
+  if (entry.needsNaverLand === true && !naverLandOn) {
+    return { skip: `⏭ ${entry.script} — 네이버 매물 창구 수집 꺼짐 — 건너뜀(켜는 법 = scripts/collectors/_naver-land.mjs)` };
+  }
   if (dryRun && entry.noDryRun === true) {
     return { skip: `⏭ ${entry.script} — ${entry.noDryRunWhy ?? "--dry-run 미지원 — 건너뜀(미리보기는 수집기 단독 --dry-run --impact-out=<경로>)"}` };
   }
