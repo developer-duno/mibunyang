@@ -31,6 +31,30 @@ describe("parseDetailPk — 안내 페이지에서 지금 판 식별자", () => 
   });
 });
 
+describe("parseDetailPk — 여러 판이 섞인 페이지", () => {
+  const OLD = "uddi:11111111-2222-3333-4444-555555555555";
+  it("식별자 칸 앞에 있는 이력 링크의 옛 uddi 를 집지 않는다", () => {
+    expect(parseDetailPk(`<a onclick="fileDetailObj.fn_fileDataDown('3073746', '${OLD}', '','1', '3')">2025</a>${PAGE}`)).toBe(UDDI);
+  });
+  it("서로 다른 식별자 칸이 둘이면 던진다(순서 무관), 같은 값 둘은 통과", () => {
+    const old = PAGE.replace(UDDI, OLD);
+    expect(() => parseDetailPk(old + PAGE)).toThrow(/2개/);
+    expect(() => parseDetailPk(PAGE + old)).toThrow(/2개/);
+    expect(parseDetailPk(PAGE + PAGE)).toBe(UDDI);
+  });
+});
+
+describe("resolveAtchFileId — 응답이 물은 데이터셋의 것인가", () => {
+  it("다른 데이터셋 번호가 오면 던진다", async () => {
+    fetchWithRetry.mockResolvedValueOnce(meta({ ...META, dataSetFileDetailInfo: { ...META.dataSetFileDetailInfo, publicDataPk: "15067528" } }));
+    await expect(resolveAtchFileId("3073746", UDDI)).rejects.toThrow(/다른 데이터셋\(15067528\)/);
+  });
+  it("그 칸이 없는 응답은 통과한다", async () => {
+    fetchWithRetry.mockResolvedValueOnce(meta({ status: true, atchFileId: "FILE_X", fileDetailSn: "1" }));
+    expect((await resolveAtchFileId("3073746", UDDI)).atchFileId).toBe("FILE_X");
+  });
+});
+
 describe("resolveLatestFile — 페이지 → 파일 번호, 실패는 던진다", () => {
   it("페이지에서 읽은 식별자로 파일 번호를 묻는다", async () => {
     fetchWithRetry.mockResolvedValueOnce(page(PAGE)).mockResolvedValueOnce(meta(META));

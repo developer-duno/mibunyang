@@ -179,7 +179,9 @@ async function searchKakaoCategory(lat, lng, categoryCode, radius) {
  * data.go.kr 파일 다운로드 흐름 — atchFileId 는 연 1회 갱신될 때 바뀌므로 절대 하드코딩하지
  * 않고 매 실행 시 resolve 한다(세션497 지시 · 공용 `_datago-file.mjs`).
  *
- * 1) POST selectFileDataDownload.do 로 최신 atchFileId 를 얻는다.
+ * 1) POST selectFileDataDownload.do 로 `BUS_STOPS_PUBLIC_DATA_DETAIL_PK` 판의 atchFileId 를 얻는다.
+ *    ⚠️ 이 식별자는 새 판마다 바뀌는데 여기엔 박혀 있어 **그 판(20251031)의 번호**가 온다 — 최신 판이 아니다
+ *    (2026-12-26 실측 · 지금 판은 20261109). 최신 판은 `resolveLatestFile` 이 알아낸다.
  * 2) GET fileDownload.do 로 실제 CSV(EUC-KR) 를 받는다.
  *
  * @returns {Promise<{ atchFileId: string, fileDetailSn: string }>}

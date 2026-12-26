@@ -16,14 +16,16 @@ const BASE = "https://www.data.go.kr";
 const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
 /**
- * 안내 페이지 HTML 에서 지금 판의 식별자를 뽑는다. 못 찾으면 던진다.
+ * 안내 페이지 HTML 의 식별자 칸에서 지금 판의 식별자를 뽑는다. 못 찾거나 서로 다른 값이 둘 이상이면 던진다.
  * @param {string} html
  * @returns {string}
  */
 export function parseDetailPk(html) {
-  const hit = html.match(/name="publicDataDetailPk"\s+value="(uddi:[^"\s]+)"/);
-  if (!hit) throw new Error("data.go.kr 안내 페이지에서 publicDataDetailPk(uddi:…)를 못 찾음 — 화면 구조 변경 또는 오류 페이지");
-  return hit[1];
+  const found = new Set([...html.matchAll(/name="publicDataDetailPk"\s+value="(uddi:[^"\s]+)"/g)].map(m => m[1]));
+  if (found.size > 1) throw new Error(`data.go.kr 안내 페이지에 publicDataDetailPk 가 ${found.size}개 — 어느 것이 지금 판인지 알 수 없음: ${[...found].join(", ")}`);
+  const [detailPk] = found;
+  if (!detailPk) throw new Error("data.go.kr 안내 페이지에서 publicDataDetailPk(uddi:…)를 못 찾음 — 화면 구조 변경 또는 오류 페이지");
+  return detailPk;
 }
 
 /**
@@ -52,6 +54,10 @@ export async function resolveAtchFileId(publicDataPk, publicDataDetailPk) {
   const json = await res.json();
   if (!json?.status || !json?.atchFileId) {
     throw new Error(`atchFileId resolve 응답 이상: ${JSON.stringify(json).slice(0, 200)}`);
+  }
+  const gotPk = json.dataSetFileDetailInfo?.publicDataPk;
+  if (gotPk && String(gotPk) !== publicDataPk) {
+    throw new Error(`data.go.kr 응답이 다른 데이터셋(${gotPk}) — 물은 번호 ${publicDataPk}`);
   }
   return {
     atchFileId: json.atchFileId,

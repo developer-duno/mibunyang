@@ -220,6 +220,26 @@ async function* streamRows(url) {
   log("parse", `총 ${lineCount.toLocaleString()} 행 파싱 완료`);
 }
 
+// 저장 전 상식 검사의 선 — 2025·2026년 판 실측은 둘 다 252곳 · 중앙값 172만원/㎡.
+const MIN_SGGU = 200;
+const MEDIAN_RANGE = [50, 2000];
+
+/**
+ * 집계가 이상하면 던진다 — 새 판이 저절로 들어오므로, 모자라거나 단위가 바뀐 판이 「성공」으로 저장되지 않게.
+ * @param {Array<{ avgUnitPrice: number }>} aggregated
+ * @param {Set<string>} years CSV 에 나온 기준연도 글자(서로 다른 것)
+ * @returns {void}
+ */
+export function assertAggregate(aggregated, years) {
+  if (years.size > 1) throw new Error(`CSV 기준연도가 여러 가지(${[...years].join(", ")}) — 판이 섞인 파일이라 저장하지 않음`);
+  if (aggregated.length < MIN_SGGU) throw new Error(`시군구 ${aggregated.length}곳뿐(최소 ${MIN_SGGU}) — 모자란 파일이라 저장하지 않음`);
+  const sorted = aggregated.map(r => r.avgUnitPrice).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  if (!(median >= MEDIAN_RANGE[0] && median <= MEDIAN_RANGE[1])) {
+    throw new Error(`시군구 값의 중앙값 ${median.toFixed(1)}만원/㎡ 이 ${MEDIAN_RANGE.join("~")} 밖 — 금액 표기나 단위가 바뀌었는지 확인 필요, 저장하지 않음`);
+  }
+}
+
 /**
  * CSV 가 말하는 기준연도를 채택하되, 받은 파일이 낡았으면 실패시킨다 (세션 504).
  *
@@ -233,9 +253,8 @@ async function* streamRows(url) {
  */
 export function resolveTargetYear(csvBaseYear, currentYear) {
   if (csvBaseYear === null) {
-    // 못 읽었으면 옛 동작(현재 연도)으로 폴백하되 조용히 넘어가지는 않는다 — 헤더 변경 신호다.
-    logError("year", "CSV 에서 기준연도를 읽지 못했습니다 — 현재 연도로 폴백(헤더가 바뀌었는지 확인 필요)");
-    return currentYear;
+    // 현재 연도로 어림하면 옛 판이 새 연도로 저장된다.
+    throw new Error("CSV 에서 기준연도를 읽지 못했습니다 — 칸 값의 표기가 바뀌었는지 확인 필요, 저장하지 않음");
   }
   const lag = currentYear - csvBaseYear;
   if (lag >= 2) {
@@ -250,7 +269,7 @@ export function resolveTargetYear(csvBaseYear, currentYear) {
   return csvBaseYear;
 }
 
-async function main() {
+export async function main() {
   const dryRun = process.argv.includes("--dry-run");
   log("init", `공동주택공시가격 CSV 수집 시작 (data.go.kr ${PUBLIC_DATA_PK})`);
   const file = await resolveLatestFile(PUBLIC_DATA_PK);
@@ -263,7 +282,10 @@ async function main() {
   // (옛 주석은 "streaming 한계로 보류" 라 했지만 한계가 아니었다).
   /** @type {number | null} */
   let csvBaseYear = null;
+  /** @type {Set<string>} */
+  const years = new Set();
   for await (const row of streamRows(fileDownloadUrl(file))) {
+    if (years.size < 5) years.add(String(row["기준연도"] ?? "").trim()); // 5 = 오류 글에 보일 만큼만
     if (csvBaseYear === null) {
       const y = Number(String(row["기준연도"] ?? "").trim());
       if (Number.isInteger(y) && y >= 2000 && y <= 2100) csvBaseYear = y;
@@ -300,7 +322,7 @@ async function main() {
   // 2026년에 돌리면 recorded_at 이 2026-01-01 로 찍혀 **1년 미래로 라벨**됐다 — 시계열이 통째로 어긋난다.
   const targetYear = resolveTargetYear(csvBaseYear, new Date().getFullYear());
   const recordedAt = `${targetYear}-01-01`;  // 공시기준일은 매년 1월 1일
-  log("calc", `기준연도 ${targetYear} (CSV 기준연도 ${csvBaseYear ?? "미확인"}) → recorded_at=${recordedAt}`);
+  log("calc", `기준연도 ${targetYear} (CSV 기준연도 ${csvBaseYear}) → recorded_at=${recordedAt}`);
 
   if (dryRun) {
     log("dry-run", "미리보기 모드 — DB 미저장");
@@ -310,8 +332,9 @@ async function main() {
       const sm = Math.round(r.avgUnitPrice);
       console.log(`  ${r.region} ${r.gu}: ${sm.toLocaleString()} 만원/㎡ (sample ${r.sampleCount.toLocaleString()}건)`);
     }
-    return;
   }
+  assertAggregate(aggregated, years); // 미리보기 뒤 — 걸려도 숫자는 볼 수 있게
+  if (dryRun) return;
 
   const sb = getSupabase();
   const rpt = createReporter("housing-price");
