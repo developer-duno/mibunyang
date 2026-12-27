@@ -7,7 +7,6 @@
 const ALLOWED_ORIGINS = new Set([
   "https://www.xn--hg3bi2ac4o1ig57cnoa.com",
   "https://xn--hg3bi2ac4o1ig57cnoa.com",
-  "https://mibunyang.vercel.app",
   "http://localhost:5173",
 ]);
 const CALLBACK_PATH = "/oauth/kakao/callback";

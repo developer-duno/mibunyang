@@ -21,10 +21,10 @@ const TEMPLATE = [
   `<meta name="description" content="전국 미분양 아파트를 6개 카테고리 41개 지표로 비교 분석" />`,
   `<meta property="og:title" content="미분양 비교 엔진 v3.0" />`,
   `<meta property="og:description" content="전국 미분양 아파트를 6개 카테고리 41개 지표로 비교 분석" />`,
-  `<meta property="og:url" content="https://www.xn--hg3bi2ac4o1ig57cnoa.com/" />`,
+  `<meta property="og:url" content="https://xn--hg3bi2ac4o1ig57cnoa.com/" />`,
   `<meta name="twitter:title" content="미분양 비교 엔진 v3.0" />`,
   `<meta name="twitter:description" content="전국 미분양 아파트를 6개 카테고리 41개 지표로 비교 분석" />`,
-  `<link rel="canonical" href="https://www.xn--hg3bi2ac4o1ig57cnoa.com/" />`,
+  `<link rel="canonical" href="https://xn--hg3bi2ac4o1ig57cnoa.com/" />`,
   `<title>미분양 비교 엔진 v3.0</title>`,
   `</head><body><div id="root" class="notranslate"></div></body></html>`,
 ].join("\n");
@@ -65,13 +65,13 @@ describe("buildAptHtml — 단지마다 제 canonical·제목·본문", () => {
 
   it("canonical 이 그 단지 주소다 (루트가 아니라)", () => {
     expect(html).toContain(
-      `<link rel="canonical" href="https://www.xn--hg3bi2ac4o1ig57cnoa.com/apt/ah-2020910001" />`,
+      `<link rel="canonical" href="https://xn--hg3bi2ac4o1ig57cnoa.com/apt/ah-2020910001" />`,
     );
-    expect(html).not.toContain(`<link rel="canonical" href="https://www.xn--hg3bi2ac4o1ig57cnoa.com/" />`);
+    expect(html).not.toContain(`<link rel="canonical" href="https://xn--hg3bi2ac4o1ig57cnoa.com/" />`);
   });
 
   it("og:url 도 그 단지 주소다 (카톡·페북 공유)", () => {
-    expect(html).toContain(`content="https://www.xn--hg3bi2ac4o1ig57cnoa.com/apt/ah-2020910001"`);
+    expect(html).toContain(`content="https://xn--hg3bi2ac4o1ig57cnoa.com/apt/ah-2020910001"`);
   });
 
   it("제목이 화면(DetailModal)이 만드는 것과 글자 그대로 같다", () => {
@@ -120,10 +120,10 @@ describe("buildUpcomingHtml — /upcoming 정적 페이지 프리렌더", () => 
 
   it("canonical 과 og:url 이 /upcoming 주소다", () => {
     expect(html).toContain(
-      `<link rel="canonical" href="https://www.xn--hg3bi2ac4o1ig57cnoa.com/upcoming" />`,
+      `<link rel="canonical" href="https://xn--hg3bi2ac4o1ig57cnoa.com/upcoming" />`,
     );
     expect(html).toContain(
-      `<meta property="og:url" content="https://www.xn--hg3bi2ac4o1ig57cnoa.com/upcoming" />`,
+      `<meta property="og:url" content="https://xn--hg3bi2ac4o1ig57cnoa.com/upcoming" />`,
     );
   });
 
@@ -216,7 +216,7 @@ describe("/upcoming 정적 단지 목록 (2u 세션 550)", () => {
 });
 
 describe("buildSitemaps · buildSitemapIndex — 묶음 색인 + 세 묶음으로 단지를 구글이 발견할 수 있게(2u 세션 550)", () => {
-  const O = "https://www.xn--hg3bi2ac4o1ig57cnoa.com";
+  const O = "https://xn--hg3bi2ac4o1ig57cnoa.com";
   const hubs = [
     { loc: `${O}/region/%EC%84%9C%EC%9A%B8`, pri: "0.7" },
     { loc: `${O}/region/%EC%84%9C%EC%9A%B8/%EA%B5%AC%EB%A1%9C%EA%B5%AC`, pri: "0.6" },
@@ -363,7 +363,7 @@ describe("buildAptHtml — JSON-LD", () => {
     expect(ld["@context"]).toBe("https://schema.org");
     expect(ld["@type"]).toBe("ApartmentComplex");
     expect(ld.name).toBe(APT.name);
-    expect(ld.url).toBe("https://www.xn--hg3bi2ac4o1ig57cnoa.com/apt/ah-2020910001");
+    expect(ld.url).toBe("https://xn--hg3bi2ac4o1ig57cnoa.com/apt/ah-2020910001");
     expect(ld.address).toEqual({
       "@type": "PostalAddress",
       addressCountry: "KR",

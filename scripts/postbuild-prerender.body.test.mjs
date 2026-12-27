@@ -18,7 +18,7 @@ import { buildAptHtml, buildAptPages, buildHomeSkeleton, buildUpcomingHtml, buil
 import { buildListData, buildDetailBuckets, detailBucketName } from "./static-outputs.mjs";
 import { SOURCE_TEXT, buildAptSections } from "../src/utils/aptStaticBody.mjs";
 
-const ORIGIN = "https://www.xn--hg3bi2ac4o1ig57cnoa.com";
+const ORIGIN = "https://xn--hg3bi2ac4o1ig57cnoa.com";
 const TEMPLATE = [
   `<!DOCTYPE html><html lang="ko"><head>`,
   `<meta name="description" content="홈 설명" />`,

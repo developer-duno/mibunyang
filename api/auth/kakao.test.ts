@@ -78,6 +78,22 @@ describe("auth/kakao handler", () => {
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
+  // mibunyang.vercel.app 은 남의 사이트다 — 그 주소로 돌아가는 로그인은 받지 않는다(2u 세션584)
+  it("남의 사이트 mibunyang.vercel.app 은 400, 우리 두 주소는 통과한다", async () => {
+    const statusFor = async (origin: string) => {
+      const res = makeRes();
+      await handler({
+        method: "POST",
+        body: { code: VALID_BODY.code, redirect_uri: `${origin}/oauth/kakao/callback` },
+        headers: {},
+      }, res);
+      return res.status.mock.calls[0]?.[0];
+    };
+    expect(await statusFor("https://mibunyang.vercel.app")).toBe(400);
+    expect(await statusFor("https://xn--hg3bi2ac4o1ig57cnoa.com")).not.toBe(400);
+    expect(await statusFor("https://www.xn--hg3bi2ac4o1ig57cnoa.com")).not.toBe(400);
+  });
+
   it("allows redirect_uri origins configured by KAKAO_ALLOWED_ORIGINS", async () => {
     process.env.KAKAO_ALLOWED_ORIGINS = "https://preview.example.com, https://staging.example.com";
     mockKakaoFetch();

@@ -320,7 +320,7 @@ describe("㉔-d VIEW hidden = 목록 JSON hidden(세션693 PR-4b (f))", () => {
     const h = await fetchGovlistHiddenInputs({ sb: fakeSb(tables), fetchImpl: okFetch });
     expect(h).toEqual({ viewHidden: 1, rawAsOf: ["2026-09-30"], live: { fetchedAt: "2026-12-08T18:05:00Z", listHidden: 1 }, liveError: null });
     expect(urls).toEqual([GOVLIST_LIVE_META_URL, GOVLIST_LIVE_LIST_URL]);
-    expect(GOVLIST_LIVE_LIST_URL).toMatch(/^https:\/\/www\./);
+    expect(GOVLIST_LIVE_LIST_URL).toMatch(/^https:\/\/xn--hg3bi2ac4o1ig57cnoa\.com\//);
     const bad = await fetchGovlistHiddenInputs({ sb: fakeSb(tables), fetchImpl: /** @type {any} */ (async () => new Response("x", { status: 502 })) });
     expect(bad.live).toBeNull();
     expect(bad.liveError).toMatch(/HTTP 502/);

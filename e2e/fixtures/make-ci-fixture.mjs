@@ -26,7 +26,7 @@
 import { writeFileSync } from "node:fs";
 import { bucketOf, detailBucketName } from "../../src/utils/bucketHash.mjs";
 
-const ORIGIN = "https://www.xn--hg3bi2ac4o1ig57cnoa.com"; // 미분양아파트.com (운영)
+const ORIGIN = "https://xn--hg3bi2ac4o1ig57cnoa.com"; // 미분양아파트.com (운영)
 const PICK = 8;
 const MAX_BYTES = 300 * 1024;
 const JUDGED = new Set(["complex", "dong_peer"]);

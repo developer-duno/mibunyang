@@ -39,7 +39,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const DIST = resolve(__dirname, "..", "dist");
 
 /** 운영 도메인 (index.html 의 canonical·og:url 과 같아야 한다) */
-const ORIGIN = "https://www.xn--hg3bi2ac4o1ig57cnoa.com";
+const ORIGIN = "https://xn--hg3bi2ac4o1ig57cnoa.com";
 
 // 봇이 읽을 홈 화면 정적 골격. 사용자 화면엔 React 가 교체하므로 미노출.
 // aria-hidden 불필요(React 가 즉시 비움). 화면에 실제 노출되는 정보만 담아 cloaking 회피.

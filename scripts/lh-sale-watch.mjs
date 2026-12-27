@@ -47,7 +47,7 @@ import { sendTelegram } from "./notify-telegram.mjs";
 /** @typedef {{ text: string, entities: BoldEntity[] }} Message */
 
 const PHASE = "lh-sale-watch";
-export const SALES_URL = "https://www.xn--hg3bi2ac4o1ig57cnoa.com/api/lh/sales";
+export const SALES_URL = "https://xn--hg3bi2ac4o1ig57cnoa.com/api/lh/sales";
 export const STATE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".lh-sale-watch-state.json");
 /** 이만큼 잇달아 안 보여야 종료 */
 export const END_AFTER = 2;

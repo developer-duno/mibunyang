@@ -289,7 +289,7 @@ describe("㉓ 운영 조회 함수(fetchSeoThinLive) — 가짜 fetch 로", () =
     const r = await fetchSeoThinLive();
     expect(r).toEqual({ status: 200, text: OK_BODY });
     expect(calls).toHaveLength(1);
-    expect(calls[0][0]).toBe("https://www.xn--hg3bi2ac4o1ig57cnoa.com/data/seo-thin.json");
+    expect(calls[0][0]).toBe("https://xn--hg3bi2ac4o1ig57cnoa.com/data/seo-thin.json");
     expect(calls[0][1].signal).toBeInstanceOf(AbortSignal);
     expect(checkSeoThin(r.status, r.text)).toEqual([]);
   });

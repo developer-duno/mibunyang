@@ -4,6 +4,7 @@ import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
 import App from "@/App";
 import { stripUrlBeforeSend } from "@/lib/analytics";
+import { moveStorageFromWww } from "@/lib/moveStorageFromWww";
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -55,6 +56,8 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Root element #root not found");
+
+moveStorageFromWww();
 
 ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>
