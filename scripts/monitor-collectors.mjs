@@ -1329,7 +1329,7 @@ export async function fetchPriceHistorySliceCounts(sb = getSupabase()) {
 
 // ── ㉓ 검색 제외 안전선 (세션668 PR-S1) ─────────────────────────────────────
 /** ㉓ 운영 기록 파일 — postbuild-prerender 가 매 빌드 dist/data/seo-thin.json 에 쓴다. */
-export const SEO_THIN_URL = "https://www.xn--hg3bi2ac4o1ig57cnoa.com/data/seo-thin.json";
+export const SEO_THIN_URL = "https://xn--hg3bi2ac4o1ig57cnoa.com/data/seo-thin.json";
 /** ㉓ 이슈 collector — 기록을 쓰는 빌드 단계 이름. */
 const SEO_THIN_COLLECTOR = "postbuild-prerender";
 
@@ -1780,9 +1780,9 @@ export function checkGovlistMatch(runs) {
   return issues;
 }
 
-/** ㉔-d 라이브 정적 자료 주소(맨 도메인은 307 → www). */
-export const GOVLIST_LIVE_META_URL = "https://www.xn--hg3bi2ac4o1ig57cnoa.com/data/meta.json";
-export const GOVLIST_LIVE_LIST_URL = "https://www.xn--hg3bi2ac4o1ig57cnoa.com/data/apartments-list.json";
+/** ㉔-d 라이브 정적 자료 주소(대표 주소 — 2u 세션584 부터 www 아님). */
+export const GOVLIST_LIVE_META_URL = "https://xn--hg3bi2ac4o1ig57cnoa.com/data/meta.json";
+export const GOVLIST_LIVE_LIST_URL = "https://xn--hg3bi2ac4o1ig57cnoa.com/data/apartments-list.json";
 
 /**
  * @typedef {{ viewHidden: number, rawAsOf: string[], live: { fetchedAt: string | null, listHidden: number } | null, liveError?: string | null }} GovlistHiddenInputs

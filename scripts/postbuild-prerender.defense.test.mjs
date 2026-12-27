@@ -26,10 +26,10 @@ const TEMPLATE = [
   `<meta name="description" content="전국 미분양 아파트를 6개 카테고리 41개 지표로 비교 분석" />`,
   `<meta property="og:title" content="미분양 비교 엔진 v3.0" />`,
   `<meta property="og:description" content="전국 미분양 아파트를 6개 카테고리 41개 지표로 비교 분석" />`,
-  `<meta property="og:url" content="https://www.xn--hg3bi2ac4o1ig57cnoa.com/" />`,
+  `<meta property="og:url" content="https://xn--hg3bi2ac4o1ig57cnoa.com/" />`,
   `<meta name="twitter:title" content="미분양 비교 엔진 v3.0" />`,
   `<meta name="twitter:description" content="전국 미분양 아파트를 6개 카테고리 41개 지표로 비교 분석" />`,
-  `<link rel="canonical" href="https://www.xn--hg3bi2ac4o1ig57cnoa.com/" />`,
+  `<link rel="canonical" href="https://xn--hg3bi2ac4o1ig57cnoa.com/" />`,
   `<title>미분양 비교 엔진 v3.0</title>`,
   `</head><body><div id="root" class="notranslate"></div></body></html>`,
 ].join("\n");
@@ -80,8 +80,8 @@ describe("C1 단지별 방어 — 한 곳이 던져도 나머지는 정상 장, 
     const normal = buildAptHtml(TEMPLATE, list[1], { details: D([list[1]]) });
     expect(pick(html, "title")).toBe(pick(normal, "title"));
     expect(pick(html, "title")).toBe("단지bad (서울 강서구) 분양가·미분양 | 미분양 비교");
-    expect(html).toContain(`<link rel="canonical" href="https://www.xn--hg3bi2ac4o1ig57cnoa.com/apt/bad" />`);
-    expect(html).toContain(`<meta property="og:url" content="https://www.xn--hg3bi2ac4o1ig57cnoa.com/apt/bad" />`);
+    expect(html).toContain(`<link rel="canonical" href="https://xn--hg3bi2ac4o1ig57cnoa.com/apt/bad" />`);
+    expect(html).toContain(`<meta property="og:url" content="https://xn--hg3bi2ac4o1ig57cnoa.com/apt/bad" />`);
     expect(html).toContain(`<meta name="description" content="단지bad (서울 강서구) 분양가·미분양 정보." />`);
     expect(html).toContain(`<meta name="twitter:title" content="단지bad (서울 강서구) 분양가·미분양 | 미분양 비교" />`);
     expect(html).not.toContain("미분양 비교 엔진 v3.0");

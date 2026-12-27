@@ -17,4 +17,4 @@ User-agent: SemrushBot
 User-agent: SERankingBacklinksBot
 Disallow: /
 
-Sitemap: https://www.xn--hg3bi2ac4o1ig57cnoa.com/sitemap.xml
+Sitemap: https://xn--hg3bi2ac4o1ig57cnoa.com/sitemap.xml

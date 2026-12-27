@@ -28,7 +28,7 @@ import { SIDO_LIST as APP_SIDO_LIST, buildRegionPath, parseRegionPath } from "..
 import { fmtPrice, fmtMoveIn } from "../src/lib/format.ts";
 import { FIELD_META } from "../src/constants/fieldMeta.ts";
 
-const ORIGIN = "https://www.xn--hg3bi2ac4o1ig57cnoa.com";
+const ORIGIN = "https://xn--hg3bi2ac4o1ig57cnoa.com";
 const TEMPLATE = [
   `<!DOCTYPE html><html lang="ko"><head>`,
   `<meta name="description" content="홈 설명" />`,

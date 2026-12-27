@@ -13,7 +13,7 @@ import { buildAptHtml, buildAptPages, buildRegionPages, nearbyBlockHtml, regionH
 import { buildNearbyBlock, createNearbyIndex } from "../src/utils/nearbyComplexes.mjs";
 import { REGION_HUB_RULES } from "../src/lib/regionPath.ts";
 
-const ORIGIN = "https://www.xn--hg3bi2ac4o1ig57cnoa.com";
+const ORIGIN = "https://xn--hg3bi2ac4o1ig57cnoa.com";
 const TEMPLATE = [
   `<!DOCTYPE html><html lang="ko"><head>`,
   `<meta name="description" content="홈 설명" />`,

@@ -95,7 +95,7 @@ describe("robots.txt", () => {
     expect(blocked.sort()).toEqual(BLOCKED.map((b) => b.toLowerCase()).sort());
   });
 
-  it("사이트맵 주소가 www 정식 주소다", () => {
-    expect(TEXT).toMatch(/^Sitemap: https:\/\/www\.xn--hg3bi2ac4o1ig57cnoa\.com\/sitemap\.xml$/m);
+  it("사이트맵 주소가 대표 주소다(www 아님)", () => {
+    expect(TEXT).toMatch(/^Sitemap: https:\/\/xn--hg3bi2ac4o1ig57cnoa\.com\/sitemap\.xml$/m);
   });
 });
