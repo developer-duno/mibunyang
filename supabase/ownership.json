@@ -412,6 +412,10 @@
     "permission_baseline_item": {
       "owner": "mibunyang"
     },
+    "policy_news": {
+      "owner": "2u",
+      "note": "2u 소유(V078, 2026-12 세션582 부동산 새 소식) · 정부 게시판(국토부·금융위·국세청·행안부·재경부·금감원)의 부동산·대출·세금 글 제목·기관·게시일·원문 주소·종류·공고 번호·지역만 저장(내용은 담지 않음). crawler/service_policy_news.py 가 upsert. 미분양은 읽지 않음. RLS 켬·정책 0·service_role SELECT 만."
+    },
     "presale_schedule_official": {
       "owner": "mibunyang",
       "readers": [
@@ -1425,6 +1429,11 @@
       },
       "backend/crawler/service_official_price.py": {
         "complex_official_prices": [
+          "*"
+        ]
+      },
+      "backend/crawler/service_policy_news.py": {
+        "policy_news": [
           "*"
         ]
       },
