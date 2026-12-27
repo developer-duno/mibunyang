@@ -7,7 +7,7 @@
   },
   "redirects": [
     {
-      "source": "/:path((?!api/|data/|move-storage\\.html$|move-storage\\.js$).*)",
+      "source": "/:path((?!api/|data/|geo/|move-storage\\.html$|move-storage\\.js$).*)",
       "has": [{ "type": "host", "value": "www.xn--hg3bi2ac4o1ig57cnoa.com" }],
       "destination": "https://xn--hg3bi2ac4o1ig57cnoa.com/:path*",
       "permanent": true

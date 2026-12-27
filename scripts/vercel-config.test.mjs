@@ -39,15 +39,24 @@ describe("vercel.json — www 넘기기", () => {
     expect(redirect.permanent).toBe(true);
   });
 
-  it.each(["/", "/apt/ah-1", "/region/%EB%8C%80%EC%A0%84/%EC%A4%91%EA%B5%AC", "/oauth/kakao/callback", "/sitemap.xml", "/database", "/move-storage.htmlx"])(
+  it.each(["/", "/apt/ah-1", "/region/%EB%8C%80%EC%A0%84/%EC%A4%91%EA%B5%AC", "/oauth/kakao/callback", "/sitemap.xml", "/database", "/geometry", "/move-storage.htmlx"])(
     "%s 는 같은 경로로 넘긴다",
     (path) => expect(redirectOf(path)).toBe(`${APEX}${path}`),
   );
 
-  it.each(["/api/upcoming", "/api/auth/verify", "/data/meta.json", "/data/detail/1.json", "/move-storage.html", "/move-storage.js"])(
+  it.each(["/api/upcoming", "/api/auth/verify", "/data/meta.json", "/data/detail/1.json", "/geo/sido.geojson", "/move-storage.html", "/move-storage.js"])(
     "%s 는 www 가 그대로 답한다",
     (path) => expect(redirectOf(path)).toBeNull(),
   );
+});
+
+describe("index.html — 검색 정식 주소", () => {
+  it("canonical 과 og:url 이 대표 주소다", () => {
+    const html = readFileSync("index.html", "utf8");
+    expect(html).toMatch(new RegExp(`<link rel="canonical" href="${APEX}/?"`));
+    expect(html).toMatch(new RegExp(`<meta property="og:url" content="${APEX}/?"`));
+    expect(html).not.toContain(WWW);
+  });
 });
 
 describe("vercel.json — 보안 헤더", () => {

@@ -71,6 +71,24 @@ describe("moveStorageFromWww — www 저장값을 새 주소로 옮기기", () =
     vi.unstubAllGlobals();
   });
 
+  it("첫 화면(main.tsx)이 화면을 그리기 전에 부른다", () => {
+    const main = readFileSync("src/main.tsx", "utf8");
+    const call = main.search(/^moveStorageFromWww\(\);/m);
+    expect(call).toBeGreaterThan(-1);
+    expect(call).toBeLessThan(main.indexOf("createRoot("));
+  });
+
+  it("옮긴 값은 새로 고치기 전에 떠 있는 화면에도 알린다 — 옛 화면이 빈 목록으로 덮어쓰지 않게", () => {
+    const heard: string[] = [];
+    const listen = (e: StorageEvent) => heard.push(`${e.key}=${e.newValue}`);
+    window.addEventListener("storage", listen);
+    reload.mockImplementation(() => heard.push("새로 고침"));
+    const favs = JSON.stringify({ "ah-1": fav("메모") });
+    visit({ mibunyang_fav: favs });
+    window.removeEventListener("storage", listen);
+    expect(heard).toEqual([`mibunyang_fav=${favs}`, "새로 고침"]);
+  });
+
   it("새 손님 — 옮길 것이 없으면 새로 고치지 않고, 다음부터는 묻지도 않는다", () => {
     visit({ mibunyang_fav: "{}", mibunyang_comp: "[]" });
     expect(reload).not.toHaveBeenCalled();

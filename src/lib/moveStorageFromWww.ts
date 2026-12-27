@@ -67,6 +67,8 @@ function saveOthers(values: Values, existing: Set<string>): boolean {
       const next = key === FAV_KEY ? mergeFavorites(current, value) : existing.has(key) ? null : value;
       if (next === null || next === current) continue;
       localStorage.setItem(key, next);
+      // 새로 고친 화면이 올 때까지 살아 있는 옛 화면이 빈 목록으로 덮어쓰지 않게, 듣고 있는 훅에 새 값을 알린다
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: next }));
       changed = true;
     } catch {
       /* 저장소가 가득 참 — 이 값만 건너뛴다 */
