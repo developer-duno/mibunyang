@@ -27,6 +27,7 @@ paths:
 
 | 일 | 수집기 | 게이트 |
 |----|--------|--------|
+| **매일 맨 앞** | **collect-applyhome-seed** → **geocode-missing** → **reverse-geocode** | 2u 세션585 신규(옛 GitHub `collect-applyhome.yml` 의 새 단지 등록 단계 · `collect-naver-listings.yml`·`backfill-new-apartments.yml` 의 좌표·주소 단계 — GitHub 러너의 카카오 연결이 자주 끊겨 이전 · **여기만** 돈다). 표 맨 앞 = 6일 실거래(74~120분)보다 먼저 · 경쟁률(GitHub 11:30)보다 먼저 · 강제 상한 7분·5분·2분(`timeoutMin`) · 러너 `--dry-run` 은 건너뜀 · 감시 ⑤ **3일**(`applyhome-seed`·`geocode`·`reverse-geocode` — 맥이 옛 코드로 돌면 이 기한만이 알린다 · 할 일 0건인 날도 행이 남음). 실거래 날(6일)과 분기 15일(건축물대장)을 뺀 날의 최악 합 119분 · 그 두 날은 러너 한도 120분을 넘을 수 있다(맥 한도 올리기는 따로) |
 | 2 | housing-supply-ratio | - |
 | 3 | **collect-emergency** | 세션525 신규 — 옛 cron `0 16 2 * *`(UTC 2일)은 **KST 3일**. B552657(국립중앙의료원)도 해외 IP 차단 |
 | 5 | **population → population-sex-age** | 세션550 신규 — 옛 cron `0 20 5 * *`(UTC 5일)은 **KST 6일**이지만 **일부러 5일**. `regions` **행 생성자**라 후행(6·7·8일)보다 앞이어야 한다([[regions-multicollector-recorded-at-lag]]). 대상 월은 일(day)을 안 봐서 5일↔6일이 같은 달(`population.mjs:589`) |
@@ -44,7 +45,7 @@ paths:
 | 18 | jeonse-price-index | - |
 | 20 | **naver-devplan** `--kinds=road,rail,station,jigu` | 네이버 4종만 (V-WORLD 축 제외 — 전량은 ~7.5h·중간 체크포인트 없음) · **2026-12-26~ 꺼짐**(건너뜀 = 실패 아님 — 아래 「네이버 매물 창구 스위치」) |
 | 21 | **lhzone-status** | 세션522 신규 (택지정보시스템 → dev_plans.progression_step) — 요약표 누락분 세션533 보충 |
-| **매주 화** | **sgis-map-emd** | 세션614 신규(`dow: 2`) — 단지 좌표 → SGIS 행정동 코드(`apartments.sgis_emd_cd`, 빈칸만). 월요일 청약홈 seed 다음 날. 첫 회차(≈2,6xx콜)는 `--dry-run --impact-out` 전이표 승인 뒤 사람이 `--first-run --expect-ok=N` 으로(그 전 화요일 실행은 관문에 걸려 쓰기 0 · 감시 ⑱) · 감시 ⑤ 14일 |
+| **매주 화** | **sgis-map-emd** | 세션614 신규(`dow: 2`) — 단지 좌표 → SGIS 행정동 코드(`apartments.sgis_emd_cd`, 빈칸만). 청약홈 등록은 매일(표 맨 앞)이라 그날 넣은 단지도 든다. 첫 회차(≈2,6xx콜)는 `--dry-run --impact-out` 전이표 승인 뒤 사람이 `--first-run --expect-ok=N` 으로(그 전 화요일 실행은 관문에 걸려 쓰기 0 · 감시 ⑱) · 감시 ⑤ 14일 |
 | **매주 화·금** | **transport-tago** `--budget-min=30` → **infra-kakao** | 2u 세션570 신규(옛 GitHub `collect-naver-listings-incremental.yml` 의 두 단계 — 카카오·버스 파일 연결이 자주 끊겨 이전 · 2026-12-22 부터 **여기만** 돈다 · 학교는 열쇠가 없어 GitHub 에 남음). 매일 대기질 **뒤**(표 맨 끝) · 강제 상한 35분·20분(`timeoutMin`) · 러너 `--dry-run` 은 건너뜀(수집기 dry-run 도 카카오를 부른다) · 감시 ⑤ 14일 |
 | **매일** | **air-quality** `--station-only` → **air-annual-attach** `--apply` | 세션519 신규(옛 cron `0 15 * * 1`(UTC 월) = KST 화요일) · 세션603 부터 `--station-only`(실시간 멈춤 — 측정소 좌표 1회로 측정소 배정만) · **세션605 부터 매일**(`daily: true` 항목, 사장님 결정 "새 단지 공백 7~14일 → 하루" · 첫 실제 쓰기 10/08 05:30 · 쓰기는 바뀐 행만) — attach 는 반드시 air **뒤** |
 
@@ -88,7 +89,7 @@ monitor NULL 급증 경보가 영구화되고 있었다. **처방은 감시를 �
 만드는 쪽**이었다 — 러너 매월 8일 편입 + 양쪽 예외 목록에서 제거.
 즉 이 표의 자격은 "외부 API 를 쓰는가" 가 아니라 **"한국 IP 나 정기 실행이 필요한가"** 다.
 
-감시: GH run 이 없으므로 monitor ⑤ `EXTERNAL_API_COLLECTORS` 신선도(일일·주간 14일/월간 38일/분기 100일)가 유일한 미발화 알림 — 세션 515 에 `trades`·`molit-building`·`molit-units` 3건, 세션 517 에 `naver-devplan` 1건 신규 등재(`maintenance`·`building-hub` 는 기존 항목 유지). KOSIS 수집기 10종 전부 실패 시 `collector_runs` 에 `status=failure` 행 기록 (PR #97·#99 하드닝 — throw·early-return 전 경로).
+감시: GH run 이 없으므로 monitor ⑤ `EXTERNAL_API_COLLECTORS` 신선도(일일·주간 14일/월간 38일/분기 100일 · 매일 맨 앞 셋과 대기질은 3일)가 유일한 미발화 알림 — 세션 515 에 `trades`·`molit-building`·`molit-units` 3건, 세션 517 에 `naver-devplan` 1건 신규 등재(`maintenance`·`building-hub` 는 기존 항목 유지). KOSIS 수집기 10종 전부 실패 시 `collector_runs` 에 `status=failure` 행 기록 (PR #97·#99 하드닝 — throw·early-return 전 경로).
 
 ---
 
@@ -141,7 +142,7 @@ KOSIS(월간 일자 디스패치)와 달리 childcare 는 3종을 한 번에 실
 - 손 실행 `.sh` 는 스위치를 안 본다(1단계 실패 = 멈춤).
 
 **세션518 — 실패 원인이 남는다 (로그 리다이렉션)**: 스케줄러 작업 `MibunyangNaverCollect` 는
-`Command=F:\mibunyang\scripts\run-naver-local.bat` 를 **인자 없이** 부른다(실측). 즉 stdout/stderr 가
+`Command=F:\mibunyang\scripts\run-naver-local.bat` 를 **인자 없이** 부른다(실측 · 2026-12-29 에도 꺼 둔 예약 작업 넷은 옛 `F:` 를 가리킨다 — 다시 켜려면 켜기 전에 `D:` 의 `register-*.ps1` 로 재등록). 즉 stdout/stderr 가
 갈 곳이 없어 사라졌고, 단계가 죽어도 로그엔 `ERROR: X.mjs failed` 한 줄만 남았다 —
 **2026-08-14 2단계 실패는 그래서 원인을 영영 못 밝힌다**(3~6단계가 통째로 스킵돼 `naver-presale`·
 `molit-units` 가 7일 stale). 각 단계에 `>> "%LOG%" 2>&1` 을 붙여 해소.
@@ -167,7 +168,7 @@ KOSIS(월간 일자 디스패치)와 달리 childcare 는 3종을 한 번에 실
 - **중복 실행 방지 (filelock)**: `naver-collect.py` `__main__` 이 `FileLock(ROOT/.naver-collect.lock, timeout=0)` 획득. 이미 돌면 즉시 `sys.exit(0)`(겹침은 실패 아님). 손으로 여러 번 실행해도 2번째부터 종료 = 좀비 더미 방지(같은 IP 다중 수집기 → 네이버 rate-limit 경합 stall 사고 정정). `requirements.txt` filelock, `.gitignore` `.naver-collect.lock`.
 - **resume (이어하기)**: `main()` 이 이미 `last_seen_at` 찍힌 complex_no(done_cx)를 `SB.select("articles",...)` 로 조회 → 매물·시세 루프 `if cn in done_cx: continue`. 스케줄러 재시도 시 이어서 돎. **창 = 최근 7일**(`naver-collect.py` L295 `since=now-timedelta(days=7)`) — 세션470 당시엔 "오늘"이었으나 **세션493 에서 7일로 확대**(아래 세션493 표 `resume 창` 행 참조). 따라서 날짜가 바뀌어도 7일 내 수집분은 계속 스킵되고, 시간예산이 아직 못 받은 단지로 간다. `--no-resume` 강제 전체. dry-run/조회실패 시 비활성(fail-open). 저장·조회 **UTC 통일**(`datetime.now(timezone.utc)`, 세션495 — 이전 naive KST 는 자매 레포 UTC writer 와 같은 컬럼에서 9시간 어긋났음). 세션338 schools `buildEnrichedIds` 답습. ⚠️ 세션495부터 **로컬 체크포인트 `.naver-collect-state.json` 병용** — 매물 0건 단지·7일 초과 방문 이력은 DB 스탬프에 안 남아 이 파일이 담당(유실 시 사고 아님 — 첫 사이클 순서만 재시작).
 - **UTF-8 stdout 강제**: `sys.stdout.reconfigure("utf-8")` — cp949 콘솔 한글 print UnicodeEncodeError 방지(배치 chcp 65001 의존 제거).
-- **스케줄러 재시도**: `register-naver-task.ps1` `New-ScheduledTaskSettingsSet` 에 `-RestartCount 2 -RestartInterval 10분 -MultipleInstances IgnoreNew`(실패 시 10분 뒤 ×2, 절대 겹침 없음). filelock 이 손실행까지 막는 2중 안전망. **재등록 완료**(2026-08-06, 실측 `ExecutionTimeLimit=PT4H`): `powershell -ExecutionPolicy Bypass -File F:\mibunyang\scripts\register-naver-task.ps1`(전체경로, `$PSScriptRoot` 기준). ⚠️ **관리자 PowerShell 필요** — 일반 셸에서 실행하면 `0x80070005`(액세스 거부)로 등록이 거부된다.
+- **스케줄러 재시도**: `register-naver-task.ps1` `New-ScheduledTaskSettingsSet` 에 `-RestartCount 2 -RestartInterval 10분 -MultipleInstances IgnoreNew`(실패 시 10분 뒤 ×2, 절대 겹침 없음). filelock 이 손실행까지 막는 2중 안전망. **재등록 완료**(2026-08-06, 실측 `ExecutionTimeLimit=PT4H`): `powershell -ExecutionPolicy Bypass -File D:\mibunyang\scripts\register-naver-task.ps1`(전체경로, `$PSScriptRoot` 기준). ⚠️ **관리자 PowerShell 필요** — 일반 셸에서 실행하면 `0x80070005`(액세스 거부)로 등록이 거부된다.
 - **⚠️ `run-naver-local.bat` 은 반드시 CRLF + ASCII**: `.gitattributes *.bat text eol=crlf` 로 checkout 시 CRLF 복원되나 Write 툴 직생성은 LF 잔존 → cmd 오파싱(한글 :: 주석 + chcp 65001 악화)으로 스케줄러 발화 실패. 편집 후 CRLF·pureLF0 실측 의무(세션400·470 2회 재발). run-naver-local.sh(bash)는 정상, .bat 만 취약.
 
 **세션493 1단계 시간 초과 → 2~6단계 굶주림 정정 (매칭 필터·시간예산·resume 7일·제한 4h)**:

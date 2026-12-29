@@ -32,7 +32,7 @@
  *   시도 불일치로 안 쓴 단지가 있으면 `SGIS_SIDO_MISMATCH=<N>`(status 는 그대로) — 상수·파서는 _shared.mjs.
  *   단 `SIDO_MISMATCH_ALLOWLIST` 에 등재된 단지가 명단에 적힌 시도 코드로 답한 불일치는 이 숫자에 안 센다(여전히 쓰지 않음 · 세션654 사장님 결정).
  *
- * 외부 호출: 인증 1 + 대조군 1 + 대상 수(첫 회차 ≈ 2,6xx · 그 뒤 주당 새 단지 수). 호출 사이 0.2초.
+ * 외부 호출: 인증 1 + 대조군 1(SGIS 서버 처리 오류 `errCd=-1` 이면 5초씩 쉬며 최대 3번 더 — 2u 세션585) + 대상 수(첫 회차 ≈ 2,6xx · 그 뒤 주당 새 단지 수). 호출 사이 0.2초.
  *   관문에 걸린 실행·대상 0건인 실행은 호출 0.
  *
  * 세션614 · 설계서 `.omc/artifacts/session614/plan-sgis-map-emd.md` §3(+ #3-가 첫 회차 관문)
@@ -72,6 +72,15 @@ export const SIDO_MISMATCH_ALLOWLIST = Object.freeze({
  * 세션613 실측 원문(probe.log:18) = sido_cd 11 · sgg_cd 230 · emdong_cd 640.
  */
 export const CONTROL = Object.freeze({ lat: 37.5006, lng: 127.0366, admCd: "11230640", label: "역삼1동" });
+
+/**
+ * 대조군 호출이 SGIS 쪽 순간 고장(`errCd=-1` 「서버에서 처리 중 에러」)으로 던질 때만 쉬고 다시 묻는 횟수·간격(2u 세션585 —
+ * 2026-12-29 화요일 회차가 이 답 한 번에 통째로 멈췄다 — 다음 회차는 일주일 뒤다). 인증·HTTP·응답 모양·코드 값이 다른 것은 다시 묻지 않는다.
+ */
+export const CONTROL_RETRY_MAX = 3;
+export const CONTROL_RETRY_WAIT_MS = 5_000;
+/** `rgeocodeWgs84` 가 던지는 글(_sgis-api.mjs) 가운데 역지오코딩의 `errCd=-1` 만 — 인증 실패 `errCd=-1` 은 글머리가 달라 안 맞는다. */
+const SGIS_SERVER_ERROR = /^SGIS rgeocode errCd=-1(?!\d)/;
 
 /**
  * 실행 인자를 읽는다(허용 목록 — `assign-complex-keys.mjs` parseArgs 패턴). 꼴이 틀리면 throw(DB·API 를 보기 전에 멈춘다).
@@ -302,11 +311,18 @@ export async function runMapping(opts) {
 
   // 양성 대조군 — 응답 모양·코드 체계가 세션613 실측과 같은지 먼저 본다. 다르면 한 행도 쓰지 않는다.
   let controlCd = null;
-  try {
-    const c = await rgeocodeWgs84(CONTROL.lat, CONTROL.lng, { fetchImpl });
-    controlCd = c.kind === "ok" ? c.admCd : "none";
-  } catch (err) {
-    controlCd = `throw: ${err instanceof Error ? err.message : String(err)}`;
+  for (let retry = 0; ; retry++) {
+    try {
+      const c = await rgeocodeWgs84(CONTROL.lat, CONTROL.lng, { fetchImpl });
+      controlCd = c.kind === "ok" ? c.admCd : "none";
+      break;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      controlCd = `throw: ${msg}`;
+      if (!SGIS_SERVER_ERROR.test(msg) || retry >= CONTROL_RETRY_MAX) break;
+      log(PHASE, `대조군 — SGIS 서버 처리 오류(errCd=-1), ${CONTROL_RETRY_WAIT_MS / 1000}초 쉬고 다시 (${retry + 1}/${CONTROL_RETRY_MAX})`);
+      await sleepFn(CONTROL_RETRY_WAIT_MS);
+    }
   }
   await sleepFn(SGIS_CALL_INTERVAL_MS);
   if (controlCd !== CONTROL.admCd) {

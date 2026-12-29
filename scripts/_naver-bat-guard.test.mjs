@@ -1,7 +1,7 @@
 // @ts-check
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as yaml from "js-yaml";
 import { PIPELINE_TOTAL_STEPS } from "./record-pipeline-run.mjs";
@@ -121,6 +121,54 @@ describe("교통·편의시설 = 집 PC 러너 · 학교 = GitHub (2u 세션570)
     const sample = (/** @type {string} */ body) => `# transport-tago.mjs\njobs:\n  a:\n    steps:\n      - run: |\n${body}\n`;
     expect(runTexts(sample("          # node x/transport-tago.mjs\n          echo hi")).join()).not.toContain("transport-tago");
     expect(runTexts(sample("          node x/transport-tago.mjs")).join()).toContain("transport-tago");
+  });
+});
+
+// 2u 세션585: 청약홈 새 단지 등록·좌표 받기·주소 채우기는 맥미니 러너 표(매일)에만 있다. 등록은 collect-applyhome.yml, 좌표·주소는 collect-naver-listings.yml 과
+//   backfill-new-apartments.yml 두 곳에서 돌았으므로, 파일 이름을 못 박지 않고 **예약(schedule)이 있는 워크플로 전부**를 훑는다.
+describe("새 단지 등록·좌표 받기·주소 채우기 = 맥미니 러너 매일 · GitHub 예약엔 없음 (2u 세션585)", () => {
+  const DIR = fileURLToPath(new URL("../.github/workflows/", import.meta.url));
+  /** 주석 줄(#)을 뺀 글자 — run·matrix cmd·`gh workflow run <파일>` 어느 꼴로 불러도 이름이 남는다. @param {string} text */
+  const code = (text) => text.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join("\n");
+  const all = readdirSync(DIR).filter((f) => /\.ya?ml$/.test(f)).map((name) => {
+    const text = readFileSync(`${DIR}/${name}`, "utf8");
+    const on = /** @type {any} */ (yaml.load(text, { schema: yaml.FAILSAFE_SCHEMA }))?.on;
+    const triggers = on != null && typeof on === "object" ? Object.keys(on) : [on].flat();
+    return { name, body: code(text), triggers, scheduled: triggers.includes("schedule") };
+  });
+  /** 이 이름이 나오는 워크플로 파일들. @param {string} word @param {boolean} scheduled */
+  const usedIn = (word, scheduled) => all.filter((w) => w.scheduled === scheduled && w.body.includes(word)).map((w) => w.name);
+
+  it("★ 셋 다 러너 표에 매일 한 줄씩 있고, 예약 워크플로 어디에도 없다", () => {
+    for (const word of ["collect-applyhome-seed", "geocode-missing", "reverse-geocode"]) {
+      expect(DAY_TABLE.filter((e) => e.script === `${word}.mjs`).map((e) => e.daily), `${word} 가 표에 없으면 아무 데서도 안 돈다`).toEqual([true]);
+      expect(usedIn(word, true), `${word} 를 부르는 예약 워크플로 — 있으면 두 곳에서 돈다`).toEqual([]);
+    }
+  });
+
+  it("훑는 눈이 멀지 않았다 — 예약 yml 이 20개 넘고, 남긴 것(경쟁률·전용률·학교 도보거리·손 실행 yml 둘)은 제자리에서 보인다", () => {
+    expect(all.filter((w) => w.scheduled).length).toBeGreaterThan(20);
+    expect(usedIn("collectors/collect-applyhome.mjs", true)).toEqual(["collect-applyhome.yml"]);
+    expect(usedIn("collectors/calc-exclusive-ratio.mjs", true)).toContain("collect-naver-listings.yml");
+    expect(usedIn('cmd: "calc-school-walk"', true)).toEqual(["backfill-new-apartments.yml"]);
+    expect(usedIn("geocode-missing", false)).toEqual(["geocode-missing.yml"]);
+    expect(usedIn("reverse-geocode", false)).toEqual(["reverse-geocode.yml"]);
+  });
+
+  // 예약만 보면 다른 워크플로 뒤에 저절로 붙는 길(workflow_run)이나 손 실행 yml 에 끼워 넣은 등록 단계를 놓친다(검사 rv1).
+  it("★ 셋을 부르는 워크플로는 손 실행 둘뿐이고, 그 둘의 방아쇠도 손 실행만이다", () => {
+    const callers = all.flatMap((w) => {
+      const calls = ["collect-applyhome-seed", "geocode-missing", "reverse-geocode"].filter((word) => w.body.includes(word));
+      return calls.length > 0 ? [[w.name, calls, w.triggers]] : [];
+    });
+    expect(callers).toEqual([
+      ["geocode-missing.yml", ["geocode-missing"], ["workflow_dispatch"]],
+      ["reverse-geocode.yml", ["reverse-geocode"], ["workflow_dispatch"]],
+    ]);
+  });
+
+  it("사라진 단계·잡을 가리키는 조건이 남아 있지 않다", () => {
+    for (const w of all) expect(w.body, w.name).not.toMatch(/steps\.(geocode|seed|reverse)\.|phase1-coords/);
   });
 });
 
