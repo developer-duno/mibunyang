@@ -8,7 +8,10 @@ import { describe, expect, it } from "vitest";
 
 const TEXT = readFileSync(new URL("../public/robots.txt", import.meta.url), "utf8");
 
-/** 늘리거나 줄이는 것은 사장님 결정 */
+/**
+ * 회사 안내문에 학습용·광고 조사용이라 적혀 있고 검색에 이점이 없는 로봇은 여쭙지 않고 더한 뒤 알린다(2026-12-29 사장님 결정).
+ * 줄이는 것과 그 밖의 로봇은 사장님 결정.
+ */
 const BLOCKED = [
   "GPTBot",
   "ClaudeBot",
@@ -18,6 +21,10 @@ const BLOCKED = [
   "AhrefsBot",
   "SemrushBot",
   "SERankingBacklinksBot",
+  "MJ12bot",
+  "serpstatbot",
+  "Reflectionbot",
+  "ElevenlabsCrawler",
 ];
 const WELCOME = [
   "Googlebot",
@@ -31,6 +38,7 @@ const WELCOME = [
   "PerplexityBot",
   "ExaSearchBot",
   "meta-webindexer",
+  "ElevenlabsBot",
 ];
 
 /**

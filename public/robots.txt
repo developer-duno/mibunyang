@@ -6,7 +6,7 @@ Allow: /
 User-agent: Yeti
 Allow: /
 
-# AI 학습용 5개 + 광고·링크 조사용 3개
+# AI 학습용 7개 + 광고·링크 조사용 5개
 User-agent: GPTBot
 User-agent: ClaudeBot
 User-agent: meta-externalagent
@@ -15,6 +15,10 @@ User-agent: Bytespider
 User-agent: AhrefsBot
 User-agent: SemrushBot
 User-agent: SERankingBacklinksBot
+User-agent: MJ12bot
+User-agent: serpstatbot
+User-agent: Reflectionbot
+User-agent: ElevenlabsCrawler
 Disallow: /
 
 Sitemap: https://xn--hg3bi2ac4o1ig57cnoa.com/sitemap.xml
