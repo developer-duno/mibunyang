@@ -56,8 +56,8 @@ on:
       - "Backfill New Apartments"
       - "Exclusive Ratio Calculation"
       - "Layout Estimation"
-      # ── 분양 알림 발송기 (세션 467 — collect-* 아님, audit 범위 밖 수동 유지) ──
-      - "Notify Subscribers (분양 알림 발송)"
+      # 2u 세션585: "Notify Subscribers (분양 알림 발송)" 제거 — 예약이 맥미니로 가 여기 남기면 거짓 「미발화」 경보가 난다.
+      #   감시는 EXTERNAL_API_COLLECTORS 의 `notify-subscribers`(collector_runs 신선도)가 승계.
       # ── 일일 데이터 갱신 (compute-scores + refresh-data, 세션 311 v4 추가) ──
       - "Daily Data Refresh"
     types: [completed]

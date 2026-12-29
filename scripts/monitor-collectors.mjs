@@ -408,10 +408,11 @@ export const EXTERNAL_API_COLLECTORS = [
   //   cron 주기를 바꾸면 이 값도 함께 바꿀 것 (일일=14 / 월간=38 / 분기=100).
   //   ok = 적재 행 수(평형 + 취소후재공급). 두 채널 모두 매칭률 90%+ 라 ok=0 이면 진짜 이상 신호다.
   { collector: "applyhome-remndr", stale_days: 14, owner: "청약홈 잔여세대 평형·취소후재공급 (주간 월 cron)" },
-  // notify-subscribers: 분양 알림 발송기 (scripts/notify-subscribers.mjs — collectors/ 밖, 주간 월 14:00 KST).
+  // notify-subscribers: 분양 알림 발송기 (scripts/notify-subscribers.mjs — collectors/ 밖, 맥미니 예약 주간 월 14:00 — 2u 세션585).
   //   skip=일정 스캔 행 수(984+)를 항상 기록해 대상 0건 주간에도 ⑤-a 빈성공(ok=0&&skip=0) 오탐 없음.
-  //   ⑤-b 미발화(14일+)가 "발송기 안 돎"을 잡는 신호 (세션 467).
-  { collector: "notify-subscribers", stale_days: 14, owner: "분양 알림 발송기 (주간 월 cron)" },
+  //   ⑤-b 미발화가 "발송기 안 돎"을 잡는 유일한 신호 (세션 467). 다른 주간 항목과 달리 7 = 접수일 전에 다시 돌릴 수 있게
+  //   놓친 다음 날 화요일 09:00(7.8일째)에 울린다. 정상 회차면 월요일 09:00 에 6.8일이라 안 울린다(2u 세션585).
+  { collector: "notify-subscribers", stale_days: 7, owner: "분양 알림 발송기 (로컬 매주 월 14:00)" },
   // applyhome-seed: ok=신규 등록 수(하루 0 이 흔하다). 이미 있는 단지로 판정된 후보를 skip 으로 세어(12-22 회차 197)
   //   신규 0 이 이어져도 ⑤-a "빈 성공"은 안 울린다 — 후보 목록이 통째로 비면 skip 도 0 이라 그때만 울린다.
   // stale 3(대기질과 같은 까닭 · 일일 기준표 14 의 예외 · 아래 geocode·reverse-geocode 도) = 매일 맥미니 러너. 맥이 옛 코드로 돌면 대기질은 정상이라 이 셋의 기한만이 알린다.
@@ -918,7 +919,7 @@ export function scopeCompetitionToAh(categories, fields, ahCounts) {
 /**
  * ⑤-b 미발화 조치 문구(2줄). naver- 접두 수집기는 KOSIS 로컬 러너가 아니라 네이버 로컬 파이프라인(예약 작업
  * MibunyangNaverCollect, 월·목 08:00)이 돌린다 — 조치 문구도 그쪽을 가리켜야 한다(세션570).
- * lh-sale-watch 는 제 예약 작업(MibunyangLhSaleWatch)이 따로 있다(세션576).
+ * lh-sale-watch 는 제 예약 작업(MibunyangLhSaleWatch)이 따로 있다(세션576). notify-subscribers 는 맥미니 예약이 따로 있다(2u 세션585).
  * @param {string} collector
  * @returns {string[]}
  */
@@ -927,6 +928,12 @@ function staleActionLines(collector) {
     return [
       `[조치 1] 예약 작업 MibunyangLhSaleWatch(매일 07~21시 10분마다) 결과 확인 — schtasks /query /tn MibunyangLhSaleWatch`,
       `[조치 2] lh-sale-watch.log 확인 → 한 회차 수동 실행 node scripts/lh-sale-watch.mjs`,
+    ];
+  }
+  if (collector === "notify-subscribers") {
+    return [
+      `[조치 1] 맥미니가 켜져 있는지, 분양 알림 예약(com.dduno.mibunyang-notify · 매주 월 14:00)이 걸려 있는지 확인`,
+      `[조치 2] 맥미니의 ~/services/mibunyang/notify-subscribers.log 확인 → 다시 돌리면 문자가 나갈 수 있으니 문자 스위치부터 보기`,
     ];
   }
   return collector.startsWith("naver-")

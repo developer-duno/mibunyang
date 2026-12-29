@@ -496,7 +496,7 @@ describe("readSolapiResult — 접수됐다고 분명히 적혀 있을 때만 �
     const r = readSolapiResult(200, rejected("1062", "발신번호 미등록 010-0000-0000"));
     expect(r).toMatchObject({ sent: false, refused: false, halt: undefined, reason: "1062 발신번호 미등록 (번호)" });
   });
-  it.each([[401, "솔라피 열쇠 거절"], [403, "솔라피 열쇠 거절"], [402, "잔액 부족"], [500, undefined]])(
+  it.each([[401, expect.stringContaining("허용 IP")], [403, expect.stringContaining("허용 IP")], [402, "잔액 부족"], [400, undefined], [500, undefined]])(
     "HTTP %i → 멈춤 = %s", (status, halt) => {
       expect(readSolapiResult(status, { errorCode: "X", errorMessage: "m" })).toMatchObject({ sent: false, halt });
     });
