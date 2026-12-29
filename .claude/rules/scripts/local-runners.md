@@ -27,6 +27,7 @@ paths:
 
 | 일 | 수집기 | 게이트 |
 |----|--------|--------|
+| **매일 맨 앞** | **collect-applyhome-seed** → **geocode-missing** → **reverse-geocode** | 2u 세션585 신규(옛 GitHub `collect-applyhome.yml` 의 새 단지 등록 단계 · `collect-naver-listings.yml`·`backfill-new-apartments.yml` 의 좌표·주소 단계 — GitHub 러너의 카카오 연결이 자주 끊겨 이전 · **여기만** 돈다). 표 맨 앞 = 6일 실거래(74~120분)보다 먼저 · 경쟁률(GitHub 11:30)보다 먼저 · 강제 상한 7분·5분·2분(`timeoutMin`) · 러너 `--dry-run` 은 건너뜀 · 감시 ⑤ 14일(`applyhome-seed`·`geocode`·`reverse-geocode`). 하루 최악 합 119분 < 러너 한도 120분 |
 | 2 | housing-supply-ratio | - |
 | 3 | **collect-emergency** | 세션525 신규 — 옛 cron `0 16 2 * *`(UTC 2일)은 **KST 3일**. B552657(국립중앙의료원)도 해외 IP 차단 |
 | 5 | **population → population-sex-age** | 세션550 신규 — 옛 cron `0 20 5 * *`(UTC 5일)은 **KST 6일**이지만 **일부러 5일**. `regions` **행 생성자**라 후행(6·7·8일)보다 앞이어야 한다([[regions-multicollector-recorded-at-lag]]). 대상 월은 일(day)을 안 봐서 5일↔6일이 같은 달(`population.mjs:589`) |
@@ -44,7 +45,7 @@ paths:
 | 18 | jeonse-price-index | - |
 | 20 | **naver-devplan** `--kinds=road,rail,station,jigu` | 네이버 4종만 (V-WORLD 축 제외 — 전량은 ~7.5h·중간 체크포인트 없음) · **2026-12-26~ 꺼짐**(건너뜀 = 실패 아님 — 아래 「네이버 매물 창구 스위치」) |
 | 21 | **lhzone-status** | 세션522 신규 (택지정보시스템 → dev_plans.progression_step) — 요약표 누락분 세션533 보충 |
-| **매주 화** | **sgis-map-emd** | 세션614 신규(`dow: 2`) — 단지 좌표 → SGIS 행정동 코드(`apartments.sgis_emd_cd`, 빈칸만). 월요일 청약홈 seed 다음 날. 첫 회차(≈2,6xx콜)는 `--dry-run --impact-out` 전이표 승인 뒤 사람이 `--first-run --expect-ok=N` 으로(그 전 화요일 실행은 관문에 걸려 쓰기 0 · 감시 ⑱) · 감시 ⑤ 14일 |
+| **매주 화** | **sgis-map-emd** | 세션614 신규(`dow: 2`) — 단지 좌표 → SGIS 행정동 코드(`apartments.sgis_emd_cd`, 빈칸만). 청약홈 등록은 매일(표 맨 앞)이라 그날 넣은 단지도 든다. 첫 회차(≈2,6xx콜)는 `--dry-run --impact-out` 전이표 승인 뒤 사람이 `--first-run --expect-ok=N` 으로(그 전 화요일 실행은 관문에 걸려 쓰기 0 · 감시 ⑱) · 감시 ⑤ 14일 |
 | **매주 화·금** | **transport-tago** `--budget-min=30` → **infra-kakao** | 2u 세션570 신규(옛 GitHub `collect-naver-listings-incremental.yml` 의 두 단계 — 카카오·버스 파일 연결이 자주 끊겨 이전 · 2026-12-22 부터 **여기만** 돈다 · 학교는 열쇠가 없어 GitHub 에 남음). 매일 대기질 **뒤**(표 맨 끝) · 강제 상한 35분·20분(`timeoutMin`) · 러너 `--dry-run` 은 건너뜀(수집기 dry-run 도 카카오를 부른다) · 감시 ⑤ 14일 |
 | **매일** | **air-quality** `--station-only` → **air-annual-attach** `--apply` | 세션519 신규(옛 cron `0 15 * * 1`(UTC 월) = KST 화요일) · 세션603 부터 `--station-only`(실시간 멈춤 — 측정소 좌표 1회로 측정소 배정만) · **세션605 부터 매일**(`daily: true` 항목, 사장님 결정 "새 단지 공백 7~14일 → 하루" · 첫 실제 쓰기 10/08 05:30 · 쓰기는 바뀐 행만) — attach 는 반드시 air **뒤** |
 

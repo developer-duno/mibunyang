@@ -1448,7 +1448,7 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
     expect(issues).toHaveLength(0);
   });
 
-  it("EXTERNAL_API_COLLECTORS 배열 = 40 후보 박힘 (lh-sale-watch, 세션 576 + unsold-govlist, 세션 693 + infra, 세션 681 + sgis-map-emd, 세션 614 +기존 5 + KOSIS 로컬 10, 세션 289 + childcare 로컬 3, 세션 399 + maintenance, 세션 447 + applyhome-seed, 세션 466 + notify-subscribers, 세션 467 + naver-presale, 세션 470 + naver-collect, 세션 495 + applyhome-remndr, 세션 496 + housing-price, 세션 504 + MOLIT 로컬 3, 세션 515 + naver-devplan, 세션 517 + air-quality, 세션 519 + crime-safety, 세션 521 + lhzone-status, 세션 522 + emergency, 세션 525 + population·population-sex-age, 세션 550 + naver-pipeline, 세션 570)", () => {
+  it("EXTERNAL_API_COLLECTORS 배열 = 42 후보 박힘 (geocode·reverse-geocode, 2u 세션 585 + lh-sale-watch, 세션 576 + unsold-govlist, 세션 693 + infra, 세션 681 + sgis-map-emd, 세션 614 +기존 5 + KOSIS 로컬 10, 세션 289 + childcare 로컬 3, 세션 399 + maintenance, 세션 447 + applyhome-seed, 세션 466 + notify-subscribers, 세션 467 + naver-presale, 세션 470 + naver-collect, 세션 495 + applyhome-remndr, 세션 496 + housing-price, 세션 504 + MOLIT 로컬 3, 세션 515 + naver-devplan, 세션 517 + air-quality, 세션 519 + crime-safety, 세션 521 + lhzone-status, 세션 522 + emergency, 세션 525 + population·population-sex-age, 세션 550 + naver-pipeline, 세션 570)", () => {
     const names = EXTERNAL_API_COLLECTORS.map((c) => c.collector).sort();
     expect(names).toEqual([
       "air-quality",
@@ -1460,6 +1460,8 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
       // 세션 525: apis.data.go.kr/B552657(응급의료기관)도 해외 IP 차단 → GH yml 삭제 +
       // 로컬 러너 매월 3일. GH run 이 없어 ①③ 대상 밖이므로 ⑤ 가 유일한 "안 돌면 알림".
       "emergency",
+      // 2u 세션 585: 좌표 받기(와 아래 reverse-geocode = 주소 채우기)를 GitHub 두 yml 에서 맥미니 러너(매일)로 — GH run 이 없어 ⑤ 신선도 등재와 한 쌍.
+      "geocode",
       "housing-permits", "housing-price",
       // 세션 681: infra-kakao(PHASE "infra") — 카카오 전용 시계 칸과 한 쌍. ⑤-b(14일 미발화)만 유효.
       "infra",
@@ -1483,6 +1485,7 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
       // 로컬 러너 매월 5일(행 생성자라 후행보다 앞). 한 yml 이 두 수집기를 돌렸고 둘 다
       // 자기 collector_runs 행을 남기므로 **둘 다** 등재한다 — 하나만 넣으면 나머지가 조용히 죽는다.
       "population", "population-sex-age",
+      "reverse-geocode",
       "schools", "transport-tago",
       // 세션 614: SGIS 좌표→행정동 매핑 — 로컬 러너 매주 화요일 + 이 신선도 감시(14일·since)가 한 쌍.
       "sgis-map-emd",

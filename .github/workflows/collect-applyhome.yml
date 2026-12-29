@@ -30,34 +30,16 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           MOLIT_KEY: ${{ secrets.MOLIT_KEY }}
-          KAKAO_KEY: ${{ secrets.KAKAO_KEY }}
         run: |
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ] || [ -z "$MOLIT_KEY" ] || [ -z "$KAKAO_KEY" ]; then
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ] || [ -z "$MOLIT_KEY" ]; then
             echo "::error::Required secrets are not set"
             exit 1
           fi
 
-      # 신규 ah-* seeding 을 경쟁률 수집 앞에 실행 — 같은 run 에서 신규 단지가 즉시
-      # 경쟁률 UPDATE + applyhome_events 적재를 받음 (세션 466, 로스터 3/14 동결 해소)
-      - name: Seed new complexes (ah-*)
-        id: seed
-        # 평소 약 2분 · 경쟁률은 4~6분. 카카오가 느리기만 한 날(재시도로 버티며 계속 감) 씨앗이 잡 한도 15분을 다 쓰지 않게 끊는다.
-        # 여기서 끊기면 outcome = failure 라 아래 조건이 그대로 듣는다(actions/runner StepsRunner.cs — 단계 시간 초과 = TaskResult.Failed)
-        timeout-minutes: 7
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          MOLIT_KEY: ${{ secrets.MOLIT_KEY }}
-          KAKAO_KEY: ${{ secrets.KAKAO_KEY }}
-        run: |
-          FLAGS=""
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then FLAGS="--dry-run"; fi
-          node scripts/collectors/collect-applyhome-seed.mjs $FLAGS
-
+      # 새 단지(ah-*) 등록은 2u 세션585 에 맥미니 러너로 옮겼다(kosis-local-runner.mjs 매일 05:30 맨 앞 — GitHub 러너의 카카오 연결 끊김).
+      # 이 회차(11:30)보다 먼저라 그날 등록된 단지도 여기서 바로 경쟁률을 받는다. 경쟁률은 이미 있는 단지만 갱신하므로 등록이 실패한 날에도 돈다.
+      # 등록 단계를 여기 되살리면 두 곳에서 돈다(가드 = _naver-bat-guard.test.mjs)
       - name: Run collector
-        # 씨앗이 실패(exit 1)해도 경쟁률은 돈다 — 이미 있는 단지만 갱신하므로 씨앗 결과가 없어도 된다.
-        # 잡은 빨강으로 남아 씨앗 실패가 보이고, npm ci·비밀값 확인이 실패하면 씨앗이 skipped 라 여기도 안 돈다(2u 세션570)
-        if: ${{ success() || (failure() && steps.seed.outcome == 'failure') }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

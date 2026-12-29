@@ -33,9 +33,8 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          KAKAO_KEY: ${{ secrets.KAKAO_KEY }}
         run: |
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ] || [ -z "$KAKAO_KEY" ]; then
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
             echo "::error::Required secrets missing"
             exit 1
           fi
@@ -48,26 +47,9 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: node scripts/collectors/sync-naver-complex.mjs
 
-      - name: Geocode missing coordinates
-        id: geocode
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          KAKAO_KEY: ${{ secrets.KAKAO_KEY }}
-        run: node scripts/collectors/geocode-missing.mjs
-
-      - name: Reverse geocode addresses
-        # 좌표 채우기가 카카오 장애로 실패(exit 1 · 2u 세션 548)해도 아래 두 단계는 돈다 — 잡은 빨강으로 남아 실패가 보인다
-        if: ${{ success() || (failure() && steps.geocode.outcome == 'failure') }}
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          KAKAO_KEY: ${{ secrets.KAKAO_KEY }}
-        run: node scripts/collectors/reverse-geocode.mjs
-
+      # 여기 있던 빈 좌표 받기·주소 채우기는 2u 세션585 에 맥미니 러너로 옮겼다(kosis-local-runner.mjs 매일 05:30 — GitHub 러너의 카카오
+      # 연결 끊김). 되살리면 두 곳에서 돈다(가드 = _naver-bat-guard.test.mjs). 아래 전용률은 좌표도 주소도 안 쓴다(평형 면적만).
       - name: Calculate exclusive ratio
-        # 좌표 채우기가 카카오 장애로 실패(exit 1 · 2u 세션 548)해도 아래 두 단계는 돈다 — 잡은 빨강으로 남아 실패가 보인다
-        if: ${{ success() || (failure() && steps.geocode.outcome == 'failure') }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

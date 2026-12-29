@@ -414,7 +414,11 @@ export const EXTERNAL_API_COLLECTORS = [
   { collector: "notify-subscribers", stale_days: 14, owner: "분양 알림 발송기 (주간 월 cron)" },
   // applyhome-seed: ok=신규 등록 수(하루 0 이 흔하다). 이미 있는 단지로 판정된 후보를 skip 으로 세어(12-22 회차 197)
   //   신규 0 이 이어져도 ⑤-a "빈 성공"은 안 울린다 — 후보 목록이 통째로 비면 skip 도 0 이라 그때만 울린다.
-  { collector: "applyhome-seed",   stale_days: 14, owner: "청약홈 무순위 신규 ah-* seeding (매일 cron)" },
+  { collector: "applyhome-seed",   stale_days: 14, owner: "청약홈 무순위 신규 ah-* seeding (로컬 매일)" },
+  // geocode(geocode-missing.mjs)·reverse-geocode — 2u 세션585 에 GitHub 두 yml 에서 맥미니 러너로 옮겨 GitHub 회차가 없다(①③ 이 못 봄).
+  //   할 일 0건·못 찾음은 skip 으로 세어 ⑤-a 는 거의 안 울린다 → ⑤-b(14일 미발화)와 러너 실패 텔레그램·⑬ 이 잡는다.
+  { collector: "geocode",          stale_days: 14, owner: "좌표 없는 단지 좌표 받기 (카카오 · 로컬 매일)" },
+  { collector: "reverse-geocode",  stale_days: 14, owner: "주소 없는 단지 주소 채우기 (카카오 · 로컬 매일)" },
   // maintenance = 국토부 공동주택 관리비 (collect-maintenance.yml, 월 15~19일 5일 연속 cron — 세션 450). cancelled
   //   run 은 recordCollectorRun 전에 죽어 collector_runs 행 0건 → ③ 워크플로 점검은 GH created_at 으로 "신선" 마스킹.
   //   ⑤-b 미발화 분기(collector_runs.finished_at 기준)가 유일하게 "데이터 N일 stale" 을 잡음 (세션 447).

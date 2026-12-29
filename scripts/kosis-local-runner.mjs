@@ -31,6 +31,9 @@
  * 세션 517 추가: 20일 naver-devplan(--kinds=road,rail,station,jigu) — 옛 cron 이 아니라 신규 편입.
  *   네이버 개발계획 API 도 한국 IP 가 필요해 같은 러너에 실었다(data.go.kr 쿼터는 0 소모).
  * 2u 세션570 추가: 매주 화·금 transport-tago → infra-kakao(GitHub 러너의 카카오 연결 끊김 · 학교는 GitHub 에 남김).
+ * 2u 세션585 추가: 매일 맨 앞에 collect-applyhome-seed(청약홈 새 단지) → geocode-missing(빈 좌표)
+ *   → reverse-geocode(빈 주소) — 같은 까닭(GitHub 러너의 카카오 연결 끊김).
+ *   이 러너는 2026-12 부터 맥미니에서 돈다(아래 「집 PC」는 옮기기 전 이름).
  *
  * 사용법:
  *   node scripts/kosis-local-runner.mjs                    오늘 due 수집기 실행
@@ -179,7 +182,7 @@ export function writeLastProcessed(/** @type {string} */ dateStr, statePath = ST
   }
 }
 
-/** 카카오 수집기(교통·편의시설)의 러너 `--dry-run` 건너뜀 사유 — 수집기 `--dry-run` 도 카카오를 실제로 부른다(2u 세션570). */
+/** 카카오 수집기(새 단지 등록·좌표 받기·주소 채우기·교통·편의시설)의 러너 `--dry-run` 건너뜀 사유 — 수집기 `--dry-run` 도 카카오를 실제로 부른다(2u 세션570). */
 const KAKAO_DRY_RUN_WHY = "수집기 --dry-run 도 카카오를 실제로 부름 — 건너뜀(미리보기는 수집기 단독 --dry-run · 카카오 호출 수 주의)";
 
 /**
@@ -205,6 +208,18 @@ const KAKAO_DRY_RUN_WHY = "수집기 --dry-run 도 카카오를 실제로 부름
  * @type {Array<{ day?: number, dow?: number, daily?: boolean, script: string, months?: number[], args?: string[], noDryRun?: boolean, noDryRunWhy?: string, timeoutMin?: number, catchupAnyMissed?: boolean, needsNaverLand?: boolean }>}
  */
 export const DAY_TABLE = [
+  // 2u 세션585(사장님 결정 2026-12-29 「카카오를 쓰는 수집을 맥미니로」): 청약홈 새 단지 등록(collect-applyhome.yml 의 앞 단계 · 매일 11:30)과
+  //   좌표 받기·주소 채우기(collect-naver-listings.yml 04:00 + backfill-new-apartments.yml 일요일)를 이 러너로 옮겼다 — GitHub 러너에서 카카오
+  //   연결이 끊기는 날 새 단지가 안 들어오고 좌표가 안 채워졌다(12-29 두 단계 모두). **이 세 줄이 유일한 예약 실행**이다 — 지우면 아무 데서도 안 돈다
+  //   (가드 = `_naver-bat-guard.test.mjs` 가 예약 워크플로 전부와 이 표를 맞댄다). 손 실행 = `geocode-missing.yml`·`reverse-geocode.yml`(예약 없음)은 그대로.
+  //   **표 맨 앞** = 6일 실거래(74~120분)가 러너 한도 2시간을 다 먹는 날에도 돌고, 같은 회차의 SGIS·대기질·교통·편의시설이 새 단지를 바로 쓴다.
+  //   순서 = 등록 → 좌표(등록 때 좌표를 못 찾은 단지를 바로 한 번 더 찾는다) → 주소(좌표가 있어야 채운다). 경쟁률(GitHub 11:30)보다 먼저인 것도 그대로다.
+  //   상한: 등록 7분 = GitHub 단계 상한 그대로(평소 약 2분) · 좌표 5분 = 평소 3초, 카카오가 끊긴 날 75·74·106초(2~3곳 × 약 36초 —
+  //   GitHub 회차 12-12·12-14·12-28 UTC), 가장 길었던 날 3.1분(11-29) · 주소 2분 = 평소 0~1초, 카카오가 죽은 날 곳당 최대 10초 × 12곳.
+  //   놓친 날 보충 회차엔 날짜마다 돌아 최대 두 번 — 이미 넣은 단지·채운 좌표·주소는 건너뛴다.
+  { daily: true, script: "collect-applyhome-seed.mjs", timeoutMin: 7, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY },
+  { daily: true, script: "geocode-missing.mjs", timeoutMin: 5, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY },
+  { daily: true, script: "reverse-geocode.mjs", timeoutMin: 2, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY },
   { day: 2, script: "collect-housing-supply-ratio.mjs" },
   // 세션525(본 세션): apis.data.go.kr **B552657**(국립중앙의료원 응급의료기관)도 해외 IP 를 막는다.
   // 8/02·8/04 GH 연속 failure 로그가 `[emergency] ERROR: fetch failed`(HTTP 코드 없음)인데,
@@ -271,6 +286,7 @@ export const DAY_TABLE = [
   // 일수·인자를 그대로 옮긴다 — 인자를 빼면 전 대상이 한 회차에 몰려 일일 쿼터를 넘긴다.
   // 세션589 R3: --limit=600 → 300 + --budget-min=40. K-apt 간격이 1.5초가 되어 단지당 ~6콜 ≈ 9초 —
   // 05:30 시작이면 06:10 전에 스스로 끝나 2u 의 06:20 K-apt 회차와 겹치지 않는다(같은 열쇠 — 겹치면 약 10분간 전부 04).
+  // 2u 세션585: 맨 앞에 매일 세 항목(평소 2~3분 · 상한 14분)이 생겨 시작이 그만큼 밀린다 — 겹침은 바로 아래 창 검사가 막는다.
   // 예산은 시작 시각 기준이라 놓친 날 보충·늦게 켜진 날에는 06:10 이 아니라 시작+40분에 끝난다 — 그래서 2u 창은
   // 수집기 안의 창 검사(시작 때·단지마다, 창 시작 5분 전부터 멈춤)가 막는다(세션589 보완 B1). 예산은 그대로 둔다.
   { day: 15, script: "collect-maintenance.mjs", args: ["--limit=300", "--budget-min=40"] },
@@ -296,8 +312,8 @@ export const DAY_TABLE = [
   // 원본이 월간 갱신(고시월 단위)이고 외부 API 키가 없어 data.go.kr 일일 쿼터를 0 쓴다.
   { day: 21, script: "lhzone-status.mjs" },
   // 세션614(SGIS 1단계, 사장님 결정 2026-10-08 "실행 위치 = 집 PC 로컬 러너 매주 화요일"): 단지 좌표 →
-  //   SGIS 행정동 코드 8자리(`apartments.sgis_emd_cd`, 빈칸만 채움). 화요일 = 월요일 청약홈 seed 가 새 단지를
-  //   넣은 다음 날이라 그 주 새 단지를 바로 매핑한다. 첫 회차(≈2,6xx콜)는 사람이 `--dry-run --impact-out=<절대경로>`
+  //   SGIS 행정동 코드 8자리(`apartments.sgis_emd_cd`, 빈칸만 채움). 화요일마다 그때까지 들어온
+  //   새 단지를 매핑한다(청약홈 등록은 매일 — 2u 세션585 부터 이 표 맨 앞이라 그날 넣은 단지도 같은 회차에 든다). 첫 회차(≈2,6xx콜)는 사람이 `--dry-run --impact-out=<절대경로>`
   //   전이표를 승인한 뒤 `--first-run --expect-ok=N` 으로 손으로 돌린다 — 그 전까지 이 항목은 관문에 걸려 아무것도 안 쓰고
   //   (FIRST_RUN_PENDING 기록 · 감시 ⑱), 첫 회차 뒤에는 주당 새 단지 몇십 곳만 채운다.
   //   설계서 `.omc/artifacts/session614/plan-sgis-map-emd.md` §5 · 감시 = monitor ⑤ `sgis-map-emd`(14일).
@@ -335,8 +351,9 @@ export const DAY_TABLE = [
   //   나머지(신규 우선)는 다음 회차가 잇는다(transport-tago.mjs budgetHit).
   //   `timeoutMin` = 러너가 끊는 강제 상한 — 수집기 예산은 단지 사이에서만 보고, 편의시설은 예산이 없어 카카오가 HTTP 오류를
   //   오래 내는 날 수 시간 걸린다(검사 rv1 p2: 503 지연 277분 · 429 480분). 끊긴 수집기는 실패로 세어 알림·마지막 처리일까지 간다.
-  //   하루 최악 합 = 관리비 40(예산) + 대기질 2종 ≈5(추정) + SGIS ≈5(화 · 추정) + 교통 35(예산 30 + 마무리 5) + 편의시설 20(800곳 정상 7~10분 × 2)
-  //   = 105분 ≤ 110 < 러너 한도 120분. 놓친 날 보충으로 두 날을 같이 도는 회차는 이 합을 넘을 수 있다(원래 구조).
+  //   하루 최악 합 = 새 단지 등록 7 + 좌표 5 + 주소 2(셋 다 상한 · 2u 세션585) + 관리비 40(예산) + 대기질 2종 ≈5(추정) + SGIS ≈5(화 · 추정)
+  //   + 교통 35(예산 30 + 마무리 5) + 편의시설 20(800곳 정상 7~10분 × 2) = 119분 < 러너 한도 120분. 관리비는 2u 창 검사로 늦어도 06:15 에
+  //   멈추므로 앞 셋이 상한까지 간 날은 실제로 이보다 짧다. 놓친 날 보충으로 두 날을 같이 도는 회차는 이 합을 넘을 수 있다(원래 구조).
   //   `catchupAnyMissed` = 여기가 유일한 예약 실행이라, 집 PC 가 이틀 이상 꺼져 화·금이 버려지는 날(가운데 날)이면 다음 회차가 한 번 메운다.
   //   두 수집기는 돌 때마다 빈 단지·오래된 단지를 스스로 고르므로 며칠을 놓쳐도 한 번이면 된다(날짜마다 다른 몫이 아니다).
   { dow: 2, script: "transport-tago.mjs", args: ["--budget-min=30"], timeoutMin: 35, noDryRun: true, noDryRunWhy: KAKAO_DRY_RUN_WHY, catchupAnyMissed: true },
