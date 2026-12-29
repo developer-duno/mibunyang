@@ -133,7 +133,8 @@ describe("새 단지 등록·좌표 받기·주소 채우기 = 맥미니 러너 
   const all = readdirSync(DIR).filter((f) => /\.ya?ml$/.test(f)).map((name) => {
     const text = readFileSync(`${DIR}/${name}`, "utf8");
     const on = /** @type {any} */ (yaml.load(text, { schema: yaml.FAILSAFE_SCHEMA }))?.on;
-    return { name, body: code(text), scheduled: on != null && typeof on === "object" && "schedule" in on };
+    const triggers = on != null && typeof on === "object" ? Object.keys(on) : [on].flat();
+    return { name, body: code(text), triggers, scheduled: triggers.includes("schedule") };
   });
   /** 이 이름이 나오는 워크플로 파일들. @param {string} word @param {boolean} scheduled */
   const usedIn = (word, scheduled) => all.filter((w) => w.scheduled === scheduled && w.body.includes(word)).map((w) => w.name);
@@ -152,6 +153,18 @@ describe("새 단지 등록·좌표 받기·주소 채우기 = 맥미니 러너 
     expect(usedIn('cmd: "calc-school-walk"', true)).toEqual(["backfill-new-apartments.yml"]);
     expect(usedIn("geocode-missing", false)).toEqual(["geocode-missing.yml"]);
     expect(usedIn("reverse-geocode", false)).toEqual(["reverse-geocode.yml"]);
+  });
+
+  // 예약만 보면 다른 워크플로 뒤에 저절로 붙는 길(workflow_run)이나 손 실행 yml 에 끼워 넣은 등록 단계를 놓친다(검사 rv1).
+  it("★ 셋을 부르는 워크플로는 손 실행 둘뿐이고, 그 둘의 방아쇠도 손 실행만이다", () => {
+    const callers = all.flatMap((w) => {
+      const calls = ["collect-applyhome-seed", "geocode-missing", "reverse-geocode"].filter((word) => w.body.includes(word));
+      return calls.length > 0 ? [[w.name, calls, w.triggers]] : [];
+    });
+    expect(callers).toEqual([
+      ["geocode-missing.yml", ["geocode-missing"], ["workflow_dispatch"]],
+      ["reverse-geocode.yml", ["reverse-geocode"], ["workflow_dispatch"]],
+    ]);
   });
 
   it("사라진 단계·잡을 가리키는 조건이 남아 있지 않다", () => {

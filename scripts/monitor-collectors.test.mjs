@@ -1399,6 +1399,21 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
     expect(entry?.stale_days).toBe(3);
   });
 
+  // 2u 세션585: 맥이 옛 코드로 돌면 다른 일은 정상이라 이 셋의 기한만이 알린다 — 14 면 두 주 동안 조용하다.
+  it("새 단지 등록·좌표 받기·주소 채우기는 stale 3 — 매일 도는 동안(할 일 0건 포함)은 침묵, 나흘째 안 돌면 셋 다 ⑤-b (2u 세션585)", () => {
+    const names = ["applyhome-seed", "geocode", "reverse-geocode"];
+    const targets = EXTERNAL_API_COLLECTORS.filter((c) => names.includes(c.collector));
+    expect(targets.map((c) => [c.collector, c.stale_days])).toEqual(names.map((n) => [n, 3]));
+    const now = new Date("2027-01-20T09:30:00+09:00");
+    // 마지막 회차가 n일 전 05:35 이고 그 앞으로 매일 돈 기록 — 할 일이 없던 날의 모양(ok 0 · skip 1)
+    const daily = (/** @type {number} */ n) => Object.fromEntries(names.map((c) => [c, [0, 1, 2].map((i) => ({
+      collector: c, status: "success", ok_count: 0, fail_count: 0, skip_count: 1,
+      finished_at: new Date(new Date("2027-01-20T05:35:00+09:00").getTime() - (n + i) * 86400000).toISOString(),
+    }))]));
+    for (const n of [0, 1, 2]) expect(checkExternalApiStale(targets, daily(n), now), `${n}일 전`).toEqual([]);
+    expect(checkExternalApiStale(targets, daily(3), now).map((i) => [i.kind, i.collector])).toEqual(names.map((n) => ["stale", n]));
+  });
+
   it("naver-pipeline — 목요일 회차가 끊기면 금 09:00 은 침묵, 토 09:00 에 울린다 / 정상 목→월은 침묵", () => {
     const target = EXTERNAL_API_COLLECTORS.filter((c) => c.collector === "naver-pipeline");
     // 월 2026-09-28 12:00 KST(=03:00Z) 완주, 목 10/01 은 재시작으로 행 없음

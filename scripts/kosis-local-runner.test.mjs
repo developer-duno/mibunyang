@@ -649,12 +649,27 @@ describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
     for (const r of DAY_TABLE.filter((e) => e.script === INFRA)) expect(r.timeoutMin, `편의시설 dow ${r.dow}`).toBe(20);
     const others = DAY_TABLE.filter((e) => e.script !== TRANSPORT && e.script !== INFRA && e.timeoutMin !== undefined);
     expect(others.map((e) => [e.script, e.timeoutMin]), "시간 상한은 카카오 다섯 수집기에만").toEqual([[HEAD[0], 7], [HEAD[1], 5], [HEAD[2], 2]]);
-    // 하루 최악 = 화요일과 관리비 날이 겹친 날(2027-01-19)의 상한을 **표에서** 더한 것 + 상한 없는 것의 예산·추정(관리비 40 · 대기질 ≈5 · SGIS ≈5).
+  });
+
+  it("실거래 날(6일)과 분기 건축물대장 날(15일)을 뺀 날의 최악 합 = 119분 — 그 두 날은 러너 한도 120분을 넘을 수 있어 이 셈에 없다", () => {
+    // 센 날 = 화요일과 관리비 날이 겹친 날(2027-01-19)의 상한을 **표에서** 더한 것 + 상한 없는 것의 예산·추정(관리비 40 · 대기질 ≈5 · SGIS ≈5).
     //   러너 한도(맥미니 실행 껍데기 7200초 = 120분) 안이어야 끝의 실패 알림·마지막 처리일 기록이 남는다.
     const caps = entriesDueOn(at(2027, 1, 19)).reduce((sum, e) => sum + (e.timeoutMin ?? 0), 0);
     expect(caps).toBe(7 + 5 + 2 + 35 + 20);
-    expect(caps + 40 + 5 + 5, "하루 최악 합(분)").toBe(119);
+    expect(caps + 40 + 5 + 5, "6일·분기 15일을 뺀 날의 최악 합(분)").toBe(119);
     expect(caps + 40 + 5 + 5).toBeLessThan(120);
+    // 위 40·5·5 가 센 것이 그날 상한 없는 항목 전부다 — 오래 걸리는 것이 이날에 더 붙으면 119 가 거짓이 된다.
+    const uncapped = (/** @type {Date} */ d) => entriesDueOn(d).filter((e) => e.timeoutMin === undefined).map((e) => e.script);
+    expect(uncapped(at(2027, 1, 19))).toEqual(["collect-maintenance.mjs", "sgis-map-emd.mjs", ...DAILY]);
+    // 뺀 두 날 = 상한 없는 긴 수집이 도는 날(실거래 기록 20~130분·예산 150분 · 건축물대장 기록 53~60분). 1년을 훑어 다른 날엔 안 도는 것까지 본다.
+    /** @type {string[]} */
+    const longDays = [];
+    for (let i = 0; i < 365; i++) {
+      const d = new Date(2027, 0, 1 + i);
+      if (uncapped(d).some((s) => s === "collect-trades.mjs" || s === "collect-building-hub.mjs")) longDays.push(ymd(d));
+    }
+    const sixth = Array.from({ length: 12 }, (_, m) => ymd(new Date(2027, m, 6)));
+    expect(longDays).toEqual([...sixth, "2027-01-15", "2027-04-15", "2027-07-15", "2027-10-15"].sort());
   });
 
   it("spawnSync 옵션 — 상한 있는 항목만 timeout(ms)·SIGKILL, 나머지는 옛 옵션 그대로", () => {
@@ -885,8 +900,8 @@ describe("planRun — 놓친 화·금의 교통·편의시설만 한 번 보충"
 
   // main 이 이 계획대로 실제로 부르는지 — 러너 파일을 임시 폴더로 베끼고 spawnSync·_shared·텔레그램·fetch 를 전부 가짜로 바꿔 돌린다
   //   (진짜 수집기·상태 파일·네트워크에 닿지 않는다 · 수집기마다 프로세스를 띄우면 PC 가 바쁠 때 1분을 넘겨 가짜는 적기만 한다). 오늘 = 2026-12-23(수) 고정.
-  /** @param {string | null} lastProcessed @param {string[]} [args] @param {boolean} [naverLandOn] */
-  const runCopy = (lastProcessed, args = [], naverLandOn = false) => {
+  /** @param {string | null} lastProcessed @param {string[]} [args] @param {boolean} [naverLandOn] @param {string[]} [failing] 이 수집기들은 실패(1)로 끝난 척한다 */
+  const runCopy = (lastProcessed, args = [], naverLandOn = false, failing = []) => {
     const root = mkdtempSync(path.join(tmpdir(), "kosis-main-"));
     try {
       const scripts = path.join(root, "scripts");
@@ -902,7 +917,7 @@ describe("planRun — 놓친 화·금의 교통·편의시설만 한 번 보충"
       const ran = path.join(root, "ran.txt");
       writeFileSync(
         path.join(scripts, "fake-child.mjs"),
-        `import { appendFileSync } from "node:fs";\nimport path from "node:path";\nexport const spawnSync = (_exe, [file, ...args]) => { appendFileSync(${JSON.stringify(ran)}, [path.basename(file), ...args].join(" ") + "\\n"); return { status: 0 }; };\n`,
+        `import { appendFileSync } from "node:fs";\nimport path from "node:path";\nexport const spawnSync = (_exe, [file, ...args]) => { appendFileSync(${JSON.stringify(ran)}, [path.basename(file), ...args].join(" ") + "\\n"); return { status: ${JSON.stringify(failing)}.includes(path.basename(file)) ? 1 : 0 }; };\n`,
         "utf8",
       );
       const preload = path.join(root, "preload.mjs");
@@ -944,6 +959,18 @@ describe("planRun — 놓친 화·금의 교통·편의시설만 한 번 보충"
     expect(off.last).toBe("2026-12-23");
     const on = runCopy("2026-12-19", [], true);
     expect(on.ran, on.out).toEqual([...HEAD, "naver-devplan.mjs --kinds=road,rail,station,jigu", ...DAILY_RAN, ...HEAD, ...DAILY_RAN, ...TUE_FRI_RAN]);
+  }, 90_000);
+
+  // 맨 앞 셋이 카카오 끊김으로 죽는 날에도 뒤의 실거래·대기질은 그날 돌아야 한다 (2u 세션585 검사 rv1).
+  it("앞의 수집기가 실패해도 그날 나머지를 끝까지 다 부르고, 실패로 끝나며(1), 처리일은 남긴다", () => {
+    const sixth = runCopy("2026-12-22", ["--date=2027-01-06"], false, HEAD);
+    expect(sixth.ran, sixth.out).toEqual([...HEAD, "collect-market-stats.mjs", "collect-trades.mjs", ...DAILY_RAN]);
+    for (const s of HEAD) expect(sixth.out).toContain(`${s} 실패 (`);
+    expect(sixth.status).toBe(1);
+    const today = runCopy("2026-12-22", [], false, [HEAD[0]]);
+    expect(today.ran, today.out).toEqual([...HEAD, ...DAILY_RAN]);
+    expect(today.status).toBe(1);
+    expect(today.last).toBe("2026-12-23");
   }, 90_000);
 
   it("--no-catchup·--date= 는 그날만 · --dry-run 은 카카오 수집기를 부르지 않고 처리일도 안 바꾼다", () => {
