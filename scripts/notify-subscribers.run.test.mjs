@@ -19,7 +19,7 @@ vi.mock("./notify-telegram.mjs", () => ({
   sendTelegram: async (/** @type {string} */ t) => { h.telegram.push(t); return { sent: true }; },
 }));
 
-const { main, AD_CONSENT_SOURCE } = await import("./notify-subscribers.mjs");
+const { main, reportCrash, AD_CONSENT_SOURCE } = await import("./notify-subscribers.mjs");
 
 /** @param {number} id @param {string} phone @param {Record<string, any>} [o] */
 const sub = (id, phone, o = {}) => ({
@@ -203,6 +203,55 @@ describe("실발송 회차", () => {
     expect(h.sb.logs()).toEqual([[1, "sms", "sent"], [2, "sms", "failed"]]);
     expect(h.telegram.some((t) => t.includes("멈춤") && t.includes("잔액 부족"))).toBe(true);
     expect(h.runs[0].errorMessage).toContain("잔액 부족");
+  });
+
+  describe("솔라피가 보낸 곳의 인터넷 주소를 거절하면(HTTP 403) — 다시 시도하지 않고 멈추고, 텔레그램에 까닭이 읽힌다", () => {
+    // 국외 차단의 답 = https://solapi.com/notices/post-a5fh2t 의 글자. 허용 IP 가 안 맞을 때의 errorCode 는 공지에 없어 아무 이름이나 넣는다
+    const refuse = (/** @type {string} */ errorCode) => ({ status: 403, json: async () => ({
+      errorCode, errorMessage: "전송자격인증제 및 법령 개정에 따라 해외 IP(192.0.2.1)에서는 문자 · RCS 발송을 이용할 수 없습니다.",
+    }) });
+    const cases = /** @type {Array<[string, string]>} */ ([
+      ["OverseasAccessBlocked", "이 컴퓨터의 인터넷 주소를 해외 주소로 보고"],
+      ["모르는이름", "바깥 인터넷 주소가 바뀌었으면 솔라피 콘솔의 API Key 관리에서 허용 IP 를 새 주소로"],
+    ]);
+
+    it.each(cases)("보낼 때 %s — 첫 사람에서 멈추고, 고친 뒤 다시 돌리면 둘 다 받는다", async (errorCode, why) => {
+      h.sb = fakeDb([sub(1, A), sub(2, B)]);
+      fetchMock.mockResolvedValueOnce(refuse(errorCode));
+      expect(await run(["--live"])).toBe(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(h.telegram[0]).toContain("🚨 분양알림 멈춤");
+      expect(h.telegram[0]).toContain(why);
+      expect(h.telegram[0]).toContain(`HTTP 403 ${errorCode}`);
+      expect(h.telegram.join()).not.toContain("192.0.2.1");
+      expect(h.runs[0]).toMatchObject({ fail: 1 });
+      fetchMock.mockResolvedValue(solapi("2000"));
+      expect(await run(["--live"])).toBe(0);
+      expect(h.sb.logs()).toEqual([[1, "sms", "sent"], [2, "sms", "sent"]]);
+    });
+
+    it.each(cases)("보내기 전 조회에서 %s — 0통으로 멈춘다", async (errorCode, why) => {
+      const fallback = fakeFetch;
+      for (const path of ["/iam/v1/black", "/cash/v1/balance"]) {
+        h.telegram = [];
+        h.sb = fakeDb([sub(1, A)]);
+        vi.stubGlobal("fetch", async (/** @type {any} */ url, /** @type {any} */ init) =>
+          (new URL(String(url)).pathname === path ? refuse(errorCode) : fallback(url, init)));
+        expect(await run(["--live"])).toBe(1);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(h.telegram).toHaveLength(1);
+        expect(h.telegram[0]).toContain("🚨 분양알림 멈춤");
+        expect(h.telegram[0]).toContain(why);
+      }
+    });
+  });
+
+  it("예상 못 한 오류로 죽어도 텔레그램으로 알린다 — 꺾쇠는 빼서 텔레그램이 거절하지 않게", async () => {
+    await reportCrash(new Error("notification_logs upsert 실패: <html>502</html>"));
+    expect(h.telegram).toHaveLength(1);
+    expect(h.telegram[0]).toContain("🚨 분양알림이 도중에 멈춤");
+    expect(h.telegram[0]).toContain("notification_logs upsert 실패");
+    expect(h.telegram[0]).not.toMatch(/[<>&]/);
   });
 
   it("시간이 넘으면 failed 로 적고, 그 회차에도 다음 회차에도 다시 보내지 않는다", async () => {
@@ -693,7 +742,7 @@ describe("080 거부 목록 — 회차 첫머리에 그 번호의 신청을 지�
       expect(h.sb.ids()).toEqual([1]);
       expect(h.sb.logs()).toEqual([[1, "dry_run", "dry_run"]]);
       expect(h.telegram).toHaveLength(2);
-      expect(h.telegram[0]).toContain("080 거부 목록을 처리하지 못함(HTTP 500)");
+      expect(h.telegram[0]).toContain("080 거부 목록을 처리하지 못함(HTTP 500 InternalError)");
       expect(h.runs[0]).toMatchObject({ fail: 0, errorMessage: undefined });
     });
 

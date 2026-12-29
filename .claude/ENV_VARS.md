@@ -64,6 +64,20 @@
 | `SGIS_CONSUMER_KEY` | sgis-map-emd (`_sgis-api.mjs`) | O (SGIS 매핑 활성 시) | SGIS(국가데이터처) 오픈API 서비스 ID — 인증 토큰 발급용. 이름은 2u·상가와 같게 합의(세션614). 키 하나를 세 레포가 공용 · 일일 5만 회(공식 두 페이지 상충 — 미확인) |
 | `SGIS_CONSUMER_SECRET` | sgis-map-emd (`_sgis-api.mjs`) | O (SGIS 매핑 활성 시) | SGIS 오픈API 보안키 — `SGIS_CONSUMER_KEY` 와 짝. 없으면 수집기가 시작 전에 exit 1 |
 
+## 솔라피 분양 알림 문자 — 집 컴퓨터 `.env.local` 에만 (2u 세션585)
+
+> `scripts/notify-subscribers.mjs` 가 읽는다. 값은 사장님이 직접 넣는다. **따옴표 없이** 적는다(`loadEnv` 는 따옴표를 떼지 않는다). 깃허브에는 넣지 않는다 — 보내는 곳은 한 곳.
+
+| 변수 | 용도 | 필수 | 비고 |
+|------|------|------|------|
+| `SOLAPI_API_KEY` · `SOLAPI_API_SECRET` | 솔라피 발송 열쇠 | O | 허용 IP 에 이 컴퓨터의 바깥 인터넷 주소를 등록해야 한다([공지](https://solapi.com/notices/20261109-230704)) |
+| `SOLAPI_SENDER` | 등록된 발신번호 | O | |
+| `SUBSCRIBERS_OPT_OUT_SECRET` | 문자 속 「알림 그만 받기」 주소의 서명 | O | **Vercel 의 값과 같아야 한다** — 다르면 문자 속 거부 주소가 전부 안 열린다 |
+| `NOTIFY_TEST_PHONE` | 견본 문자를 받을 번호 | 시험 때만 | `--test` 는 스위치가 꺼져 있어도 한 통이 실제로 나간다 |
+| `NOTIFY_LIVE_ON` | 실제 발송 스위치 | - | 없으면 꺼짐(모의 기록만). 켜기는 사장님이 `.env.local` 에 직접 |
+
+같이 쓰는 이름: `SUPABASE_URL` · `SUPABASE_SERVICE_KEY` · `TELEGRAM_BOT_TOKEN` · `TELEGRAM_CHAT_ID`(없으면 멈춤 알림이 조용히 안 간다).
+
 ## MCP 서버 운영 메모 (세션 439 감사 기록)
 
 - **프로젝트 `.mcp.json`** = `supabase-readonly`(HTTP, read_only) 1개만. MCP 최소주의 — "신기해서 붙인 도구" 0.

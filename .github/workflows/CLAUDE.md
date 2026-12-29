@@ -54,7 +54,7 @@
 | `collect-nearby-childcare.yml` | 세션615: 주 1회(수 05:30 KST) 유지 — 외부 호출 0(DB 가공만), 입력 `regions.childcare.facilities` 를 화요일 로컬 어린이집 러너가 채운 다음 날. 단지 1km 내 어린이집 근접 계산 (**세션 491: 매일 → 주 1회 화** — 입력이 82일째 정지 + 재계산 결과 677건 × 8필드 전부 동일). **세션 491 문서 추가** (그동안 표에 없었다) |
 | `collect-applyhome-detail.yml` | 청약홈 분양일정·평형 (매일 12:30 KST · 2u 세션576 매일화 — 세션 467 매월 13일→주간: 월간이면 신규 공고의 미래 접수일이 못 들어와 알림 이벤트 소스가 죽음) · 세션630: 쌓인 틀린 행 정리가 차단기(지움 30행/10%)를 넘거나 `--apply-from` 이 어긋나면 **기존 쌍만** 다시 받고 지우기·새 쌍·분양가는 멈춘 채 failure(`NTC_BREAKER`/`NTC_PLAN_MISMATCH`) — 빨강이면 미리보기 `--dry-run --out` 명단을 승인받아 `--apply-from` 으로 · 세션632: 초록 회차에도 남는 표식(`NTC_SKIP`·`NTC_UNRESOLVED`·`NTC_NO_EVIDENCE`·`NTC_MANUAL_MISSING`)은 매일 09:00 감시 ㉑ 가 최신 회차에서 읽어 알린다 |
 | `collect-applyhome-remndr.yml` | 청약홈 잔여세대 평형 + 취소후재공급 경쟁률 (월 13:30 KST, 세션 496 PR #330). **세션 548 문서 추가** (그동안 표에 없었다) |
-| `notify-subscribers.yml` | 분양 알림 발송기 (월 14:00 KST, 세션 467) — subscribers × 접수 시작 내일~7일 뒤 대조. 기본 dry-run(notification_logs 적재+텔레그램 요약), live = 저장소 변수 `NOTIFY_LIVE_ON=true` + SOLAPI Secrets 3종 + `SUBSCRIBERS_OPT_OUT_SECRET` 모두 필요(하나라도 없으면 dry-run 강등). 손 실행 `test=true` = `NOTIFY_TEST_PHONE` 으로 견본 문자 1통(2u 세션578). 번호 하나에 한 회차 한 통으로 묶음 · 080 거부 번호는 `NOTIFY_LIVE_ON` 이 꺼져 있어도 정기 회차에서 지운다(열쇠가 있을 때). concurrency `notify` 독립 |
+| `notify-subscribers.yml` | 분양 알림 대상 **점검**(손 실행만 · 예약 없음 · 늘 `--dry-run` = 문자 0·DB 쓰기 0, 2u 세션585). 실제 발송 = 집 컴퓨터 Windows 작업 `MibunyangNotifySubscribers`(월 14:00 — `scripts/CLAUDE.md` 의 `notify-subscribers.mjs` 줄). 솔라피가 국외 IP 의 문자를 막아 옮겼다. 여기에 예약·솔라피 열쇠·스위치를 되살리지 않는다 — 두 곳에서 같은 문자가 나간다(지키는 시험 `notify-subscribers.workflow.test.mjs`) |
 
 ### 매월 (8개) + 수동 전용 (4개)
 
@@ -178,9 +178,7 @@
 | `AIRKOREA_KEY` | 에어코리아 대기질 — 세션 519 로컬 러너 이전으로 GH 워크플로 사용 0 (집서버 `.env` 만, 시크릿 잔존은 무해) | - |
 | `CHILDCARE_API_KEY` | info.childcare.go.kr cpmsapi021 어린이집 목록 (세션 252) — 세션 399 로컬 러너(`childcare-local-runner.mjs`) 이전으로 GH 워크플로 사용 0 (로컬 `.env` 만, 시크릿 잔존은 무해) | - |
 | `CHILDCARE_BASIC_API_KEY` | info.childcare.go.kr cpmsapi030 어린이집 70 필드 상세 (세션 256) — 세션 399 로컬 러너 이전으로 GH 워크플로 사용 0 (로컬 `.env` 만, 시크릿 잔존은 무해) | - |
-| `SUBSCRIBERS_OPT_OUT_SECRET` | 분양 알림 거부 주소(`/stop/<신청 번호>-<서명>`) HMAC (Vercel 과 동일 값 유지 의무 — 드리프트 시 문자 속 거부 주소 전부 401, 세션 467) | - |
-| `SOLAPI_API_KEY`/`SOLAPI_API_SECRET`/`SOLAPI_SENDER` | 분양 알림 문자 솔라피 3종 (미등록 = notify-subscribers 자동 dry-run). 넣어도 저장소 **변수** `NOTIFY_LIVE_ON=true` 전에는 나가지 않는다 (2u 세션578) | - |
-| `NOTIFY_TEST_PHONE` | 분양 알림 견본 문자를 받을 번호 (손 실행 `test=true` 전용, 2u 세션578) | - |
+| `SUBSCRIBERS_OPT_OUT_SECRET` | 분양 알림 거부 주소(`/stop/<신청 번호>-<서명>`) HMAC (Vercel 과 동일 값 유지 의무 — 드리프트 시 문자 속 거부 주소 전부 401, 세션 467) — 2u 세션585 부터 GH 워크플로 사용 0(집 컴퓨터 `.env.local` · Vercel) | - |
 
 ---
 

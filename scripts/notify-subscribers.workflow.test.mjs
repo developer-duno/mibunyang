@@ -1,52 +1,52 @@
 // @ts-check
 /**
- * 분양 알림 워크플로가 지켜야 할 것(2u 세션578) — 스위치 · 시험 칸 · 겹침 막기 · 입력 넘기는 길.
- * 발송기 코드의 시험으로는 안 보이는 자리라 파일을 읽어 본다.
+ * 깃허브에서는 분양 알림 문자가 나가지 않는다(2u 세션585) — 보내는 곳은 집 컴퓨터 하나(notify-subscribers.local-task.test.mjs).
+ * 두 곳에서 같이 돌면 같은 문자가 두 번 나간다. 발송기 코드의 시험으로는 안 보이는 자리라 워크플로 파일을 읽어 본다.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import * as yaml from "js-yaml";
 import { describe, it, expect } from "vitest";
 
-const wf = /** @type {any} */ (yaml.load(
-  readFileSync(new URL("../.github/workflows/notify-subscribers.yml", import.meta.url), "utf8"),
-));
-const steps = /** @type {any[]} */ (wf.jobs.notify.steps);
-const send = steps.find((s) => String(s.run).includes("notify-subscribers.mjs"));
+const DIR = new URL("../.github/workflows/", import.meta.url);
+/** 주석은 읽을 때 빠진다 — 실제로 도는 칸만 본다. */
+const all = readdirSync(DIR).filter((f) => /\.ya?ml$/.test(f)).map((file) => ({
+  file, wf: /** @type {any} */ (yaml.load(readFileSync(new URL(file, DIR), "utf8"))),
+}));
+const wf = all.find((w) => w.file === "notify-subscribers.yml")?.wf;
 
-describe("notify-subscribers.yml", () => {
-  it("스위치는 저장소 변수에서만 온다", () => {
-    expect(send.env.NOTIFY_LIVE_ON).toBe("${{ vars.NOTIFY_LIVE_ON }}");
+describe("notify-subscribers.yml — 문자를 보내지 않는 점검만", () => {
+  it("예약이 없고 손으로만 돌리며, 발송을 고르는 칸이 없다", () => {
+    expect(wf.on).toEqual({ workflow_dispatch: null });
+  });
+
+  it("발송기는 --dry-run 하나로만 부른다", () => {
+    const runs = wf.jobs.notify.steps.map((/** @type {any} */ s) => String(s.run ?? "").trim())
+      .filter((/** @type {string} */ r) => r.includes("notify-subscribers"));
+    expect(runs).toEqual(["node scripts/notify-subscribers.mjs --dry-run"]);
+  });
+
+  it("넘기는 이름은 DB 와 텔레그램뿐이다 — 솔라피 열쇠도 스위치도 없다", () => {
+    const names = [wf.env, wf.jobs.notify.env, ...wf.jobs.notify.steps.map((/** @type {any} */ s) => s.env)]
+      .flatMap((env) => Object.keys(env ?? {}));
+    expect([...new Set(names)].sort()).toEqual(["SUPABASE_SERVICE_KEY", "SUPABASE_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]);
   });
 
   it("회차는 겹치지 않는다 — 묶음 이름이 고정이고, 도는 회차를 끊지 않고 기다린다", () => {
     expect(wf.concurrency).toEqual({ group: "notify", "cancel-in-progress": false });
   });
+});
 
-  it("손 입력은 셸 글자에 끼우지 않고 env 로 넘긴다", () => {
-    for (const s of steps) expect(String(s.run ?? "")).not.toContain("${{");
-    expect(send.env).toMatchObject({
-      EVENT_NAME: "${{ github.event_name }}",
-      INPUT_TEST: "${{ github.event.inputs.test }}",
-      INPUT_LIVE: "${{ github.event.inputs.live }}",
-    });
+describe("다른 워크플로도 문자를 보내지 않는다", () => {
+  it("발송기를 부르는 워크플로는 하나뿐이고, 솔라피 열쇠·스위치를 넘기는 곳은 없다", () => {
+    expect(all.length).toBeGreaterThan(20); // 폴더를 못 읽어 조용히 통과하지 않게
+    const has = (/** @type {RegExp} */ re) => all.filter((w) => re.test(JSON.stringify(w.wf))).map((w) => w.file);
+    expect(has(/notify-subscribers\.mjs/)).toEqual(["notify-subscribers.yml"]);
+    expect(has(/SOLAPI_|NOTIFY_LIVE_ON|NOTIFY_TEST_PHONE/)).toEqual([]);
   });
 
-  it("test 칸은 시험 1통(--test)이고 live 보다 먼저다 · --live 는 정기 실행이거나 live 칸일 때만", () => {
-    const code = send.run.split("\n").map((/** @type {string} */ l) => l.trim())
-      .filter((/** @type {string} */ l) => l && !l.startsWith("#"));
-    expect(code).toEqual([
-      'FLAGS=""',
-      'if [ "$INPUT_TEST" = "true" ]; then',
-      'FLAGS="--test"',
-      'elif [ "$EVENT_NAME" = "schedule" ] || [ "$INPUT_LIVE" = "true" ]; then',
-      'FLAGS="--live"',
-      "fi",
-      "node scripts/notify-subscribers.mjs $FLAGS",
-    ]);
-  });
-
-  it("손 실행의 두 칸은 비워 두면 보내지 않는 쪽이다", () => {
-    const { live, test } = wf.on.workflow_dispatch.inputs;
-    expect([live.default, test.default]).toEqual(["false", "false"]);
+  it("감시의 「미발화」 목록에 없다 — 예약이 없는 워크플로를 남기면 거짓 경보가 난다", () => {
+    const watched = all.find((w) => w.file === "monitor-collectors.yml")?.wf.on.workflow_run.workflows;
+    expect(watched).toContain("Daily Data Refresh"); // 대조
+    expect(watched).not.toContain(wf.name);
   });
 });

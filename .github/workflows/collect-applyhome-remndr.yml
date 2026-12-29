@@ -4,7 +4,7 @@ on:
   schedule:
     # 청약홈 주간 체인 뒤에 붙인다 (설계 §6-3):
     #   11:30 collect-applyhome(seed→경쟁률) → 12:30 collect-applyhome-detail → 13:30 여기
-    # notify-subscribers 는 14:00 KST('0 5 * * 1') 라 겹치지 않는다 (2026-08-07 재확인).
+    # notify-subscribers 는 14:00 KST(집 컴퓨터의 Windows 작업 — 2u 세션585) 라 겹치지 않는다.
     # concurrency group 이 같아 겹쳐도 대기만 하지만, 순서를 명시적으로 지킨다.
     - cron: '30 4 * * 1'  # 매주 월요일 13:30 KST
   workflow_dispatch:

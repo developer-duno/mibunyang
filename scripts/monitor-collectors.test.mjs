@@ -1316,9 +1316,9 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
     expect(issues[0].detail).toMatch(/40일/);
   });
 
-  it("notify-subscribers 미발화 — 주간 cron 이 14일+ 침묵하면 ⑤-b stale (발송기 안 돎 신호, 세션 467)", () => {
+  it("notify-subscribers 미발화 — 주간 회차가 14일+ 침묵하면 ⑤-b stale (발송기 안 돎 신호, 세션 467)", () => {
     const issues = checkExternalApiStale(
-      [{ collector: "notify-subscribers", stale_days: 14, owner: "분양 알림 발송기 (주간 월 cron)" }],
+      [{ collector: "notify-subscribers", stale_days: 14, owner: "분양 알림 발송기 (로컬 매주 월 14:00)" }],
       {
         "notify-subscribers": [
           { status: "success", ok_count: 0, skip_count: 984, finished_at: "2026-06-15T05:00:00Z" }, // 20일 전 > 14
@@ -1331,11 +1331,14 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
     expect(issues).toHaveLength(1);
     expect(issues[0].kind).toBe("stale");
     expect(issues[0].collector).toBe("notify-subscribers");
+    const text = issues[0].lines?.join("\n");
+    expect(text).toContain("schtasks /query /tn MibunyangNotifySubscribers");
+    expect(text).not.toMatch(/Kosis/i);
   });
 
   it("notify-subscribers 대상 0건 주간 — ok=0 이라도 skip(일정 스캔 행 수)>0 이면 ⑤-a 빈성공 아님 (세션 467 skip 설계)", () => {
     const issues = checkExternalApiStale(
-      [{ collector: "notify-subscribers", stale_days: 14, owner: "분양 알림 발송기 (주간 월 cron)" }],
+      [{ collector: "notify-subscribers", stale_days: 14, owner: "분양 알림 발송기 (로컬 매주 월 14:00)" }],
       {
         "notify-subscribers": [
           { status: "success", ok_count: 0, skip_count: 984, finished_at: "2026-06-29T05:00:00Z" },

@@ -408,10 +408,10 @@ export const EXTERNAL_API_COLLECTORS = [
   //   cron 주기를 바꾸면 이 값도 함께 바꿀 것 (일일=14 / 월간=38 / 분기=100).
   //   ok = 적재 행 수(평형 + 취소후재공급). 두 채널 모두 매칭률 90%+ 라 ok=0 이면 진짜 이상 신호다.
   { collector: "applyhome-remndr", stale_days: 14, owner: "청약홈 잔여세대 평형·취소후재공급 (주간 월 cron)" },
-  // notify-subscribers: 분양 알림 발송기 (scripts/notify-subscribers.mjs — collectors/ 밖, 주간 월 14:00 KST).
+  // notify-subscribers: 분양 알림 발송기 (scripts/notify-subscribers.mjs — collectors/ 밖, Windows 작업 주간 월 14:00 — 2u 세션585 부터 집 컴퓨터).
   //   skip=일정 스캔 행 수(984+)를 항상 기록해 대상 0건 주간에도 ⑤-a 빈성공(ok=0&&skip=0) 오탐 없음.
   //   ⑤-b 미발화(14일+)가 "발송기 안 돎"을 잡는 신호 (세션 467).
-  { collector: "notify-subscribers", stale_days: 14, owner: "분양 알림 발송기 (주간 월 cron)" },
+  { collector: "notify-subscribers", stale_days: 14, owner: "분양 알림 발송기 (로컬 매주 월 14:00)" },
   // applyhome-seed: ok=신규 등록 수(하루 0 이 흔하다). 이미 있는 단지로 판정된 후보를 skip 으로 세어(12-22 회차 197)
   //   신규 0 이 이어져도 ⑤-a "빈 성공"은 안 울린다 — 후보 목록이 통째로 비면 skip 도 0 이라 그때만 울린다.
   { collector: "applyhome-seed",   stale_days: 14, owner: "청약홈 무순위 신규 ah-* seeding (매일 cron)" },
@@ -912,7 +912,7 @@ export function scopeCompetitionToAh(categories, fields, ahCounts) {
 /**
  * ⑤-b 미발화 조치 문구(2줄). naver- 접두 수집기는 KOSIS 로컬 러너가 아니라 네이버 로컬 파이프라인(예약 작업
  * MibunyangNaverCollect, 월·목 08:00)이 돌린다 — 조치 문구도 그쪽을 가리켜야 한다(세션570).
- * lh-sale-watch 는 제 예약 작업(MibunyangLhSaleWatch)이 따로 있다(세션576).
+ * lh-sale-watch 는 제 예약 작업(MibunyangLhSaleWatch)이 따로 있다(세션576). notify-subscribers 도 같다(2u 세션585).
  * @param {string} collector
  * @returns {string[]}
  */
@@ -921,6 +921,12 @@ function staleActionLines(collector) {
     return [
       `[조치 1] 예약 작업 MibunyangLhSaleWatch(매일 07~21시 10분마다) 결과 확인 — schtasks /query /tn MibunyangLhSaleWatch`,
       `[조치 2] lh-sale-watch.log 확인 → 한 회차 수동 실행 node scripts/lh-sale-watch.mjs`,
+    ];
+  }
+  if (collector === "notify-subscribers") {
+    return [
+      `[조치 1] 예약 작업 MibunyangNotifySubscribers(매주 월 14:00) 결과 확인 — schtasks /query /tn MibunyangNotifySubscribers`,
+      `[조치 2] notify-subscribers.log 확인 → 다시 돌리면 문자가 나갈 수 있으니 스위치 상태부터 보기`,
     ];
   }
   return collector.startsWith("naver-")

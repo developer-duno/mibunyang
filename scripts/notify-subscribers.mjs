@@ -1,6 +1,8 @@
 // @ts-check
 /**
  * 분양 알림 발송기 (세션 467 — "분양 시작 시 알려드립니다" 약속 이행 PR1)
+ * 도는 곳 = 집 컴퓨터의 Windows 작업 MibunyangNotifySubscribers(매주 월 14:00 — notify-subscribers.bat). 솔라피가 국외 IP 의 문자를
+ *   막아(https://solapi.com/notices/post-a5fh2t) 깃허브에서는 보내지 않는다 — 거기는 손으로 돌리는 --dry-run 점검만(2u 세션585)
  *
  * 이벤트 = presale_schedule_official 의 접수 시작일(특별공급 우선, 없으면 1순위)이
  *   [KST 내일, 오늘+7일] 인 공고 — 미래만. 매주 월요일 한 번이라 빠지거나 겹치는 날이 없다(오늘 시작한 공고는
@@ -516,6 +518,18 @@ const REFUSED_CODES = new Set(["1061", "2061"]);
 const NO_BALANCE_CODES = new Set(["1030", "2230"]);
 
 /**
+ * 솔라피가 401·403 으로 거절한 까닭 — 텔레그램으로 그대로 나간다. 허용 IP 와 다른 주소에서 보냈을 때의 errorCode 는 공지에 없어
+ * 국외 차단(https://solapi.com/notices/post-a5fh2t)만 따로 가르고, 나머지는 주소와 열쇠를 함께 보라고 적는다.
+ * @param {number} httpStatus @param {string} code
+ */
+function refusalReason(httpStatus, code) {
+  const tail = `HTTP ${httpStatus} ${code}`;
+  return code === "OverseasAccessBlocked"
+    ? `솔라피가 이 컴퓨터의 인터넷 주소를 해외 주소로 보고 문자를 막음(${tail})`
+    : `솔라피가 열쇠를 받아 주지 않음. 이 컴퓨터의 바깥 인터넷 주소가 바뀌었으면 솔라피 콘솔의 API Key 관리에서 허용 IP 를 새 주소로 바꾸고, 그대로면 열쇠를 확인(${tail})`;
+}
+
+/**
  * 솔라피 응답 판정 — 우리가 보낸 한 통이 접수(2000)됐다고 분명히 적혀 있을 때만 sent. 모르는 꼴은 실패로 친다.
  * `refused` = 080 거부 번호 · `halt` = 다음 사람도 똑같이 실패할 까닭(잔액 부족 · 열쇠 거절)이라 회차를 멈춰야 함.
  * `notAccepted` = 솔라피가 받지 않았다고 분명히 답함(다시 보내도 두 통이 되지 않음). 둘뿐이다:
@@ -530,7 +544,7 @@ export function readSolapiResult(httpStatus, body) {
     const code = String(body?.errorCode ?? "모르는 응답");
     const halt = /balance/i.test(code) || httpStatus === 402
       ? "잔액 부족"
-      : httpStatus === 401 || httpStatus === 403 ? "솔라피 열쇠 거절" : undefined;
+      : httpStatus === 401 || httpStatus === 403 ? refusalReason(httpStatus, code) : undefined;
     const notAccepted = httpStatus >= 400 && httpStatus < 500 && httpStatus !== 408 && Boolean(body?.errorCode);
     return { sent: false, reason: `HTTP ${httpStatus} ${code}`, halt, notAccepted };
   }
@@ -590,7 +604,10 @@ async function solapiGet(path, env) {
     headers: { Authorization: solapiAuth(env.SOLAPI_API_KEY ?? "", env.SOLAPI_API_SECRET ?? "") },
     signal: AbortSignal.timeout(SOLAPI_TIMEOUT_MS),
   });
-  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+  if (res.status !== 200) {
+    const code = String((await res.json().catch(() => null))?.errorCode ?? "모르는 응답");
+    throw new Error(res.status === 401 || res.status === 403 ? refusalReason(res.status, code) : `HTTP ${res.status} ${code}`);
+  }
   return res.json();
 }
 
@@ -965,12 +982,22 @@ export async function main(argv = process.argv.slice(2)) {
   if (result.fail > 0) process.exit(1);
 }
 
+/**
+ * 회차가 예상 못 한 오류로 죽었을 때 — 집 컴퓨터에는 깃허브의 「실행 실패」 알림이 없어 여기서 직접 알린다.
+ * @param {unknown} err
+ */
+export async function reportCrash(err) {
+  logError(PHASE, err instanceof Error ? (err.stack ?? err.message) : String(err));
+  const why = errText(err).replace(/[<>&]/g, " ").slice(0, 200); // 텔레그램은 HTML 로 읽어 꺾쇠가 있으면 글을 거절한다
+  await sendTelegram(`🚨 분양알림이 도중에 멈춤 — ${why}. 일부만 나갔을 수 있습니다. 집 컴퓨터의 notify-subscribers.log 를 보고, 고친 뒤 접수일 전에 다시 돌려 주세요(이미 보낸 분은 빠집니다)`);
+}
+
 const isCLI = !!process.argv[1] && import.meta.url.endsWith(
   process.argv[1].replace(/\\/g, "/").split("/").pop() ?? "",
 );
 if (isCLI) {
-  main().catch((err) => {
-    logError(PHASE, err instanceof Error ? (err.stack ?? err.message) : String(err));
+  main().catch(async (err) => {
+    await reportCrash(err);
     process.exit(1);
   });
 }

@@ -38,8 +38,8 @@ describe("privacy.html — 업체 문의 고지", () => {
     expect(privacyHtml).toContain("국외 이전");
   });
 
-  it("시행일이 2026년 12월 25일로 갱신되어 있다", () => {
-    expect(privacyHtml).toContain("시행일: 2026년 12월 25일");
+  it("시행일이 2026년 12월 29일로 갱신되어 있다", () => {
+    expect(privacyHtml).toContain("시행일: 2026년 12월 29일");
   });
 });
 
@@ -75,6 +75,14 @@ describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
     const item = /<li><strong>솔라피\(주\)<\/strong>[\s\S]*?<\/li>/.exec(sec5)?.[0] ?? "";
     expect(item).toContain("휴대폰 번호, 문자 글");
     expect(item).toContain("문자 보내기와 수신거부 접수");
+  });
+
+  it("5항의 GitHub 은 점검만 하고 문자를 보내지 않는다 (2u 세션585 — notify-subscribers.workflow.test.mjs 와 짝)", () => {
+    const sec5 = privacyHtml.slice(privacyHtml.indexOf("<h2>5."), privacyHtml.indexOf("<h2>6."));
+    const item = /<li><strong>GitHub, Inc\.<\/strong>[\s\S]*?<\/li>/.exec(sec5)?.[0] ?? "";
+    expect(item).toContain("휴대폰 번호와 관심 지역·단지"); // 점검 때도 신청 표를 읽는다
+    expect(item).toContain("회사가 필요할 때만 하며, 문자는 보내지 않음");
+    expect(privacyHtml).not.toMatch(/문자 보내기 요청|매주 알림 대상/);
   });
 
   it("1항에 카카오 회원번호와 분양 알림의 관심 단지가 있다", () => {
