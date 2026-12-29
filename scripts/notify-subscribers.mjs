@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * 분양 알림 발송기 (세션 467 — "분양 시작 시 알려드립니다" 약속 이행 PR1)
- * 도는 곳 = 집 컴퓨터의 Windows 작업 MibunyangNotifySubscribers(매주 월 14:00 — notify-subscribers.bat). 솔라피가 국외 IP 의 문자를
+ * 도는 곳 = 맥미니 예약 com.dduno.mibunyang-notify(매주 월 14:00 · 실행 껍데기는 레포 밖 — scripts/CLAUDE.md). 솔라피가 국외 IP 의 문자를
  *   막아(https://solapi.com/notices/post-a5fh2t) 깃허브에서는 보내지 않는다 — 거기는 손으로 돌리는 --dry-run 점검만(2u 세션585)
  *
  * 이벤트 = presale_schedule_official 의 접수 시작일(특별공급 우선, 없으면 1순위)이
@@ -31,8 +31,8 @@
  *   --dry-run             → DB 쓰기 0 (판정 로그만, collector_runs 기록도 _shared 가 skip)
  *
  * 안전장치:
- *   - KST 08~21시 밖이면 발송 전체 보류 (정보통신망법 §50 야간 전송 금지 — cron 이 아니라
- *     코드에 박아 수동 dispatch·재시도까지 방어)
+ *   - KST 08~21시 밖이면 발송 전체 보류하고 텔레그램으로 알린다 (정보통신망법 §50 야간 전송 금지 — 예약 시각에 맡기지 않고
+ *     코드에 박아 손 실행·늦게 도는 회차까지 막는다)
  *   - 회차 첫머리에 솔라피 080 거부 목록을 받아 그 번호의 신청을 지운다(보낼 공고가 없는 주에도) — 못 받으면 발송 0건.
  *     스위치를 껐어도 열쇠가 다 있으면 --live 회차에서 지운다(이때 못 받으면 텔레그램으로만 알린다)
  *   - 한 회차 MAX_SENDS_PER_RUN 통(= 사람 수)까지만, 먼저 신청한 사람부터(솔라피가 거절한 적 있는 번호는 맨 뒤 — `rejectedAt`). 못 보낸 수는 기록·텔레그램에(같은 날 다시 돌리면 이어서 나간다)
@@ -70,6 +70,7 @@
  *   선택: TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID (운영 요약), NOTIFY_SITE_BASE (거부 주소 도메인)
  */
 import crypto from "node:crypto";
+import { createServer } from "node:net";
 import {
   loadEnv, getSupabase, log, logError, createReporter,
   recordCollectorRun, selectAll, sleep, REGION_MAP, today,
@@ -80,7 +81,7 @@ import { isOffName } from "./collectors/_same-complex.mjs";
 loadEnv();
 
 const PHASE = "notify-subscribers";
-/** 접수 시작 윈도우 = 내일부터 이 날수 뒤까지 (일). 주간 cron 간격과 같아야 빠지거나 겹치는 날이 없다. */
+/** 접수 시작 윈도우 = 내일부터 이 날수 뒤까지 (일). 회차 간격(매주)과 같아야 빠지거나 겹치는 날이 없다. */
 const WINDOW_DAYS = 7;
 /** 실행당 발송 상한(통 = 사람 수) — 넘으면 먼저 신청한 사람부터(솔라피가 거절한 적 있는 번호는 맨 뒤) 여기까지만. 매칭이 잘못돼도 한 회차 요금이 여기서 멈춘다. */
 const MAX_SENDS_PER_RUN = 100;
@@ -518,15 +519,18 @@ const REFUSED_CODES = new Set(["1061", "2061"]);
 const NO_BALANCE_CODES = new Set(["1030", "2230"]);
 
 /**
- * 솔라피가 401·403 으로 거절한 까닭 — 텔레그램으로 그대로 나간다. 허용 IP 와 다른 주소에서 보냈을 때의 errorCode 는 공지에 없어
- * 국외 차단(https://solapi.com/notices/post-a5fh2t)만 따로 가르고, 나머지는 주소와 열쇠를 함께 보라고 적는다.
+ * 솔라피가 401·403 으로 거절한 까닭 — 텔레그램으로 그대로 나간다. 오류 이름이 공식 문서에 있는 둘만 따로 가른다:
+ * 국외 차단(https://solapi.com/notices/post-a5fh2t · 예외 신청 자리 = https://solapi.com/notices/20261110-114341)과
+ * 시계가 15분 넘게 틀림(https://solapi.com/developers/api/authentication-api-key). 권한이 없는 열쇠도 403 이지만
+ * (https://solapi.com/developers/api/authority) 그 이름과, 허용 IP 가 안 맞을 때의 번호·이름은 문서에 없다(401·403 은 추정) → 나머지는 셋을 함께 보라고 적는다.
  * @param {number} httpStatus @param {string} code
  */
 function refusalReason(httpStatus, code) {
   const tail = `HTTP ${httpStatus} ${code}`;
+  if (code === "RequestTimeTooSkewed") return `맥미니의 시계가 틀려 솔라피가 받아 주지 않음. 맥미니의 날짜 및 시간 설정에서 저절로 맞추기를 켜기(${tail})`;
   return code === "OverseasAccessBlocked"
-    ? `솔라피가 이 컴퓨터의 인터넷 주소를 해외 주소로 보고 문자를 막음(${tail})`
-    : `솔라피가 열쇠를 받아 주지 않음. 이 컴퓨터의 바깥 인터넷 주소가 바뀌었으면 솔라피 콘솔의 API Key 관리에서 허용 IP 를 새 주소로 바꾸고, 그대로면 열쇠를 확인(${tail})`;
+    ? `솔라피가 집 인터넷 주소를 해외 주소로 보고 문자를 막음. 맥미니에 VPN 이 켜져 있으면 끄고, 아니면 솔라피 콘솔의 「회원정보 → 해외 IP 발송 예외 허용」에서 신청(${tail})`
+    : `솔라피가 열쇠를 받아 주지 않음. 집 인터넷 주소가 바뀌었을 수 있음 — 집 컴퓨터 크롬에서 checkip.amazonaws.com 을 열면 지금 주소가 보입니다. 솔라피 콘솔의 「API Key 관리」 허용 IP 에 그 주소가 없으면 바꾸고, 있으면 열쇠가 맞는지와 그 열쇠의 권한 셋(장문 문자 보내기 · 수신거부 조회 · 잔액 조회)을 확인(${tail})`;
 }
 
 /**
@@ -698,12 +702,62 @@ async function inChunks(values, read) {
 /** @param {unknown} err */
 const errText = (err) => (err instanceof Error ? err.message : String(err));
 
+/**
+ * 운영 알림 한 줄. 텔레그램은 HTML 로 읽어 꺾쇠가 섞이면 글을 통째로 거절한다 → 빼고 보낸다. 못 보내면 기록에라도 남긴다.
+ * @param {string} text
+ */
+async function tell(text) {
+  const r = await sendTelegram(text.replace(/[<>&]/g, " "));
+  if (!r.sent) logError(PHASE, `텔레그램을 못 보냄 — ${r.reason}`);
+}
+
+/** 문자를 실제로 보내는 회차인가 @param {string[]} argv */
+const isLiveRun = (argv) => argv.includes("--live") && !argv.includes("--dry-run") && isLiveOn();
+
+/** 발송 회차가 도는 동안 쥐는 포트. 저절로 나눠 주는 번호대(맥·Windows 49152~) 밖 */
+const RUN_LOCK_PORT = 28714;
+
+/**
+ * 한 컴퓨터에서 발송 회차 하나만 — 둘이 겹치면 서로의 「보냄」 기록을 못 봐 같은 분께 두 통이 간다(옛 깃허브의 concurrency 가 하던 일).
+ * 파일이 아니라 포트를 쥔다: 죽어도 운영체제가 바로 풀어, 남은 잠금이 다음 회차를 막지 않는다. 다른 컴퓨터와 겹치는 것은 못 막는다(보내는 곳은 맥미니 하나).
+ * @returns {Promise<{ release: () => Promise<void> } | { code: string }>} 못 쥐면 code(이미 쥔 곳이 있으면 EADDRINUSE)
+ */
+export function holdRunLock(port = RUN_LOCK_PORT) {
+  return new Promise((resolve) => {
+    const srv = createServer((socket) => socket.destroy());
+    srv.once("error", (/** @type {NodeJS.ErrnoException} */ err) => resolve({ code: err.code ?? err.message }));
+    srv.listen(port, "127.0.0.1", () => {
+      srv.unref(); // 잠금 때문에 프로세스가 안 끝나는 일이 없게
+      resolve({ release: () => new Promise((done) => { srv.close(() => done()); }) });
+    });
+  });
+}
+
 // ── main ────────────────────────────────────────────────────
 
 export async function main(argv = process.argv.slice(2)) {
+  if (!isLiveRun(argv) || argv.includes("--test")) return runOnce(argv);
+  const lock = await holdRunLock();
+  if ("code" in lock) {
+    const busy = lock.code === "EADDRINUSE";
+    logError(PHASE, `회차를 시작하지 않음 — ${busy ? "다른 발송 회차가 도는 중" : `겹침 확인 실패(${lock.code})`}. 발송 0통`);
+    await tell(busy
+      ? "⏸ 분양알림을 시작하지 않음 — 다른 발송이 아직 도는 중이라, 같은 분께 두 통이 가지 않게 이번 것은 한 통도 보내지 않고 그만뒀습니다. 앞 발송의 결과 글을 기다려 주세요. 30분이 지나도 안 오면 맥미니의 notify-subscribers.log 를 보고 다시 돌려 주세요"
+      : `🚨 분양알림을 시작하지 못함 — 다른 발송과 겹치는지 확인하지 못했습니다(${lock.code}). 한 통도 보내지 않았습니다. 맥미니를 다시 켠 뒤 접수일 전에 다시 돌려 주세요`);
+    process.exit(1);
+  }
+  try {
+    await runOnce(argv);
+  } finally {
+    await lock.release();
+  }
+}
+
+/** 한 회차 @param {string[]} argv */
+async function runOnce(argv) {
   const noDb = argv.includes("--dry-run");        // DB 쓰기 0 (판정 로그만)
   const wantLive = argv.includes("--live");
-  const live = wantLive && isLiveOn() && !noDb; // 실발송
+  const live = isLiveRun(argv); // 실발송
   const mode = live ? "live" : "dry_run";
 
   if (argv.includes("--test")) {
@@ -713,6 +767,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) {
     logError(PHASE, "SUPABASE_URL/SUPABASE_SERVICE_KEY 환경변수 필요");
+    await tell("🚨 분양알림을 시작하지 못함 — 신청 자료를 읽을 주소나 열쇠가 설정 파일에 없습니다. 문자는 한 통도 나가지 않았습니다. 채운 뒤 접수일 전에 다시 돌려 주세요");
     process.exit(1);
   }
   if (wantLive && !live && !noDb) {
@@ -725,10 +780,12 @@ export async function main(argv = process.argv.slice(2)) {
   const sb = getSupabase();
   const todayStr = today();
 
-  // 야간 전송 금지 — cron(월 14:00 KST)이 아니라 코드에 박아 수동 dispatch·재시도까지 방어
+  // 야간 전송 금지 — 예약 시각(월 14:00 KST)에 맡기지 않고 코드에 박아 손 실행·늦게 도는 회차까지 막는다
   const hour = kstHour();
   if (live && isNightKst(hour)) {
     log(PHASE, `KST ${hour}시 — 야간 전송 금지 시간대(08~21시 밖), 발송 보류 후 종료`);
+    // 기록이 「성공」이라 감시는 못 잡는다 — 알리지 않으면 그 주 알림이 말없이 빠진다
+    await tell(`⏸ 분양알림을 미룸 — 지금은 ${hour}시라 광고 문자를 보낼 수 없는 시간(밤 9시~아침 8시)입니다. 한 통도 보내지 않았습니다. ${hour >= SEND_HOUR_MAX ? "내일" : "오늘"} 아침 8시부터 밤 9시 사이에 다시 돌려 주세요. 080 전화로 거부한 번호도 그때 지웁니다`);
     rpt.skip(1); // 스캔 전 조기 종료 표식 — ok=0&&skip=0 빈성공(monitor ⑤-a) 오탐 차단 (리뷰 P2-2)
     const result = rpt.summary();
     await recordCollectorRun(PHASE, { ...result, errorMessage: `야간 보류 (KST ${hour}시)` });
@@ -738,7 +795,7 @@ export async function main(argv = process.argv.slice(2)) {
   /** 한 통도 보내지 않고 끝낸다 — 기록·텔레그램에 까닭을 남기고 exit 1. @param {string} why */
   const stopBeforeSending = async (why) => {
     logError(PHASE, `회차 멈춤 — ${why}. 발송 0통`);
-    await sendTelegram(`🚨 분양알림 멈춤 — ${why}. 이번 회차는 한 통도 보내지 않았습니다. 고친 뒤 접수일 전에 다시 돌려 주세요`);
+    await tell(`🚨 분양알림 멈춤 — ${why}. 이번 회차는 한 통도 보내지 않았습니다. 고친 뒤 접수일 전에 다시 돌려 주세요`);
     rpt.fail(1);
     await recordCollectorRun(PHASE, { ...rpt.summary(), errorMessage: `회차 멈춤: ${why}` });
     process.exit(1);
@@ -758,7 +815,7 @@ export async function main(argv = process.argv.slice(2)) {
       const why = `080 거부 목록을 처리하지 못함(${errText(err)})`;
       if (live) return stopBeforeSending(why);
       logError(PHASE, why);
-      await sendTelegram(`⚠️ 분양알림 — ${why}. 문자 스위치가 꺼져 있어 문자는 원래 나가지 않는 회차입니다. 전화로 거부한 번호가 아직 남아 있을 수 있으니 고친 뒤 다시 돌려 주세요`);
+      await tell(`⚠️ 분양알림 — ${why}. 문자 스위치가 꺼져 있어 문자는 원래 나가지 않는 회차입니다. 전화로 거부한 번호가 아직 남아 있을 수 있으니 고친 뒤 다시 돌려 주세요`);
     }
     if (refused > 0) log(PHASE, `080 거부 번호의 신청 ${refused}건 삭제`);
   }
@@ -788,7 +845,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   if (events.length === 0 || subs.length === 0) {
     log(PHASE, "이벤트 또는 구독자 0 — 발송 없음, 정상 종료");
-    await sendTelegram(
+    await tell(
       `📨 분양알림(${mode}) — 일정 스캔 ${schedRows.length} · 이벤트 ${events.length} · 구독자 ${subs.length} · 발송 0`
       + (refused > 0 ? ` · 080 거부로 삭제 ${refused}` : "")
       + (excluded && ` · ${excluded}`),
@@ -869,7 +926,7 @@ export async function main(argv = process.argv.slice(2)) {
   const secret = process.env.SUBSCRIBERS_OPT_OUT_SECRET || null;
   /** 단지를 정해 신청한 행 */
   const aptSubIds = new Set(allSubs.filter((s) => s.apartment_id).map((s) => s.id));
-  let sentCount = 0, sentNotices = 0, failCount = 0, failStreak = 0, optedOut = 0, halt = "";
+  let sentCount = 0, sentNotices = 0, failCount = 0, failStreak = 0, optedOut = 0, halt = "", lastFailure = "";
   for (const unit of units) {
     if (rpt.interrupted()) break;
     if (live && isNightKst(kstHour())) { halt = "밤 9시가 됨"; break; }
@@ -956,6 +1013,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
     if (!failure) { failStreak = 0; continue; }
     logError(PHASE, `  [실패] ${maskPhone(unit.phone)} — ${failure}`);
+    lastFailure = failure;
     rpt.fail(rowCount);
     failCount++;
     if (++failStreak >= FAIL_STREAK_MAX && !halt) halt = `연속 ${failStreak}통 실패(마지막 까닭: ${failure})`;
@@ -965,11 +1023,12 @@ export async function main(argv = process.argv.slice(2)) {
   // 8. 운영 요약 + 기록
   if (halt) {
     logError(PHASE, `회차 멈춤 — ${halt}`);
-    await sendTelegram(`🚨 분양알림 멈춤 — ${halt}. 보낼 ${units.length}통 중 ${sentCount}통만 보냄. 고친 뒤 접수일 전에 다시 돌리면 아직 시도하지 않은 분과 솔라피가 받지 않은 분에게만 나갑니다(보낸 분과 나갔는지 모르는 분은 빠집니다)`);
+    await tell(`🚨 분양알림 멈춤 — ${halt}. 보낼 ${units.length}통 중 ${sentCount}통만 보냄. 고친 뒤 접수일 전에 다시 돌리면 아직 시도하지 않은 분과 솔라피가 받지 않은 분에게만 나갑니다(보낸 분과 나갔는지 모르는 분은 빠집니다)`);
   }
-  await sendTelegram(
+  await tell(
     `📨 분양알림(${mode}) — 일정 스캔 ${schedRows.length} · 이벤트 ${events.length} · 구독자 ${subs.length} · `
     + `매칭 ${pairs.length}쌍 · 신규 ${fresh.length}쌍 · ${live ? "발송" : "기록"} ${sentCount}통(공고 ${sentNotices}건) · 실패 ${failCount}통`
+    + (lastFailure && !halt ? `(마지막 까닭: ${lastFailure})` : "") // 멈춘 회차는 위 글에 있다
     + (optedOut > 0 ? ` · 철회제외 ${optedOut}명` : "")
     + (refused > 0 ? ` · 080 거부로 삭제 ${refused}` : "")
     + (capNote && ` · ${capNote}(오늘 다시 돌리면 이어서 나갑니다)`)
@@ -983,13 +1042,15 @@ export async function main(argv = process.argv.slice(2)) {
 }
 
 /**
- * 회차가 예상 못 한 오류로 죽었을 때 — 집 컴퓨터에는 깃허브의 「실행 실패」 알림이 없어 여기서 직접 알린다.
- * @param {unknown} err
+ * 회차가 예상 못 한 오류로 죽었을 때 — 맥미니에는 깃허브의 「실행 실패」 알림이 없어 여기서 직접 알린다.
+ * @param {unknown} err @param {string[]} [argv]
  */
-export async function reportCrash(err) {
+export async function reportCrash(err, argv = process.argv.slice(2)) {
   logError(PHASE, err instanceof Error ? (err.stack ?? err.message) : String(err));
-  const why = errText(err).replace(/[<>&]/g, " ").slice(0, 200); // 텔레그램은 HTML 로 읽어 꺾쇠가 있으면 글을 거절한다
-  await sendTelegram(`🚨 분양알림이 도중에 멈춤 — ${why}. 일부만 나갔을 수 있습니다. 집 컴퓨터의 notify-subscribers.log 를 보고, 고친 뒤 접수일 전에 다시 돌려 주세요(이미 보낸 분은 빠집니다)`);
+  const why = errText(err).slice(0, 200);
+  await tell(`🚨 분양알림이 도중에 멈춤 — ${why}. ${isLiveRun(argv)
+    ? "일부만 나갔을 수 있습니다. 맥미니의 notify-subscribers.log 를 보고, 고친 뒤 접수일 전에 다시 돌려 주세요(이미 보낸 분은 빠집니다)"
+    : "문자를 보내지 않는 회차였습니다. 까닭을 고친 뒤 다시 돌려 주세요"}`);
 }
 
 const isCLI = !!process.argv[1] && import.meta.url.endsWith(

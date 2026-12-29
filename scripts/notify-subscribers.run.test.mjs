@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { makeFakeSupabase } from "./_fake-supabase.mjs";
 
-const h = vi.hoisted(() => ({ sb: /** @type {any} */ (null), runs: /** @type {any[]} */ ([]), telegram: /** @type {string[]} */ ([]) }));
+const h = vi.hoisted(() => ({ sb: /** @type {any} */ (null), runs: /** @type {any[]} */ ([]), telegram: /** @type {string[]} */ ([]), ports: /** @type {Set<number>} */ (new Set()), lockError: "" }));
 
 vi.mock("./collectors/_shared.mjs", async (importActual) => ({
   .../** @type {any} */ (await importActual()),
@@ -14,6 +14,25 @@ vi.mock("./collectors/_shared.mjs", async (importActual) => ({
   recordCollectorRun: async (/** @type {string} */ _c, /** @type {any} */ r) => { h.runs.push(r); },
   log: () => {},
   logError: () => {},
+}));
+// 진짜 포트는 안 쥔다 — 한 컴퓨터에서 여러 시험이 같이 돌면 서로 막는다. 진짜로 쥐는 것은 notify-subscribers.mac.test.mjs
+vi.mock("node:net", () => ({
+  createServer: () => {
+    /** @type {Record<string, (e: any) => void>} */
+    const on = {};
+    let mine = 0;
+    return {
+      once: (/** @type {string} */ ev, /** @type {(e: any) => void} */ fn) => { on[ev] = fn; },
+      listen: (/** @type {number} */ port, /** @type {string} */ _host, /** @type {() => void} */ ready) => {
+        const code = h.lockError || (h.ports.has(port) ? "EADDRINUSE" : "");
+        if (code) { on.error(Object.assign(new Error(code), { code })); return; }
+        h.ports.add(mine = port);
+        ready();
+      },
+      unref: () => {},
+      close: (/** @type {() => void} */ done) => { h.ports.delete(mine); done(); },
+    };
+  },
 }));
 vi.mock("./notify-telegram.mjs", () => ({
   sendTelegram: async (/** @type {string} */ t) => { h.telegram.push(t); return { sent: true }; },
@@ -136,6 +155,8 @@ async function run(argv) {
 beforeEach(() => {
   h.runs = [];
   h.telegram = [];
+  h.ports.clear();
+  h.lockError = "";
   fetchMock.mockReset();
   lookups = [];
   blackPages = Array(9).fill(blackPage([]));
@@ -195,6 +216,77 @@ describe("실발송 회차", () => {
     expect(h.telegram.at(-1)).toContain("080 거부로 삭제 2");
   });
 
+  describe("한 번에 한 발송 회차만", () => {
+    const six = Array.from({ length: 6 }, (_, i) => sub(i + 1, `+82100000000${i + 1}`));
+
+    it("첫 회차가 보내는 중에 시작한 둘째는 0통으로 그만두고 알린다 — 같은 분께 두 통이 안 간다. 첫째가 끝나면 풀린다", async () => {
+      h.sb = fakeDb(six);
+      /** @type {Promise<number> | undefined} */
+      let second;
+      fetchMock.mockImplementation(async () => {
+        second ??= run(["--live"]);
+        await second;
+        return solapi("2000");
+      });
+      expect(await run(["--live"])).toBe(0);
+      expect(await second).toBe(1);
+      expect(sentTo()).toHaveLength(6);
+      expect(new Set(sentTo()).size).toBe(6);
+      expect(h.telegram[0]).toContain("⏸ 분양알림을 시작하지 않음 — 다른 발송이 아직 도는 중");
+      expect(h.runs).toHaveLength(1); // 둘째는 기록을 남기지 않는다 — 첫째의 결과를 덮지 않게
+      expect(await run(["--live"])).toBe(0);
+    });
+
+    it("멈추거나 죽은 회차도 잠금을 남기지 않는다", async () => {
+      h.sb = fakeDb([sub(1, A)]);
+      fetchMock.mockResolvedValueOnce(solapi("1030"));
+      expect(await run(["--live"])).toBe(1);
+      expect(h.ports.size).toBe(0);
+      h.sb = { from: () => { throw new Error("끊김"); } };
+      await expect(run(["--live"])).rejects.toThrow("끊김");
+      expect(h.ports.size).toBe(0);
+    });
+
+    it.each([["모의 회차", [], "true"], ["깃허브 점검", ["--dry-run"], "true"], ["스위치가 꺼진 회차", ["--live"], ""]])(
+      "%s는 발송 중이어도 막히지 않는다", async (_n, argv, on) => {
+        h.lockError = "EADDRINUSE";
+        vi.stubEnv("NOTIFY_LIVE_ON", on);
+        h.sb = fakeDb([sub(1, A)]);
+        expect(await run(argv)).toBe(0);
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+    it("겹치는지 확인조차 못 하면 보내지 않는다", async () => {
+      h.lockError = "EACCES";
+      h.sb = fakeDb([sub(1, A)]);
+      expect(await run(["--live"])).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(lookups).toEqual([]);
+      expect(h.telegram).toEqual([expect.stringContaining("겹치는지 확인하지 못했습니다(EACCES)")]);
+    });
+  });
+
+  it("신청자가 적어 연속 실패로 멈추지 않아도 요약 글에 거절 까닭이 실린다", async () => {
+    h.sb = fakeDb([sub(1, A), sub(2, B)]);
+    fetchMock.mockResolvedValue({ status: 400, json: async () => ({ errorCode: "ValidationError" }) });
+    expect(await run(["--live"])).toBe(1);
+    expect(h.telegram).toHaveLength(1);
+    expect(h.telegram[0]).toContain("실패 2통(마지막 까닭: HTTP 400 ValidationError)");
+  });
+
+  it("멈춤 글에 꺾쇠가 섞여도 빼고 보낸다 — 텔레그램이 글을 통째로 거절하지 않게", async () => {
+    h.sb = fakeDb([sub(1, A)]);
+    blackPages = [blackPage(["01000000001"])];
+    const from = h.sb.from;
+    h.sb.from = (/** @type {string} */ t) => (t === "subscribers"
+      ? { delete: () => ({ in: () => ({ select: async () => ({ data: null, error: { message: "<html>502 & 끊김</html>" } }) }) }) }
+      : from(t));
+    expect(await run(["--live"])).toBe(1);
+    expect(h.telegram).toHaveLength(1);
+    expect(h.telegram[0]).toContain("신청 삭제 실패");
+    expect(h.telegram[0]).not.toMatch(/[<>&]/);
+  });
+
   it.each(["1030", "2230"])("잔액 부족(%s)이면 회차를 멈추고 알린다 — 남은 사람은 시도한 적이 없는 채로 남는다", async (code) => {
     h.sb = fakeDb([sub(1, A), sub(2, B), sub(3, C)]);
     fetchMock.mockResolvedValueOnce(solapi("2000")).mockResolvedValueOnce(solapi(code));
@@ -206,13 +298,23 @@ describe("실발송 회차", () => {
   });
 
   describe("솔라피가 보낸 곳의 인터넷 주소를 거절하면(HTTP 403) — 다시 시도하지 않고 멈추고, 텔레그램에 까닭이 읽힌다", () => {
+    it.each([401, 403])("조회의 답이 HTTP %i 인데 글이 JSON 이 아니어도 까닭을 알리고 0통으로 멈춘다", async (status) => {
+      h.sb = fakeDb([sub(1, A)]);
+      vi.stubGlobal("fetch", async () => ({ status, json: async () => { throw new SyntaxError("Unexpected token <"); } }));
+      expect(await run(["--live"])).toBe(1);
+      expect(h.sb.logs()).toEqual([]);
+      expect(h.telegram).toHaveLength(1);
+      expect(h.telegram[0]).toContain(`수신거부 조회 · 잔액 조회)을 확인(HTTP ${status} 모르는 응답)`);
+    });
+
     // 국외 차단의 답 = https://solapi.com/notices/post-a5fh2t 의 글자. 허용 IP 가 안 맞을 때의 errorCode 는 공지에 없어 아무 이름이나 넣는다
     const refuse = (/** @type {string} */ errorCode) => ({ status: 403, json: async () => ({
       errorCode, errorMessage: "전송자격인증제 및 법령 개정에 따라 해외 IP(192.0.2.1)에서는 문자 · RCS 발송을 이용할 수 없습니다.",
     }) });
     const cases = /** @type {Array<[string, string]>} */ ([
-      ["OverseasAccessBlocked", "이 컴퓨터의 인터넷 주소를 해외 주소로 보고"],
-      ["모르는이름", "바깥 인터넷 주소가 바뀌었으면 솔라피 콘솔의 API Key 관리에서 허용 IP 를 새 주소로"],
+      ["OverseasAccessBlocked", "회원정보 → 해외 IP 발송 예외 허용"],
+      ["RequestTimeTooSkewed", "맥미니의 시계가 틀려"], // https://solapi.com/developers/api/authentication-api-key
+      ["모르는이름", "checkip.amazonaws.com 을 열면 지금 주소가 보입니다. 솔라피 콘솔의 「API Key 관리」 허용 IP"],
     ]);
 
     it.each(cases)("보낼 때 %s — 첫 사람에서 멈추고, 고친 뒤 다시 돌리면 둘 다 받는다", async (errorCode, why) => {
@@ -247,11 +349,34 @@ describe("실발송 회차", () => {
   });
 
   it("예상 못 한 오류로 죽어도 텔레그램으로 알린다 — 꺾쇠는 빼서 텔레그램이 거절하지 않게", async () => {
-    await reportCrash(new Error("notification_logs upsert 실패: <html>502</html>"));
+    await reportCrash(new Error("notification_logs upsert 실패: <html>502</html>"), ["--live"]);
     expect(h.telegram).toHaveLength(1);
     expect(h.telegram[0]).toContain("🚨 분양알림이 도중에 멈춤");
     expect(h.telegram[0]).toContain("notification_logs upsert 실패");
     expect(h.telegram[0]).not.toMatch(/[<>&]/);
+    expect(h.telegram[0]).toContain("일부만 나갔을 수 있습니다");
+  });
+
+  it.each([
+    ["스위치가 꺼진 회차", ["--live"], ""],
+    ["깃허브 점검", ["--dry-run"], "true"],
+    ["점검 인자가 같이 온 회차", ["--live", "--dry-run"], "true"],
+  ])("%s가 죽으면 나갔을 수 있다고 말하지 않는다", async (_n, argv, on) => {
+    vi.stubEnv("NOTIFY_LIVE_ON", on);
+    await reportCrash(new Error("끊김"), argv);
+    expect(h.telegram).toHaveLength(1);
+    expect(h.telegram[0]).toContain("문자를 보내지 않는 회차였습니다");
+    expect(h.telegram[0]).not.toContain("나갔을 수");
+  });
+
+  it.each(["SUPABASE_URL", "SUPABASE_SERVICE_KEY"])("%s 가 없어 시작도 못 하면 텔레그램으로 알리고 멈춘다", async (name) => {
+    vi.stubEnv(name, "");
+    h.sb = fakeDb([sub(1, A)]);
+    expect(await run(["--live"])).toBe(1);
+    expect(h.telegram).toHaveLength(1);
+    expect(h.telegram[0]).toContain("🚨 분양알림을 시작하지 못함");
+    expect(lookups).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("시간이 넘으면 failed 로 적고, 그 회차에도 다음 회차에도 다시 보내지 않는다", async () => {
@@ -297,12 +422,20 @@ describe("실발송 회차", () => {
       expect(h.sb.logs()).toEqual([[1, "dry_run", "dry_run"]]);
     });
 
-  it("밤에는 보내지 않는다", async () => {
-    vi.setSystemTime(new Date("2026-12-25T21:00:00+09:00"));
+  it.each([
+    ["밤 9시", "2026-12-25T21:00:00+09:00", "지금은 21시라", "내일 아침 8시부터"],
+    ["아침 8시 전", "2026-12-25T07:59:59+09:00", "지금은 7시라", "오늘 아침 8시부터"],
+  ])("%s에는 보내지 않고, 미뤘다고 텔레그램으로 알린다", async (_n, at, now, again) => {
+    vi.setSystemTime(new Date(at));
     h.sb = fakeDb([sub(1, A)]);
     expect(await run(["--live"])).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.sb.logs()).toEqual([]);
+    expect(h.runs[0]).toMatchObject({ errorMessage: expect.stringContaining("야간 보류") });
+    expect(h.telegram).toHaveLength(1); // 기록은 성공이라 감시가 못 잡는다
+    expect(h.telegram[0]).toContain("분양알림을 미룸");
+    expect(h.telegram[0]).toContain(now);
+    expect(h.telegram[0]).toContain(`${again} 밤 9시 사이에 다시 돌려 주세요`);
   });
 
   it("보내는 도중 밤 9시가 되면 거기서 멈춘다", async () => {

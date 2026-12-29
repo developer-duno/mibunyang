@@ -1316,24 +1316,24 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
     expect(issues[0].detail).toMatch(/40일/);
   });
 
-  it("notify-subscribers 미발화 — 주간 회차가 14일+ 침묵하면 ⑤-b stale (발송기 안 돎 신호, 세션 467)", () => {
-    const issues = checkExternalApiStale(
-      [{ collector: "notify-subscribers", stale_days: 14, owner: "분양 알림 발송기 (로컬 매주 월 14:00)" }],
-      {
-        "notify-subscribers": [
-          { status: "success", ok_count: 0, skip_count: 984, finished_at: "2026-06-15T05:00:00Z" }, // 20일 전 > 14
-          { status: "success", ok_count: 2, skip_count: 980, finished_at: "2026-06-08T05:00:00Z" },
-          { status: "success", ok_count: 0, skip_count: 975, finished_at: "2026-06-01T05:00:00Z" },
-        ],
-      },
-      new Date("2026-07-05T00:00:00Z"),
-    );
+  it("notify-subscribers 미발화 — 월요일 14시 회차를 놓치면 다음 날 09시에 울리고, 그 전 아침에는 조용하다 (세션 467 · 2u 세션585)", () => {
+    const target = EXTERNAL_API_COLLECTORS.filter((c) => c.collector === "notify-subscribers"); // 진짜 등재 값
+    const runs = {
+      "notify-subscribers": [
+        { status: "success", ok_count: 0, skip_count: 984, finished_at: "2026-06-15T05:00:00Z" }, // 월요일 14:00 KST
+        { status: "success", ok_count: 2, skip_count: 980, finished_at: "2026-06-08T05:00:00Z" },
+        { status: "success", ok_count: 0, skip_count: 975, finished_at: "2026-06-01T05:00:00Z" },
+      ],
+    };
+    expect(checkExternalApiStale(target, runs, new Date("2026-06-22T00:00:00Z"))).toEqual([]); // 다음 월요일 09:00 KST
+    const issues = checkExternalApiStale(target, runs, new Date("2026-06-23T00:00:00Z")); // 화요일 09:00 KST
     expect(issues).toHaveLength(1);
     expect(issues[0].kind).toBe("stale");
     expect(issues[0].collector).toBe("notify-subscribers");
     const text = issues[0].lines?.join("\n");
-    expect(text).toContain("schtasks /query /tn MibunyangNotifySubscribers");
-    expect(text).not.toMatch(/Kosis/i);
+    expect(text).toContain("com.dduno.mibunyang-notify · 매주 월 14:00");
+    expect(text).toContain("문자 스위치부터 보기");
+    expect(text).not.toMatch(/Kosis|schtasks/i); // 본체에는 이 예약이 없다
   });
 
   it("notify-subscribers 대상 0건 주간 — ok=0 이라도 skip(일정 스캔 행 수)>0 이면 ⑤-a 빈성공 아님 (세션 467 skip 설계)", () => {

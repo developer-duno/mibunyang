@@ -41,7 +41,7 @@
 | `warm-playwright-cache.yml` | **세션 491 신설** — 매주 화 KST 02:00, `main` 에서 브라우저 캐시를 미리 채운다. Actions 캐시는 "만든 브랜치 + 기본 브랜치"에서만 읽히는데 `e2e.yml` 은 PR 전용이라 이 예열이 없으면 캐시가 매번 미스된다. **캐시 키를 `e2e.yml` 과 동일하게 유지할 것** — 어긋나면 `scripts/audit-playwright-cache.mjs` 가 CI 에서 차단 |
 | `notify-sister.yml` | **세션617 신설** — main push 마다 공유 DB(2u 와 같이 쓰는 표·2u 가 읽는 표)를 건드렸으면 이 레포에 `cross-repo-notice` 라벨 이슈를 연다(2u 세션 시작 훅이 읽음 · 닫음 = 읽음 · 14일 지나면 `stale-unread` 로 자동 닫힘). 판정 = `scripts/notify-sister.mjs`(정본 `supabase/ownership.json`) · `permissions: issues: write` · `github.event.before` 와 비교. ⚠️ `concurrency` 를 넣지 말 것 — 같은 그룹 대기 실행은 최대 1개라 연달아 합치면 통보가 빠진다 |
 
-### 매주 (4개) + 격주 (2개)
+### 매주 (3개) + 격주 (2개)
 
 > **세션 491 (Actions 비용 감축)**: `collect-trade-stats`·`collect-trade-stats-regions` 주간→격주,
 > `calc-exclusive-ratio` schedule 삭제(매일 경로와 중복). 근거·검증법은 아래 "세션 491 감축" 절 참조.
@@ -54,9 +54,8 @@
 | `collect-nearby-childcare.yml` | 세션615: 주 1회(수 05:30 KST) 유지 — 외부 호출 0(DB 가공만), 입력 `regions.childcare.facilities` 를 화요일 로컬 어린이집 러너가 채운 다음 날. 단지 1km 내 어린이집 근접 계산 (**세션 491: 매일 → 주 1회 화** — 입력이 82일째 정지 + 재계산 결과 677건 × 8필드 전부 동일). **세션 491 문서 추가** (그동안 표에 없었다) |
 | `collect-applyhome-detail.yml` | 청약홈 분양일정·평형 (매일 12:30 KST · 2u 세션576 매일화 — 세션 467 매월 13일→주간: 월간이면 신규 공고의 미래 접수일이 못 들어와 알림 이벤트 소스가 죽음) · 세션630: 쌓인 틀린 행 정리가 차단기(지움 30행/10%)를 넘거나 `--apply-from` 이 어긋나면 **기존 쌍만** 다시 받고 지우기·새 쌍·분양가는 멈춘 채 failure(`NTC_BREAKER`/`NTC_PLAN_MISMATCH`) — 빨강이면 미리보기 `--dry-run --out` 명단을 승인받아 `--apply-from` 으로 · 세션632: 초록 회차에도 남는 표식(`NTC_SKIP`·`NTC_UNRESOLVED`·`NTC_NO_EVIDENCE`·`NTC_MANUAL_MISSING`)은 매일 09:00 감시 ㉑ 가 최신 회차에서 읽어 알린다 |
 | `collect-applyhome-remndr.yml` | 청약홈 잔여세대 평형 + 취소후재공급 경쟁률 (월 13:30 KST, 세션 496 PR #330). **세션 548 문서 추가** (그동안 표에 없었다) |
-| `notify-subscribers.yml` | 분양 알림 대상 **점검**(손 실행만 · 예약 없음 · 늘 `--dry-run` = 문자 0·DB 쓰기 0, 2u 세션585). 실제 발송 = 집 컴퓨터 Windows 작업 `MibunyangNotifySubscribers`(월 14:00 — `scripts/CLAUDE.md` 의 `notify-subscribers.mjs` 줄). 솔라피가 국외 IP 의 문자를 막아 옮겼다. 여기에 예약·솔라피 열쇠·스위치를 되살리지 않는다 — 두 곳에서 같은 문자가 나간다(지키는 시험 `notify-subscribers.workflow.test.mjs`) |
 
-### 매월 (8개) + 수동 전용 (4개)
+### 매월 (8개) + 수동 전용 (5개)
 
 > ⚠️ 세션519 실측 정정 — 이 헤더의 "13개"는 이번 편집 이전부터 이미 실제 행 수와 어긋나 있었다
 > (본 절 상단 disclaimer 가 경고하는 바로 그 drift). air-quality·housing-price 2행을 로컬
@@ -130,6 +129,7 @@
 | `collect-transport.yml` | **수동만** | Kakao Places 교통 — 세션 491 schedule 삭제(동일 사유, `transport-tago.mjs` — 정기 실행은 집 PC 러너 화·금, 2u 세션570). dispatch 는 `--force` 전체 재수집 창구 |
 | `collect-schools.yml` | **수동만** | NEIS 학교 — 세션 491 schedule 삭제(동일 사유, `schools-neis.mjs`). dispatch 는 limit/force 보충 창구 + **`ids` 입력(세션567)** = 지정 단지만 다시 계산(30일 건너뛰기 무시, env 경유·정규식 검사). 학교 점수를 손으로 반영할 땐 **이 창구로만** — 로컬엔 `SCHOOLINFO_KEY` 가 없어 점수가 달라지고, 로컬 실제 쓰기는 시작 전에 멈춘다. 먼저 `-f dry_run=true -f ids=<id,id>` 로 미리보기. **세션568**: `limit` 입력의 뜻 = "30일 안 신선한 행을 걷어낸 뒤 오래된 것부터 처리할 단지 수"(`selectProcessList`). ⚠️ `limit` 은 아직 셸에 직접 끼워진다(`ids` 처럼 env 경유로 — BACKLOG A-6 🟢) |
 | `calc-exclusive-ratio.yml` | **수동만** | 전용률 계산 — 세션 491 주간 schedule 삭제. `collect-naver-listings.yml`(Core) 마지막 스텝이 같은 스크립트를 **매일** 실행해 중복이었다(주간보다 오히려 잦다) |
+| `notify-subscribers.yml` | **수동만** | 분양 알림 대상 점검(예약 없음 · 늘 `--dry-run` = 문자 0·DB 쓰기 0, 2u 세션585). 실제 발송 = 맥미니 예약 `com.dduno.mibunyang-notify`(매주 월 14:00 — `scripts/CLAUDE.md` 의 `notify-subscribers.mjs` 줄). 솔라피가 국외 IP 의 문자를 막아 옮겼다. 여기에 예약·솔라피 열쇠·스위치를 되살리지 않는다 — 두 곳에서 같은 문자가 나간다(지키는 시험 `notify-subscribers.workflow.test.mjs`) |
 | `collect-noise.yml` | 1일 | 소음 추정 |
 | `collect-environment.yml` | 1일 | 환경/혐오시설 |
 | `collect-noxious.yml` | 3일 | 혐오시설 거리 (세션260: 1일→3일 분산, 60분 장시간 작업) |
@@ -178,7 +178,7 @@
 | `AIRKOREA_KEY` | 에어코리아 대기질 — 세션 519 로컬 러너 이전으로 GH 워크플로 사용 0 (집서버 `.env` 만, 시크릿 잔존은 무해) | - |
 | `CHILDCARE_API_KEY` | info.childcare.go.kr cpmsapi021 어린이집 목록 (세션 252) — 세션 399 로컬 러너(`childcare-local-runner.mjs`) 이전으로 GH 워크플로 사용 0 (로컬 `.env` 만, 시크릿 잔존은 무해) | - |
 | `CHILDCARE_BASIC_API_KEY` | info.childcare.go.kr cpmsapi030 어린이집 70 필드 상세 (세션 256) — 세션 399 로컬 러너 이전으로 GH 워크플로 사용 0 (로컬 `.env` 만, 시크릿 잔존은 무해) | - |
-| `SUBSCRIBERS_OPT_OUT_SECRET` | 분양 알림 거부 주소(`/stop/<신청 번호>-<서명>`) HMAC (Vercel 과 동일 값 유지 의무 — 드리프트 시 문자 속 거부 주소 전부 401, 세션 467) — 2u 세션585 부터 GH 워크플로 사용 0(집 컴퓨터 `.env.local` · Vercel) | - |
+| `SUBSCRIBERS_OPT_OUT_SECRET` | 분양 알림 거부 주소(`/stop/<신청 번호>-<서명>`) HMAC (Vercel 과 동일 값 유지 의무 — 드리프트 시 문자 속 거부 주소 전부 401, 세션 467) — 2u 세션585 부터 GH 워크플로 사용 0(맥미니 `.env.local` · Vercel) | - |
 
 ---
 

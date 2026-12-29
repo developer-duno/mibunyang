@@ -1,9 +1,9 @@
 name: Notify Subscribers (분양 알림 발송)
 
 # 분양 알림 대상 점검 — 여기서는 문자를 보내지 않는다(2u 세션585). 손으로 돌릴 때만, 알림 대상이 제대로 찾아지는지 로그로 본다.
-# 실제 발송은 집 컴퓨터의 Windows 작업 MibunyangNotifySubscribers(매주 월 14:00)가 한다 — 솔라피가 국외 IP 의 문자를 막는다
-# (https://solapi.com/notices/post-a5fh2t). 등록 = scripts/register-notify-task.ps1.
-# 두 곳에서 같이 나가지 않게: 예약 없음 · 솔라피 열쇠와 스위치를 넘기지 않음 · 늘 --dry-run(DB 쓰기도 없음 — 집 컴퓨터가 적은
+# 실제 발송은 맥미니 예약 com.dduno.mibunyang-notify(매주 월 14:00)가 한다 — 솔라피가 국외 IP 의 문자를 막는다
+# (https://solapi.com/notices/post-a5fh2t). 예약이 사는 곳 = scripts/CLAUDE.md 의 notify-subscribers.mjs 줄.
+# 두 곳에서 같이 나가지 않게: 예약 없음 · 솔라피 열쇠와 스위치를 넘기지 않음 · 늘 --dry-run(DB 쓰기도 없음 — 맥미니가 적은
 # 발송 기록을 모의 기록으로 덮으면 같은 문자가 또 나간다). 지키는 시험 = notify-subscribers.workflow.test.mjs
 # ⚠️ scripts/notify-subscribers.mjs 는 collectors/ 밖이라 audit-env-keys 3-way 자동 가드 대상이
 # 아님 — 아래 env block 과 스크립트 필수 env 검사를 수동 동기화할 것.
