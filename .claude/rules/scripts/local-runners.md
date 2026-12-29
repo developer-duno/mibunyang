@@ -142,7 +142,7 @@ KOSIS(월간 일자 디스패치)와 달리 childcare 는 3종을 한 번에 실
 - 손 실행 `.sh` 는 스위치를 안 본다(1단계 실패 = 멈춤).
 
 **세션518 — 실패 원인이 남는다 (로그 리다이렉션)**: 스케줄러 작업 `MibunyangNaverCollect` 는
-`Command=D:\mibunyang\scripts\run-naver-local.bat` 를 **인자 없이** 부른다(실측). 즉 stdout/stderr 가
+`Command=F:\mibunyang\scripts\run-naver-local.bat` 를 **인자 없이** 부른다(실측 · 2026-12-29 에도 꺼 둔 예약 작업 넷은 옛 `F:` 를 가리킨다 — 다시 켜려면 켜기 전에 `D:` 의 `register-*.ps1` 로 재등록). 즉 stdout/stderr 가
 갈 곳이 없어 사라졌고, 단계가 죽어도 로그엔 `ERROR: X.mjs failed` 한 줄만 남았다 —
 **2026-08-14 2단계 실패는 그래서 원인을 영영 못 밝힌다**(3~6단계가 통째로 스킵돼 `naver-presale`·
 `molit-units` 가 7일 stale). 각 단계에 `>> "%LOG%" 2>&1` 을 붙여 해소.

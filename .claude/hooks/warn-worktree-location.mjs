@@ -85,7 +85,7 @@ process.stdin.on("end", () => {
           hookEventName: "PreToolUse",
           additionalContext:
             msg +
-            " 꼭 이 위치여야 하는 이유가 없으면 `git worktree add .omc/wt/<이름>` 으로 다시 만들고, 만든 직후 safe.directory 등록 + 빈 node_modules mkdir.",
+            " 꼭 이 위치여야 하는 이유가 없으면 `git worktree add .omc/wt/<이름>` 으로 다시 만들고, 만든 직후 빈 node_modules mkdir.",
         },
       }),
     );

@@ -49,7 +49,7 @@
 
 ### 5. 휴면 중에도 남는 사장님 손 (Claude 가 못 하는 것)
 - **✅ Supabase 새 방식 열쇠로 교체 끝(2026-11-15 세션716)** — Supabase 는 옛 방식 열쇠(JWT `anon`·`service_role`)를 없앤다고 공지했다(대시보드 문구 11/15: "Legacy API keys will be retired in early 2027" · 공지 github.com/orgs/supabase/discussions/29260). 이 레포의 `SUPABASE_ANON_KEY`(→ `sb_publishable_…`)·`SUPABASE_SERVICE_KEY`(→ `sb_secret_…`)를 **GitHub Secrets · Vercel 환경변수(ANON = 운영·미리보기·개발 · SERVICE = 운영) · 집 PC `.env.local`** 에서 새 열쇠로 바꿨다(코드 변경 없음 · 대시보드의 `default` 열쇠 · 옛 값은 `.env.local` 주석 줄에 보존). **옛 열쇠는 끄지 않았다 — 2u(naver-estate-web)가 같은 DB 를 옛 열쇠로 쓸 수 있어서**(끄는 것은 2u 가 옮긴 뒤 · 2u 창에 쪽지 보냄). 새 열쇠가 말썽이면 대시보드 API Keys 화면의 「View legacy API keys」 값으로 세 곳을 되돌리면 된다(옛 열쇠가 살아 있는 동안만).
-- 집 PC: 재부팅 뒤 **로그인해 두기**(스케줄러 작업이 로그인 상태에서만 돈다 · 목요일 재시작이 네이버 러너를 죽인 전례) · F: 외장 SSD 꽂아 두기.
+- **맥미니를 켜 두기**(로컬 수집이 거기서 돈다 · 2026-12-27~). 집 PC 로그인과 외장 F: 는 수집에 이제 필요 없다.
 - **결제 카드 만료일**: Supabase(사용 한도 꺼짐 — 초과분 청구)·도메인 등록처·Vercel. 결제가 실패하면 사이트가 통째로 선다. 문서에 만료일이 없는 것(외부 콘솔에서만 확인): data.go.kr 키 활용기간 · 도메인 만료.
 - A-26 손①~③: 질의서 03b 빈칸 3칸 채워 제출 · 전화 2곳(문안 05) · 대표 등록교육 수강(여신금융교육연수원). 법인·사무실 묶음(정관 목적·업종 정정·명의·제휴사 조건).
 - Supabase 에서 `notification_logs` 표 만들기 SQL 1회(11/15 실측 = 표 없음 PGRST205 · 안내문 요지 = BACKLOG 「`notification_logs` 표 생성」 줄 · 구독자가 생기면 월요일 알림 작업이 이 표가 없어 매주 실패한다). **→ ✅ 2026-12-25 운영 DB 적용 끝(2u 세션578 · 마이그 20260703000000 + 20261225000004)**
