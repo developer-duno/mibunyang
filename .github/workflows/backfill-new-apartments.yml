@@ -15,57 +15,13 @@ concurrency:
   group: data-collection
   cancel-in-progress: false
 
-# ── Phase 1: 좌표 확보 (순차 — reverse-geocode는 geocode 이후) ──
+# Phase 1(빈 좌표 받기 → 주소 채우기)은 2u 세션585 에 맥미니 러너로 옮겼다(kosis-local-runner.mjs 매일 05:30 — GitHub 러너의 카카오 연결 끊김).
+# 여기 되살리면 두 곳에서 돈다(가드 = _naver-bat-guard.test.mjs). 아래 계산은 전에도 Phase 1 이 실패해도 돌았고(if: always) DB 의 좌표를 읽는다.
 jobs:
-  phase1-coords:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-      KAKAO_KEY: ${{ secrets.KAKAO_KEY }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: 'npm'
-      - run: npm ci
-
-      - name: Validate secrets
-        run: |
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
-            echo "::error::SUPABASE_URL, SUPABASE_SERVICE_KEY 필요"
-            exit 1
-          fi
-
-      - name: "1/16 좌표 확보 (geocode-missing)"
-        id: geocode
-        continue-on-error: true
-        run: node scripts/collectors/geocode-missing.mjs ${{ inputs.dry_run == true && '--dry-run' || '' }}
-
-      - name: "2/16 주소 확보 (reverse-geocode)"
-        id: reverse
-        continue-on-error: true
-        run: node scripts/collectors/reverse-geocode.mjs ${{ inputs.dry_run == true && '--dry-run' || '' }}
-
-      - name: "Phase 1 결과 확인"
-        if: always()
-        run: |
-          FAILS=0
-          [ "${{ steps.geocode.outcome }}" = "failure" ] && FAILS=$((FAILS+1)) && echo "❌ geocode-missing 실패"
-          [ "${{ steps.reverse.outcome }}" = "failure" ] && FAILS=$((FAILS+1)) && echo "❌ reverse-geocode 실패"
-          echo "Phase 1: ${FAILS}건 실패"
-          if [ $FAILS -gt 0 ]; then
-            echo "::warning::Phase 1에서 ${FAILS}건 실패"
-          fi
-
   # ── Phase 2: 계산 (병렬 — 외부 API 는 calc-school-walk 의 카카오 조회뿐, 세션566) ──────────────
   # 외부 cron 박힌 collector 는 fill 매트릭스 제외 — sub-step 동시 실행 충돌 회피
   # (세션 291 박제: calc-exclusive-ratio + calc-layout + industry-match 가 외부 cron 발화 시 같은 collector 동시 실행 → cancelled 8 주 연속 사고)
   phase2-calc:
-    needs: phase1-coords
-    if: always()
     runs-on: ubuntu-24.04
     # sync-naver-complex 가 articles 전건(46만) fetch — articles 1.5배 성장 마진 포함 60분
     # (세션 356: 통합 fetch 로 28→~17분 단축했으나 미래 증가 대비. core 경로 collect-naver-listings.yml 은 90분)

@@ -16,7 +16,7 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
 
 const {
   planRow, parseArgs, runMapping, runOutcome, runAndRecord, countSameCoordGroups, sggMatches,
-  CONTROL, MAX_CONSECUTIVE_FAIL, DEFAULT_BUDGET_MIN, FIRST_RUN_PENDING, SIDO_MISMATCH_ALLOWLIST,
+  CONTROL, CONTROL_RETRY_MAX, CONTROL_RETRY_WAIT_MS, MAX_CONSECUTIVE_FAIL, DEFAULT_BUDGET_MIN, FIRST_RUN_PENDING, SIDO_MISMATCH_ALLOWLIST,
 } = await import("./sgis-map-emd.mjs");
 const { resetTokenCache } = await import("./_sgis-api.mjs");
 
@@ -255,6 +255,72 @@ describe("runMapping — 대조군 · 판정 · 쓰기", () => {
     const r = await runMapping({ sb, fetchImpl, dryRun: false, sleepFn: noSleep });
     expect(r.aborted).toMatch(/대조군과 다름/);
     expect(calls.length).toBe(0);
+  });
+
+  // 2u 세션585: 2026-12-29 회차가 SGIS 의 errCd=-1 한 번에 통째로 멈췄다. 응답 글은 그 회차 로그 원문.
+  const CTRL = `${CONTROL.lat},${CONTROL.lng}`;
+  const SERVER_ERR = () => res(200, { errCd: -1, errMsg: "서버에서 처리 중 에러가 발생하였습니다." });
+  /** 대조군 응답을 차례로 준다(끝나면 마지막 것 되풀이) + 쉰 시간 기록. @param {Array<() => any>} answers */
+  const controlSeq = (...answers) => {
+    let n = 0;
+    /** @type {number[]} */
+    const slept = [];
+    const ff = fakeFetch({ [CTRL]: () => answers[Math.min(n++, answers.length - 1)](), "37.51,127.01": YEOKSAM });
+    return { ...ff, slept, sleepFn: async (/** @type {number} */ ms) => { slept.push(ms); } };
+  };
+
+  it("대조군이 errCd=-1 로 한 번 던진 뒤 답하면 — 5초 쉬고 다시 묻고 평소처럼 쓴다", async () => {
+    const db = makeDb([apt("a1", "서울", 37.51, 127.01)]);
+    const c = controlSeq(SERVER_ERR, YEOKSAM);
+    const r = await runMapping({ sb: db.sb, fetchImpl: c.fetchImpl, dryRun: false, sleepFn: c.sleepFn });
+    expect(c.rgeoKeys).toEqual([CTRL, CTRL, "37.51,127.01"]);
+    expect(c.slept).toEqual([5000, 200, 200]);
+    expect({ ok: r.ok, fail: r.fail, aborted: r.aborted }).toEqual({ ok: 1, fail: 0, aborted: null });
+    expect(db.table[0].sgis_emd_cd).toBe("11230640");
+  });
+
+  it("대조군이 끝까지 errCd=-1 이면 — 3번 더 묻고 멈춘다(단지 호출 0 · 쓰기 0 · 사유에 원문)", async () => {
+    const db = makeDb([apt("a1", "서울", 37.51, 127.01)]);
+    const c = controlSeq(SERVER_ERR);
+    const r = await runMapping({ sb: db.sb, fetchImpl: c.fetchImpl, dryRun: false, sleepFn: c.sleepFn });
+    expect([CONTROL_RETRY_MAX, CONTROL_RETRY_WAIT_MS]).toEqual([3, 5000]);
+    expect(c.rgeoKeys).toEqual([CTRL, CTRL, CTRL, CTRL]);
+    expect(c.slept).toEqual([5000, 5000, 5000, 200]);
+    expect(r.fail).toBe(1);
+    expect(r.aborted).toMatch(/대조군과 다름 .* 받음 throw: SGIS rgeocode errCd=-1 errMsg=서버에서 처리 중/);
+    expect(db.calls.length).toBe(0);
+  });
+
+  it("다른 오류는 다시 묻지 않는다 — HTTP 500 · 토큰 -401 · 두 자리 -10 · 모양 깨짐 · 결과 없음 · 다른 코드 · 인증의 errCd=-1", async () => {
+    /** @type {Array<[string, () => any]>} */
+    const cases = [
+      ["HTTP 500", () => res(500, {})],
+      ["errCd -401", () => res(200, { errCd: -401, errMsg: "인증 실패" })],
+      ["errCd -10", () => res(200, { errCd: -10, errMsg: "다른 오류" })],
+      ["errCd 없음", () => res(200, {})],
+      ["결과 없음", NONE],
+      ["다른 코드", () => rg("31", "014", "620", "광교1동")],
+    ];
+    for (const [label, answer] of cases) {
+      const { sb, calls } = makeDb([apt("a1", "서울", 37.51, 127.01)]);
+      const c = controlSeq(answer, YEOKSAM); // 다시 물으면 성공해 버리게 — 그러면 아래가 빨강
+      const r = await runMapping({ sb, fetchImpl: c.fetchImpl, dryRun: false, sleepFn: c.sleepFn });
+      expect(c.rgeoKeys, label).toEqual([CTRL]);
+      expect(c.slept, label).toEqual([200]);
+      expect(r.aborted, label).toMatch(/대조군과 다름/);
+      expect(calls.length, label).toBe(0);
+    }
+    // 인증 단계의 errCd=-1 — 역지오코딩까지 가지도 않는다
+    resetTokenCache();
+    let auth = 0;
+    /** @type {number[]} */
+    const slept = [];
+    const authErr = /** @type {typeof fetch} */ (/** @type {unknown} */ (async () => { auth++; return SERVER_ERR(); }));
+    const { sb } = makeDb([apt("a1", "서울", 37.51, 127.01)]);
+    const r = await runMapping({ sb, fetchImpl: authErr, dryRun: false, sleepFn: async (ms) => { slept.push(ms); } });
+    expect(auth).toBe(1);
+    expect(slept).toEqual([200]);
+    expect(r.aborted).toMatch(/SGIS 인증 실패 errCd=-1/);
   });
 
   it("ok · 시도 불일치 · none · 실패 각 1 → 쓰기는 ok 1행만, impact 모양", async () => {

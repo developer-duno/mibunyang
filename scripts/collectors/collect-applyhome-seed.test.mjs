@@ -477,38 +477,39 @@ describe("geocodeAddr 기본 받기 — 한 번 튕김은 버티고, 끝내 안 
   });
 });
 
-// ── 워크플로 — 씨앗이 실패해도 경쟁률은 돈다 (2u 세션570) ──
+// ── 워크플로 — 씨앗이 실패해도 경쟁률은 돈다 (2u 세션570 → 세션585 에 씨앗을 맥미니 러너로 옮겨 아예 갈라짐) ──
+//   씨앗의 시간 한도 7분은 러너 표의 timeoutMin 으로 옮겨 갔다(kosis-local-runner.test.mjs 「강제 시간 상한 칸」).
 describe("collect-applyhome.yml 단계 조건", () => {
   const YML = readFileSync(fileURLToPath(new URL("../../.github/workflows/collect-applyhome.yml", import.meta.url)), "utf8")
     .split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join("\n");
   const steps = YML.split(/\n {6}- /).slice(1);
   const at = (/** @type {string} */ text) => steps.findIndex((s) => s.includes(text));
-  const seed = at("collect-applyhome-seed.mjs");
   const rate = at("collect-applyhome.mjs");
 
-  it("★ 경쟁률 단계는 앞이 전부 성공했거나 씨앗만 실패했을 때 돈다", () => {
-    expect(steps[seed]).toMatch(/^ {8}id: seed$/m);
-    expect(steps[rate]).toMatch(/^ {8}if: \$\{\{ success\(\) \|\| \(failure\(\) && steps\.seed\.outcome == 'failure'\) \}\}$/m);
+  it("★ 씨앗 단계가 없고, 경쟁률은 준비 단계만 지나면 조건 없이 돈다", () => {
+    expect(at("collect-applyhome-seed")).toBe(-1);
+    expect(rate).toBe(steps.length - 1);
+    expect(steps[rate]).toContain("node scripts/collectors/collect-applyhome.mjs $FLAGS");
+    expect(steps[rate]).not.toMatch(/^ {8}if:/m);
   });
 
-  it("★ npm ci·비밀값 확인은 씨앗보다 앞이고 조건이 없다 — 거기서 실패하면 씨앗이 skipped 라 경쟁률도 안 돈다", () => {
+  it("★ npm ci·비밀값 확인은 경쟁률보다 앞이고 조건이 없다 · 경쟁률이 안 쓰는 카카오 열쇠로 막지 않는다", () => {
     const before = [at("npm ci"), at("Validate secrets")];
     for (const i of before) {
       expect(i).toBeGreaterThanOrEqual(0);
-      expect(i).toBeLessThan(seed);
+      expect(i).toBeLessThan(rate);
+      expect(steps[i]).not.toMatch(/^ {8}if:/m);
     }
-    expect(rate).toBeGreaterThan(seed);
-    for (const i of [...before, seed]) expect(steps[i]).not.toMatch(/^ {8}if:/m);
+    expect(steps[before[1]]).toContain('[ -z "$MOLIT_KEY" ]');
+    expect(YML).not.toContain("KAKAO_KEY");
   });
 
-  it("★ 씨앗 단계에 시간 한도가 있고, 그 뒤로 준비 1분 + 경쟁률 7분이 남는다(평소 경쟁률 4~6분)", () => {
+  it("★ 잡 한도가 준비 1분 + 경쟁률 7분보다 넉넉하다(평소 경쟁률 4~6분)", () => {
     const job = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(YML)?.[1]);
-    const step = Number(/^ {8}timeout-minutes: (\d+)$/m.exec(steps[seed])?.[1]);
-    expect(step).toBeGreaterThanOrEqual(5); // 평소 약 2분 + 재시도 소진 여유
-    expect(job - step).toBeGreaterThanOrEqual(8);
+    expect(job).toBeGreaterThanOrEqual(8);
   });
 
-  it("★ 씨앗 실패를 가리지 않는다 — continue-on-error 가 없어 회차가 빨강으로 남는다", () => {
+  it("★ 경쟁률 실패를 가리지 않는다 — continue-on-error 가 없어 회차가 빨강으로 남는다", () => {
     expect(steps.join("\n")).not.toContain("continue-on-error");
   });
 });

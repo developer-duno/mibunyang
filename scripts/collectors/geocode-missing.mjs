@@ -19,7 +19,8 @@
  *
  * ⚠️ 그래서 "못 찾음"은 **실패가 아니라 skip**(미확정)이다. 실패로 세면 좌표 미상 단지가 하나만
  * 남아도 매일 `exit 1`(잡 빨강·⑬ 알림)이 된다. 세션541 당시엔 `collect-naver-listings.yml` 의 뒤
- * step(reverse-geocode·전용률…)까지 건너뛰어졌지만, 세션548부터 그 step 은 이 단계가 실패해도 돈다(`if:`).
+ * step(reverse-geocode·전용률…)까지 건너뛰어졌다. 2u 세션585(2026-12-29)부터는 GitHub 이 아니라 맥미니 러너
+ * (`kosis-local-runner.mjs` 매일 05:30 · 상한 5분)가 돌려 뒤 step 이 없다 — 실패하면 러너가 텔레그램으로 알리고 다음 항목으로 간다.
  *
  * ⚠️ 반대로 **카카오 받기 실패(장애·429 소진)는 실패**다(세션548). 헬퍼가 null 을 주면
  * `geocodeApartmentByName` 이 던지고 아래 catch 가 failed 로 센다.
@@ -28,8 +29,7 @@
  * 연결 실패·429 소진이 `FAIL_WARN_MAX`(5)곳 이하면 **경고**(status success + `WARN_STEPS:` · GitHub `::warning::` · exit 0),
  * 6곳 이상이거나 카카오가 열쇠·권한 오류(HTTP 401·403)로 답한 곳이 하나라도 있으면 status failure · exit 1
  * (사장님 결정 2026-12-15 · 열쇠 끊김은 곳 수와 무관하게 빨강). 중단(SIGTERM)은 그대로 partial · 실패가 있으면 exit 1.
- * 뒤 step(reverse-geocode·전용률)은 세션548부터 이 단계가 실패해도 이미 돈다(`collect-naver-listings.yml` 의 `if:`)
- * — 이 경고 규칙이 바꾸는 것은 잡 색깔과 알림 길(⑬ 빨강 → 아침 브리핑 ⚠️ 줄)뿐이다.
+ * 이 경고 규칙이 바꾸는 것은 끝 코드와 알림 길(⑬ 빨강 → 아침 브리핑 ⚠️ 줄)뿐이다.
  *
  * 사용법:
  *   node scripts/collectors/geocode-missing.mjs              (Supabase UPDATE)
