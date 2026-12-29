@@ -1,6 +1,6 @@
 ﻿# 네이버 수집 Windows 작업 스케줄러 등록 스크립트
 # 관리자 권한 PowerShell에서 실행 (현재 폴더 무관 — 전체 경로로 실행 가능):
-#   powershell -ExecutionPolicy Bypass -File F:\mibunyang\scripts\register-naver-task.ps1
+#   powershell -ExecutionPolicy Bypass -File D:\mibunyang\scripts\register-naver-task.ps1
 
 $TaskName = "MibunyangNaverCollect"
 # 경로는 이 스크립트 자신의 위치($PSScriptRoot = scripts\) 기준으로 잡는다.

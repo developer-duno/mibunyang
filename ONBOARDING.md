@@ -20,7 +20,7 @@
 ### 1. 환경 답습 (1분)
 
 ```bash
-pwd && ls                              # f:/mibunyang 확인
+pwd && ls                              # d:/mibunyang 확인
 git status                             # clean 확인
 git log --oneline -10                  # 최근 작업 답습
 ```

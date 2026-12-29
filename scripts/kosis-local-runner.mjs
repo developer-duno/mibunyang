@@ -762,7 +762,7 @@ async function main() {
     // sendTelegram 은 throw 하지 않고 {sent,reason} 반환 — 미전송(키 미설정 등)을 로그로 남겨 무음 차단.
     try {
       const res = await sendTelegram(
-        `🔴 [kosis-local-runner] ${dateStr} 실패 ${failures.length}/${due.length}: ${failures.join(", ")}\n집서버 F:\\mibunyang 로그 확인 필요`,
+        `🔴 [kosis-local-runner] ${dateStr} 실패 ${failures.length}/${due.length}: ${failures.join(", ")}\n${process.cwd()} 로그 확인 필요`,
       );
       if (!res.sent) logError(PHASE, `텔레그램 미전송: ${res.reason ?? "unknown"}`);
     } catch {

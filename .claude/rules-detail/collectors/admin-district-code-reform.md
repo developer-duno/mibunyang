@@ -137,7 +137,7 @@ node --input-type=module -e "import { loadEnv, normalizeGu } from './scripts/col
 
 ## 6. 작업 트리는 로컬 러너의 **운영 코드**다 — 코드표 편집은 worktree 에서
 
-`F:\mibunyang` 작업 트리를 Windows 스케줄러가 그대로 실행한다(월/목 08:00 네이버 파이프라인 · 매일 04:30
+(지금은 맥미니가 돌린다 · 2026-12-27~ · 아래는 그 전 이야기) 당시 본 폴더 `F:\mibunyang` 을 Windows 스케줄러가 그대로 실행했다(월/목 08:00 네이버 파이프라인 · 매일 04:30
 어린이집 · 05:30 KOSIS/MOLIT 러너). 세션545 목요일 작업 중 10:13 에 `naver-presale.mjs` 가 떴고, 코더가
 같은 시각대에 `_shared.mjs`·`naver-presale.mjs` 를 편집하고 있었다. 로그의 "[목록] 광주 조회… / 전남 조회…"
 (옛 코드의 분리 출력)로 **편집 전 파일을 읽었음**을 확인해 오염은 없었지만 몇 분 차이였다.

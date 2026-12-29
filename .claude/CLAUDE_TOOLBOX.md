@@ -105,7 +105,7 @@
 
 ---
 
-## 프로젝트 자산 (`f:\mibunyang\.claude\`) — 살아있음
+## 프로젝트 자산 (`d:\mibunyang\.claude\`) — 살아있음
 
 ### 활성 Plugin (6) — 세션 340 갱신 (+3)
 
@@ -157,7 +157,7 @@
 | `PostToolUse(Edit\|Write)` 2번 | TS/TSX 편집 시 `tsc --noEmit` + `eslint <file>` 자동 (2026-05-06 도입, 비차단 stderr) |
 | `Stop` | build 권장 + 카운터/플래그 리셋 |
 
-스크립트 파일: `f:\mibunyang\.claude\hooks\post-edit-ts-check.sh` (38줄, jq 미설치 환경 대응 — node 로 stdin JSON 파싱).
+스크립트 파일: `d:\mibunyang\.claude\hooks\post-edit-ts-check.sh` (38줄, jq 미설치 환경 대응 — node 로 stdin JSON 파싱).
 
 ### 인덱스 문서 (`.claude/*.md`)
 
@@ -182,7 +182,7 @@
 
 ### Tier 1 — 도입 완료 (2026-05-06 세션 184)
 
-위의 "프로젝트 자산 — Plugin (4) / MCP 서버 (2) / Hooks (4)" 섹션 참조. 4종 모두 프로젝트 스코프(`f:\mibunyang\.claude\` + `.mcp.json`)로 박제됨.
+위의 "프로젝트 자산 — Plugin (4) / MCP 서버 (2) / Hooks (4)" 섹션 참조. 4종 모두 프로젝트 스코프(`d:\mibunyang\.claude\` + `.mcp.json`)로 박제됨.
 
 도입 후 1주 사용 후 가치 재평가 예정. 사용 안 하면 제거.
 
