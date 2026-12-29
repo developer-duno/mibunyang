@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { extractKeys, stripCommentLines } from "./audit-shared-db-ownership.mjs";
 
-const INV = process.argv[2] ?? "F:/mibunyang/.omc/artifacts/session616/ownership-survey/inventory.json";
+const INV = process.argv[2] ?? "D:/mibunyang/.omc/artifacts/session616/ownership-survey/inventory.json";
 const U2_ROOT = process.argv[3] ?? "D:/naver-estate-web";
 const OUT = "supabase/ownership.json";
 const DEAD_PATH = "scripts/collectors/naver-listings.mjs";
