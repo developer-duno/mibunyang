@@ -901,7 +901,7 @@ describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
     /** 매물 1,200건 — 한 쪽이 1,000건이라 두 쪽에 걸친다. @param {number} i */
     const art = (i) => ({
       article_no: String(9000 - i), complex_no: "C1", trade_type_name: "매매", heating_type: "개별난방",
-      direction: "남향", floor_info: "3/15", numeric_maintenance_cost: 100000,
+      direction: "남향", floor_info: "3/15", numeric_maintenance_cost: 100000, last_seen_at: "2026-10-01T03:00:00+00:00",
     });
     const arts = Array.from({ length: 1200 }, (_, i) => art(i));
     /** @param {any} q */
@@ -993,6 +993,14 @@ describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
     await expect(run()).rejects.toThrow(message);
     expect(db.writes).toEqual([]);
     expect(recordCollectorRun).toHaveBeenCalledWith("sync-naver", expect.objectContaining({ status: "failure", errorMessage: message }));
+  });
+
+  it("매물 수집이 꺼져 있어도 매물 조회가 오류면 throw + failure 기록 + 쓰기 0 (0건은 넘어가도 오류는 안 넘어간다)", async () => {
+    const db = makeDb((q) => (q.name === "articles" ? { data: null, error: SQL_ERROR } : undefined));
+    naverLand.on = false;
+    try { await expect(run()).rejects.toThrow("articles 통합 조회 실패: column articles.nope"); } finally { naverLand.on = true; }
+    expect(db.writes).toEqual([]);
+    expect(recordCollectorRun).toHaveBeenCalledWith("sync-naver", expect.objectContaining({ status: "failure" }));
   });
 
   it("매물 첫 쪽만 읽고 둘째 쪽에서 DB 오류(칸 없음) → 다시 읽지 않고 throw · 1,000건으로 계산한 값을 쓰지 않는다", async () => {
@@ -1815,10 +1823,11 @@ describe("세션589 짝 짓기 게이트 — Phase 1(N2)·Phase 4(N1·V6) 실전
     units: null, unsold: null, unsold_rate: null,
     naver_sell_count: null, naver_jeonse_count: null, naver_wolse_count: null,
   });
-  /** 관리비·향 매물 3건. @param {string} complexNo @param {number} cost @param {string} dir */
-  const listing = (complexNo, cost, dir) => Array.from({ length: 3 }, (_, i) => ({
+  /** 관리비·향 매물 3건. @param {string} complexNo @param {number} cost @param {string} dir @param {string | null} [seen] 마지막으로 본 때 */
+  const listing = (complexNo, cost, dir, seen = "2026-10-01T03:00:00+00:00") => Array.from({ length: 3 }, (_, i) => ({
     article_no: `${complexNo}-M${i}`, complex_no: complexNo, area1_m2: null, area2_m2: null,
     direction: dir, building_name: null, trade_type_name: null, floor_info: null, numeric_maintenance_cost: cost,
+    last_seen_at: seen,
   }));
   const merged = (/** @type {Array<{ id: string; row: Record<string, unknown> }>} */ calls, /** @type {string} */ id) =>
     Object.assign({}, .../** @type {any[]} */ (calls.filter((u) => u.id === id).map((u) => u.row)));
@@ -1874,6 +1883,56 @@ describe("세션589 짝 짓기 게이트 — Phase 1(N2)·Phase 4(N1·V6) 실전
     const row = merged(updateCalls, "apt-p");
     expect(row.avg_maintenance_cost).toBeUndefined();
     expect(row.primary_direction).toBe("남향");
+  });
+
+  // 세션718 — 옛 코드는 「회차를 도는 지금」만 봐서, 입주 전에 본 매물의 짐작값이 달이 바뀌면 평균에 들어갔다.
+  /** 완공월·매물·회차 시각을 주고 그 단지에 쓴 값을 받는다. @param {string} completion @param {any[]} articles @param {string} now */
+  const maintRow = async (completion, articles, now) => {
+    const { sb, updateCalls } = makeSb({
+      complexes: [cpx("CX-own", "평촌롯데캐슬", 0.001)], apartments: [apt("apt-m", "평촌롯데캐슬", completion)], articles,
+    });
+    getMibuyangSupabase.mockReturnValue(/** @type {any} */ (sb));
+    await main({ now: new Date(now) });
+    return merged(updateCalls, "apt-m");
+  };
+  const FEB_RUN = "2027-02-01T08:00:00+09:00";
+
+  it("V6 — 관리비 평균은 입주 뒤에 본 매물만, 향은 전부로 정한다", async () => {
+    const row = await maintRow("202612", [
+      ...listing("CX-own", 25, "남향", "2026-12-16T03:00:00+00:00"),
+      ...listing("CX-own", 19, "북향", "2027-01-08T03:00:00+00:00").slice(0, 1),
+    ], FEB_RUN);
+    expect(row.avg_maintenance_cost).toBe(19);
+    expect(row.primary_direction).toBe("남향");
+  });
+
+  it.each([
+    ["입주 전에 본 매물뿐", "202612", "2026-12-16T03:00:00+00:00", FEB_RUN],
+    ["본 때가 빈칸", "202612", null, FEB_RUN],
+    ["본 때 글자가 깨짐", "202612", "2027-0x-08", FEB_RUN],
+    ["본 때가 미래로 틀림(지금은 입주 전)", "202612", "2027-01-08T03:00:00+00:00", "2026-12-20T08:00:00+09:00"],
+    ["입주 전달 마지막 순간(12-31 23:59 KST)", "202612", "2026-12-31T14:59:00+00:00", FEB_RUN],
+  ])("V6 — %s이면 관리비는 안 쓰고(지우지도 않고) 향만 쓴다", async (_label, completion, seen, now) => {
+    const row = await maintRow(completion, listing("CX-own", 25, "남향", seen), now);
+    expect("avg_maintenance_cost" in row).toBe(false);
+    expect(row.primary_direction).toBe("남향");
+  });
+
+  it("V6 — 완공 다음 달이 된 순간(01-01 00:00 KST)에 본 매물부터 센다", async () => {
+    const row = await maintRow("202612", listing("CX-own", 25, "남향", "2026-12-31T15:00:00+00:00"), FEB_RUN);
+    expect(row.avg_maintenance_cost).toBe(25);
+  });
+
+  it("V6 — 두 아파트가 한 네이버 단지를 나눠 써도 입주 전 쪽 때문에 입주한 쪽이 관리비를 잃지 않는다", async () => {
+    const { sb, updateCalls } = makeSb({
+      complexes: [cpx("CX-own", "평촌롯데캐슬", 0.001)],
+      apartments: [apt("apt-new", "평촌롯데캐슬", "202612"), apt("apt-old", "평촌롯데캐슬", "202001")],
+      articles: listing("CX-own", 25, "남향", "2026-12-16T03:00:00+00:00"),
+    });
+    getMibuyangSupabase.mockReturnValue(/** @type {any} */ (sb));
+    await main({ now: new Date(FEB_RUN) });
+    expect("avg_maintenance_cost" in merged(updateCalls, "apt-new")).toBe(false);
+    expect(merged(updateCalls, "apt-old").avg_maintenance_cost).toBe(25);
   });
 
   it("500m 밖·이름 0.75 미달이면 아무것도 쓰지 않는다(기존 값을 지우는 쓰기도 없다)", async () => {
