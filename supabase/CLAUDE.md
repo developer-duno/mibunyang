@@ -126,8 +126,8 @@ presale_housing_type TEXT, presale_fetched_at TIMESTAMPTZ
 > (09-22 지도가 `naver-collect.py` 를 못 세어 "칸 분리" 라고 적었지만 실제로는 같은 칸 10개를 양쪽이 쓴다).
 > **표·칸 이름을 여기 다시 적지 않는다.** 설계 = `docs/superpowers/specs/2026-10-09-shared-db-ownership-registry-design.md`.
 
-- **무엇이 들었나**: 표마다 `owner`(mibunyang·2u·shared·orphan)·`readers`(그 표를 읽는 상대 레포) · 공유 표는 칸별
-  묶음(`columns.key`(열쇠 — 중립)·`mibunyang`·`2u`·`contested`·`orphan`·`clock`) · `writers` = 파일 → 표 → 지금 쓰는 칸(기준선) ·
+- **무엇이 들었나**: 표마다 `owner`(mibunyang·그집얼마·shared·orphan)·`readers`(그 표를 읽는 상대 레포) · 공유 표는 칸별
+  묶음(`columns.key`(열쇠 — 중립)·`mibunyang`·`그집얼마`·`contested`·`orphan`·`clock`) · `writers` = 파일 → 표 → 지금 쓰는 칸(기준선) ·
   `delete_allowed` · `known_conflicts`(C1~C5 — 알려진 충돌과 해소 트랙).
 - **읽는 법**: `node scripts/audit-shared-db-ownership.mjs --print <표>`(그 표 항목 + 쓰는 파일) 또는
   `node -e "console.log(require('./supabase/ownership.json').tables['<표>'])"`. 그집얼마는 raw 주소로 읽는다(약 5분 캐시).
@@ -153,7 +153,7 @@ DB는 naver-estate-web 기준 컬럼명으로 정규화됨:
 
 ## 마이그레이션 체크리스트
 
-⚠️ 대상 = 정본 `supabase/ownership.json` 에서 `readers` 에 `2u` 가 있거나 `owner` 가 `shared`·`2u` 인 표 전부
+⚠️ 대상 = 정본 `supabase/ownership.json` 에서 `readers` 에 `그집얼마` 가 있거나 `owner` 가 `shared`·`그집얼마` 인 표 전부
 (`node scripts/audit-shared-db-ownership.mjs --print <표>` 로 확인 — 세션617). 옛 판들이 표 목록을 손으로 적었다가
 두 번 틀렸다(세션556·617).
 

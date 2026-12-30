@@ -1,29 +1,29 @@
 {
   "version": 1,
   "updated": "2026-11-02",
-  "note": "공유 Supabase 표·칸 소유권 정본(설계서 docs/superpowers/specs/2026-10-09-shared-db-ownership-registry-design.md). 바꾸는 법 = 이 파일 PR → CI ownership audit → 합치면 2u 에 통보 이슈 자동. 첫 판 = scripts/build-ownership.mjs(세션616 전수조사). writers 의 칸 목록은 기준선('*' = 표 전체, 미분양·2u 단독 표).",
+  "note": "공유 Supabase 표·칸 소유권 정본(설계서 docs/superpowers/specs/2026-10-09-shared-db-ownership-registry-design.md). 바꾸는 법 = 이 파일 PR → CI ownership audit → 합치면 그집얼마에 통보 이슈 자동. 첫 판 = scripts/build-ownership.mjs(세션616 전수조사). writers 의 칸 목록은 기준선('*' = 표 전체, 미분양·그집얼마 단독 표).",
   "repos": {
     "mibunyang": "developer-duno/mibunyang",
-    "2u": "developer-duno/naver-estate-web"
+    "그집얼마": "developer-duno/naver-estate-web"
   },
   "tables": {
     "admin_settings": {
-      "owner": "2u",
-      "note": "쓰는 곳 0 — 2u 저장 라우트 삭제(2u backend/routers/admin/data.py:87), 표는 기록 보존용."
+      "owner": "그집얼마",
+      "note": "쓰는 곳 0 — 그집얼마 저장 라우트 삭제(그집얼마 backend/routers/admin/data.py:87), 표는 기록 보존용."
     },
     "agent_verifications": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "air_quality_stations": {
       "owner": "orphan",
-      "note": "쓰는 곳 0 · 읽는 곳 0(2u 모델 AirQualityStation 은 정의만, import 0) — 고아 표 321행."
+      "note": "쓰는 곳 0 · 읽는 곳 0(그집얼마 모델 AirQualityStation 은 정의만, import 0) — 고아 표 321행."
     },
     "air_station_annual": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ],
-      "note": "측정소별 3년 평균(연 1회 air-annual-load.mjs). 2u 백엔드가 단지 상세마다 station_name 으로 조회(2u backend/routers/mb.py → mb_air_annual.py, 예외 격리 없음) — 표 이름·칸(station_name·pm25·pm10·o3·years·updated_at)을 바꾸거나 지우면 2u 모든 단지 상세가 500. 등급 경계(PM2.5 15/19 등)는 2u 에 복제돼 있다(src/constants/scoringTiers.ts 주석)."
+      "note": "측정소별 3년 평균(연 1회 air-annual-load.mjs). 그집얼마 백엔드가 단지 상세마다 station_name 으로 조회(그집얼마 backend/routers/mb.py → mb_air_annual.py, 예외 격리 없음) — 표 이름·칸(station_name·pm25·pm10·o3·years·updated_at)을 바꾸거나 지우면 그집얼마 모든 단지 상세가 500. 등급 경계(PM2.5 15/19 등)는 그집얼마에 복제돼 있다(src/constants/scoringTiers.ts 주석)."
     },
     "apartment_trade_links": {
       "owner": "mibunyang",
@@ -32,9 +32,9 @@
     "apartments": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ],
-      "note": "미분양 단독 쓰기(수십 개 수집기 · 표가 넓어 칸 단위 생략). 2u 는 Apartment 모델 59칸을 읽는다(db_only 52칸은 2u 미사용). 새 칸 sgis_emd_cd·sgis_mapped_at = sgis-map-emd.mjs(화요일). FK 자식 10개 표가 ON DELETE CASCADE(+ unsold_gov_list.apartment_id 는 ON DELETE SET NULL — 세션687, 명단 원문 행은 남김). 세션687(마이그 20261102000000): unsold_source CHECK 허용값에 'govlist'(지자체 단지별 미분양 명단) 추가 · 새 칸 unsold_listed_as_of DATE(명단 등재 확인 기준월) · unsold_listed_total INT(명단 총분양 Σ — govlist 행에만) — 둘 다 NULL 허용, 쓰는 곳 = scripts/collectors/collect-unsold-govlist.mjs(--apply · 첫 반영 2026-11-04 대구 9월말 명단 35행, 이후 로컬 러너 매달 8일 자동 반영 — 세션693 PR-4b) + scripts/backfill-unsold-source.mjs(hold↔govlist op). 2u 코드에서 unsold_source 를 읽는 곳 0건(11/02 확인) — 첫 반영 쪽지 = 2u 메모리 handoff_from_mibunyang_2026-11-04_govlist_first_apply.md."
+      "note": "미분양 단독 쓰기(수십 개 수집기 · 표가 넓어 칸 단위 생략). 그집얼마는 Apartment 모델 59칸을 읽는다(db_only 52칸은 그집얼마 미사용). 새 칸 sgis_emd_cd·sgis_mapped_at = sgis-map-emd.mjs(화요일). FK 자식 10개 표가 ON DELETE CASCADE(+ unsold_gov_list.apartment_id 는 ON DELETE SET NULL — 세션687, 명단 원문 행은 남김). 세션687(마이그 20261102000000): unsold_source CHECK 허용값에 'govlist'(지자체 단지별 미분양 명단) 추가 · 새 칸 unsold_listed_as_of DATE(명단 등재 확인 기준월) · unsold_listed_total INT(명단 총분양 Σ — govlist 행에만) — 둘 다 NULL 허용, 쓰는 곳 = scripts/collectors/collect-unsold-govlist.mjs(--apply · 첫 반영 2026-11-04 대구 9월말 명단 35행, 이후 로컬 러너 매달 8일 자동 반영 — 세션693 PR-4b) + scripts/backfill-unsold-source.mjs(hold↔govlist op). 그집얼마 코드에서 unsold_source 를 읽는 곳 0건(11/02 확인) — 첫 반영 쪽지 = 그집얼마 메모리 handoff_from_mibunyang_2026-11-04_govlist_first_apply.md."
     },
     "api_quota_log": {
       "owner": "mibunyang"
@@ -49,24 +49,24 @@
     "applyhome_unit_supply": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ],
-      "note": "2u V040 이 house_type 칸 추가(기본 'apt') — 지금 쓰는 곳 0. 미분양 쓰기 = collect-applyhome-detail + collect-applyhome-remndr(표 이름이 배열로 전달 — 09-22 지도 누락 원인)."
+      "note": "그집얼마 V040 이 house_type 칸 추가(기본 'apt') — 지금 쓰는 곳 0. 미분양 쓰기 = collect-applyhome-detail + collect-applyhome-remndr(표 이름이 배열로 전달 — 09-22 지도 누락 원인)."
     },
     "article_price_history": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "articles": {
       "owner": "shared",
       "readers": [
-        "2u",
+        "그집얼마",
         "mibunyang"
       ],
       "columns": {
         "key": [
           "article_no"
         ],
-        "2u": [
+        "그집얼마": [
           "building_name",
           "deal_or_warrant_prc",
           "rent_prc",
@@ -139,30 +139,30 @@
           "is_active"
         ]
       },
-      "note": "양쪽이 같은 12칸을 쓴다. 행 수명 규칙이 다르다 — 미분양은 안 보이면 is_active=false(소프트), 2u 는 delete_missing_articles 로 물리 삭제. 미분양 행은 deal_or_warrant_prc(문자) 없이 numeric_price 만(770,593행이 이 모양 — 출처 추정). updated_at 은 2u ORM onupdate 만 올린다.",
+      "note": "양쪽이 같은 12칸을 쓴다. 행 수명 규칙이 다르다 — 미분양은 안 보이면 is_active=false(소프트), 그집얼마는 delete_missing_articles 로 물리 삭제. 미분양 행은 deal_or_warrant_prc(문자) 없이 numeric_price 만(770,593행이 이 모양 — 출처 추정). updated_at 은 그집얼마 ORM onupdate 만 올린다.",
       "row_lifecycle": {
         "mibunyang": "is_active=false",
-        "2u": "delete"
+        "그집얼마": "delete"
       }
     },
     "audit_logs": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "billing_keys": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "builders": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ]
     },
     "collector_runs": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ],
-      "note": "2u 가 collector='kosis-unsold'·status='success' 행의 error_message 에 든 전환 표식(KOSIS_BUNDLE_APPLIED, LIKE) 을 10분마다 읽어 apartments_flat 묶음 칸 사용을 켠다(2u 세션466, 2026-10-14). 표식 글자·칸을 바꾸면 2u 통보."
+      "note": "그집얼마가 collector='kosis-unsold'·status='success' 행의 error_message 에 든 전환 표식(KOSIS_BUNDLE_APPLIED, LIKE) 을 10분마다 읽어 apartments_flat 묶음 칸 사용을 켠다(그집얼마 세션466, 2026-10-14). 표식 글자·칸을 바꾸면 그집얼마 통보."
     },
     "complex_links": {
       "owner": "mibunyang",
@@ -170,20 +170,20 @@
       "note": "DB 에 없음(설계상 부재)."
     },
     "complex_official_prices": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "complex_area_rent_stats": {
-      "owner": "2u",
-      "note": "2u 소유(V077, 2026-12 세션581 정부 전세 신고) · 국토부 아파트 전월세 신고 중 월세 0(전세)을 단지·계약 달·면적 묶음(전용 ㎡ 정수 내림)별로 신규·갱신·구분 없음 수·신규 보증금 목록·신고 목록(JSONB)으로 저장. service_common._upsert_area_rent_stats 가 upsert, crawler/service_public_rent.py(주간)가 부르고 옛 줄을 지운다. 미분양은 읽지 않음. RLS 켬·정책 0·service_role SELECT 만."
+      "owner": "그집얼마",
+      "note": "그집얼마 소유(V077, 2026-12 세션581 정부 전세 신고) · 국토부 아파트 전월세 신고 중 월세 0(전세)을 단지·계약 달·면적 묶음(전용 ㎡ 정수 내림)별로 신규·갱신·구분 없음 수·신규 보증금 목록·신고 목록(JSONB)으로 저장. service_common._upsert_area_rent_stats 가 upsert, crawler/service_public_rent.py(주간)가 부르고 옛 줄을 지운다. 미분양은 읽지 않음. RLS 켬·정책 0·service_role SELECT 만."
     },
     "complex_area_trade_stats": {
-      "owner": "2u",
-      "note": "2u 소유(V073, 2026-10 세션474 PR 5 면적별 시세) · 정부 실거래를 단지·달·면적 묶음(전용 ㎡ 정수 내림)별로 거래 수·중위·최저·최고·가격 목록(JSONB)으로 저장. crawler/service_public.py(주간·소급)가 쓰고 service_common._upsert_area_stats 가 upsert. complex_price_history 의 정부 '' 줄은 그대로 둔다(모양 변경 없음). 미분양은 읽지 않음. RLS 켬·정책 0·service_role 만. complexes.rep_area_m2(대표 면적 묶음)는 service_metrics 가 쓴다."
+      "owner": "그집얼마",
+      "note": "그집얼마 소유(V073, 2026-10 세션474 PR 5 면적별 시세) · 정부 실거래를 단지·달·면적 묶음(전용 ㎡ 정수 내림)별로 거래 수·중위·최저·최고·가격 목록(JSONB)으로 저장. crawler/service_public.py(주간·소급)가 쓰고 service_common._upsert_area_stats 가 upsert. complex_price_history 의 정부 '' 줄은 그대로 둔다(모양 변경 없음). 미분양은 읽지 않음. RLS 켬·정책 0·service_role 만. complexes.rep_area_m2(대표 면적 묶음)는 service_metrics 가 쓴다."
     },
     "complex_price_history": {
       "owner": "shared",
       "readers": [
-        "2u",
+        "그집얼마",
         "mibunyang"
       ],
       "columns": {
@@ -193,7 +193,7 @@
           "area_no",
           "base_month"
         ],
-        "2u": [
+        "그집얼마": [
           "recorded_at"
         ],
         "contested": [
@@ -205,19 +205,19 @@
           "id"
         ]
       },
-      "note": "같은 열쇠(complex_no,trade_type,area_no,base_month)로 양쪽 upsert. 2u 는 area_no 없으면 '' 로, 미분양은 None 그대로(실측: NULL 0행 · '' 243,472행 · 열쇠 중복 0). recorded_at 은 2u 만 갱신. 2u 공공 실거래 경로(service_public)도 같은 표에 A1·area_no='' 로 쓴다.",
+      "note": "같은 열쇠(complex_no,trade_type,area_no,base_month)로 양쪽 upsert. 그집얼마는 area_no 없으면 '' 로, 미분양은 None 그대로(실측: NULL 0행 · '' 243,472행 · 열쇠 중복 0). recorded_at 은 그집얼마만 갱신. 그집얼마 공공 실거래 경로(service_public)도 같은 표에 A1·area_no='' 로 쓴다.",
       "sources": {
-        "2u-public": "base_month 6자리 · area_no=''",
+        "그집얼마-public": "base_month 6자리 · area_no=''",
         "naver": "base_month 8자리"
       }
     },
     "complex_pyeong_details": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "complexes": {
       "owner": "shared",
       "readers": [
-        "2u",
+        "그집얼마",
         "mibunyang"
       ],
       "columns": {
@@ -227,7 +227,7 @@
         "mibunyang": [
           "corridor_type"
         ],
-        "2u": [
+        "그집얼마": [
           "cortar_no",
           "real_estate_type_name",
           "high_floor",
@@ -281,16 +281,16 @@
           "created_at"
         ]
       },
-      "note": "같은 칸을 양쪽이 쓴다(complex_name·좌표·세대수·준공·last_crawled_at·construction_company·heat_*_type). 미분양 naver-collect.py 는 단지 메타 upsert + 상세 3칸 UPDATE. 2u 모델에 sgis_emd_cd·sgis_mapped_at 없음(raw SQL 로만 씀). heat_fuel·heat_method·earthquake_design·entrance_type·corridor_type·has_pool = 66,287행 전부 비어 있음(쓰는 곳 0 또는 원천 미제공). 옛 문서의 nearby_apartment_ids 칸은 DB 에 없다. — contested = C1(등재만, 해소는 별도 트랙). complex_no(열쇠)는 2u 칸으로 분류."
+      "note": "같은 칸을 양쪽이 쓴다(complex_name·좌표·세대수·준공·last_crawled_at·construction_company·heat_*_type). 미분양 naver-collect.py 는 단지 메타 upsert + 상세 3칸 UPDATE. 그집얼마 모델에 sgis_emd_cd·sgis_mapped_at 없음(raw SQL 로만 씀). heat_fuel·heat_method·earthquake_design·entrance_type·corridor_type·has_pool = 66,287행 전부 비어 있음(쓰는 곳 0 또는 원천 미제공). 옛 문서의 nearby_apartment_ids 칸은 DB 에 없다. — contested = C1(등재만, 해소는 별도 트랙). complex_no(열쇠)는 그집얼마 칸으로 분류."
     },
     "consults": {
       "owner": "mibunyang"
     },
     "crawl_jobs": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "crawler_checkpoints": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "dev_plans": {
       "owner": "mibunyang"
@@ -298,7 +298,7 @@
     "infra": {
       "owner": "shared",
       "readers": [
-        "2u",
+        "그집얼마",
         "mibunyang"
       ],
       "columns": {
@@ -335,7 +335,7 @@
           "emergency_name",
           "emergency_type"
         ],
-        "2u": [
+        "그집얼마": [
           "emergency_hospital",
           "emergency_hospital_dist",
           "emergency_beds",
@@ -365,18 +365,18 @@
           "updated_at"
         ]
       },
-      "note": "칸은 대체로 나뉘었지만 ① updated_at 공유 시계(트리거가 모든 UPDATE 에 now) ② 행 생성은 양쪽(미분양 upsert · 2u Infra(apartment_id) db.add) ③ fix-sosa-coordinates.mjs 의 infra 행 통째 삭제(C4)는 세션617 에 고침(미분양 카카오 칸만 null) ④ apartments 삭제 시 ON DELETE CASCADE. air_pm10/pm25/o3/grade/air_updated_at/air_attempted_at·nearby_facilities 는 쓰는 곳 0. — updated_at 은 DB 트리거가 모든 UPDATE 에 now(): 어느 쪽도 자기 수집 시각으로 믿지 말 것(C3). fix-sosa·fix-placeholder 의 infra 비우기 = 카카오 18칸만(INFRA_KAKAO_COLUMNS) — 좌표 파생 미분양 칸 10개(air_station_*·childcare*·emergency*·police*)는 그대로 남음(후속 BACKLOG · purge-to-recollect-timing 본 뒤 결정). — crime_score/crime_grade/crime_updated_at 은 2u 가 세션473(2026-10-18 사장님 결정)에 잡을 내리고 값을 비움(보는 곳 0 · 중앙값 채움 결함). env_crime.py 는 2u #748(2026-10-18) 에서 삭제돼 writers 에서 지움(2u 세션474). — C3 해소(2026-11 마이그 20261101000000): 카카오 시계 = kakao_updated_at(infra-kakao.mjs 만 씀 · NULL = 잰 적 없음)",
+      "note": "칸은 대체로 나뉘었지만 ① updated_at 공유 시계(트리거가 모든 UPDATE 에 now) ② 행 생성은 양쪽(미분양 upsert · 그집얼마 Infra(apartment_id) db.add) ③ fix-sosa-coordinates.mjs 의 infra 행 통째 삭제(C4)는 세션617 에 고침(미분양 카카오 칸만 null) ④ apartments 삭제 시 ON DELETE CASCADE. air_pm10/pm25/o3/grade/air_updated_at/air_attempted_at·nearby_facilities 는 쓰는 곳 0. — updated_at 은 DB 트리거가 모든 UPDATE 에 now(): 어느 쪽도 자기 수집 시각으로 믿지 말 것(C3). fix-sosa·fix-placeholder 의 infra 비우기 = 카카오 18칸만(INFRA_KAKAO_COLUMNS) — 좌표 파생 미분양 칸 10개(air_station_*·childcare*·emergency*·police*)는 그대로 남음(후속 BACKLOG · purge-to-recollect-timing 본 뒤 결정). — crime_score/crime_grade/crime_updated_at 은 그집얼마가 세션473(2026-10-18 사장님 결정)에 잡을 내리고 값을 비움(보는 곳 0 · 중앙값 채움 결함). env_crime.py 는 그집얼마 #748(2026-10-18) 에서 삭제돼 writers 에서 지움(그집얼마 세션474). — C3 해소(2026-11 마이그 20261101000000): 카카오 시계 = kakao_updated_at(infra-kakao.mjs 만 씀 · NULL = 잰 적 없음)",
       "row_create": [
         "mibunyang",
-        "2u"
+        "그집얼마"
       ],
       "fk_cascade_from": "apartments"
     },
     "kapt_complex_map": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "kapt_management_costs": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "market_stats_history": {
       "owner": "mibunyang"
@@ -385,26 +385,26 @@
       "owner": "mibunyang"
     },
     "monitor_alerts": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "monitor_daily_snapshot": {
       "owner": "mibunyang"
     },
     "naver_api_call_counts": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "notification_logs": {
       "owner": "mibunyang",
       "note": "2026-12-25 운영 DB 에 적용 — 마이그 20260703000000(표)·20261225000004(권한·설명). 쓰는 곳 = notify-subscribers.mjs(신청 행 × 공고마다 한 줄)."
     },
     "officetel_presale_schedule": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "officetel_unit_supply": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "payments": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "permission_baseline": {
       "owner": "mibunyang"
@@ -413,101 +413,101 @@
       "owner": "mibunyang"
     },
     "policy_news": {
-      "owner": "2u",
-      "note": "2u 소유(V078, 2026-12 세션582 부동산 새 소식) · 정부 게시판(국토부·금융위·국세청·행안부·재경부·금감원)의 부동산·대출·세금 글 제목·기관·게시일·원문 주소·종류·공고 번호·지역만 저장(내용은 담지 않음). crawler/service_policy_news.py 가 upsert. 미분양은 읽지 않음. RLS 켬·정책 0·service_role SELECT 만."
+      "owner": "그집얼마",
+      "note": "그집얼마 소유(V078, 2026-12 세션582 부동산 새 소식) · 정부 게시판(국토부·금융위·국세청·행안부·재경부·금감원)의 부동산·대출·세금 글 제목·기관·게시일·원문 주소·종류·공고 번호·지역만 저장(내용은 담지 않음). crawler/service_policy_news.py 가 upsert. 미분양은 읽지 않음. RLS 켬·정책 0·service_role SELECT 만."
     },
     "presale_schedule_official": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ],
-      "note": "2u V040·V043 이 이 표에 house_type(기본 'apt')·house_nm 칸을 더했지만 지금 쓰는 곳 0(V045 로 오피스텔 분리)."
+      "note": "그집얼마 V040·V043 이 이 표에 house_type(기본 'apt')·house_nm 칸을 더했지만 지금 쓰는 곳 0(V045 로 오피스텔 분리)."
     },
     "prices": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ]
     },
     "rate_limit_counters": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "region_stats": {
-      "owner": "2u",
-      "note": "2u 소유(V072, 2026-10 세션473) · crawler/service_region_stats.py 가 한국부동산원 R-ONE 통계(시군구 아파트 전세가율 A_2024_00073 · 시도 전월세전환율 A_2024_00155)를 매월 16일 적재. 긴 모양(region_code 5자리·period YYYYMM·stat_code·value). 미분양은 읽지 않음. RLS 켬·정책 0·service_role 만."
+      "owner": "그집얼마",
+      "note": "그집얼마 소유(V072, 2026-10 세션473) · crawler/service_region_stats.py 가 한국부동산원 R-ONE 통계(시군구 아파트 전세가율 A_2024_00073 · 시도 전월세전환율 A_2024_00155)를 매월 16일 적재. 긴 모양(region_code 5자리·period YYYYMM·stat_code·value). 미분양은 읽지 않음. RLS 켬·정책 0·service_role 만."
     },
     "regions": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ],
-      "note": "(옛 메모) 2u env_crime.py 가 regions 를 읽기만 했음 — 그 파일은 2u #748 에서 삭제됨(2026-10-18)."
+      "note": "(옛 메모) 그집얼마 env_crime.py 가 regions 를 읽기만 했음 — 그 파일은 그집얼마 #748 에서 삭제됨(2026-10-18)."
     },
     "rental_schedule_official": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "rental_unit_supply": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "schools": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ]
     },
     "sgis_area_stats": {
-      "owner": "2u",
-      "note": "2u 소유(V071, 2026-10-08) · load_sgis_stats.py 적재 + map_complex_sgis.py 가 adm_nm 행 upsert. 미분양은 아직 안 읽음(계획만). RLS 켬·정책 0·service_role 만."
+      "owner": "그집얼마",
+      "note": "그집얼마 소유(V071, 2026-10-08) · load_sgis_stats.py 적재 + map_complex_sgis.py 가 adm_nm 행 upsert. 미분양은 아직 안 읽음(계획만). RLS 켬·정책 0·service_role 만."
     },
     "site_feedback": {
       "owner": "mibunyang"
     },
     "site_opinions": {
-      "owner": "2u",
-      "note": "2u 소유(V069·V070) · RLS 켬·정책 0·service_role 만. 미분양 site_feedback 과 별개 표."
+      "owner": "그집얼마",
+      "note": "그집얼마 소유(V069·V070) · RLS 켬·정책 0·service_role 만. 미분양 site_feedback 과 별개 표."
     },
     "subscribers": {
       "owner": "mibunyang"
     },
     "subway_stations": {
-      "owner": "2u"
+      "owner": "그집얼마"
     },
     "trade_deals": {
       "owner": "mibunyang",
-      "note": "미분양 소유(세션589) · 2u 영향 0 · Service write 만."
+      "note": "미분양 소유(세션589) · 그집얼마 영향 0 · Service write 만."
     },
     "trade_stats": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ],
-      "note": "2u 읽는 칸: complex_jeonse_rate·complex_jeonse_n·complex_sale_n(10/18~, 2u 미분양 상세 '전세율(이 단지)' · 같은 평수 = 전용면적 소수 둘째 반올림 일치(부동산원 정의 — 미분양 세션651, 적정가도 같은 판정)) · complex_area = 그 전세가율·적정가를 계산한 대표 전용면적 ㎡, 소수 넷째, 표기(84/85㎡)는 2u 가 정함, complex_jeonse_rate 가 null 이면 라벨에 쓰지 않음(미분양 세션650) + 옛 칸 그대로 · jeonse_rate 는 미분양 세션648 폐지(늘 null, 2u 화면은 10/18 부터 안 읽음) · ⚠ jeonse_rate·psr 칸을 지우는 정리 PR 전에 2u ORM(backend/db/mb_models.py:218 · routers/mb_serializers.py:157)에서 먼저 빼기 — 안 빼면 2u 단지 상세 500 · 범위 4칸 cmp_min·cmp_max·complex_jeonse_min·complex_jeonse_max(10/26~, 미분양 범위 표시 · 적정가·전세가율과 같은 거래 집합의 최저·최고 · 2u 는 아직 안 읽음 — 읽기로 하면 이 note 갱신)"
+      "note": "그집얼마 읽는 칸: complex_jeonse_rate·complex_jeonse_n·complex_sale_n(10/18~, 그집얼마 미분양 상세 '전세율(이 단지)' · 같은 평수 = 전용면적 소수 둘째 반올림 일치(부동산원 정의 — 미분양 세션651, 적정가도 같은 판정)) · complex_area = 그 전세가율·적정가를 계산한 대표 전용면적 ㎡, 소수 넷째, 표기(84/85㎡)는 그집얼마가 정함, complex_jeonse_rate 가 null 이면 라벨에 쓰지 않음(미분양 세션650) + 옛 칸 그대로 · jeonse_rate 는 미분양 세션648 폐지(늘 null, 그집얼마 화면은 10/18 부터 안 읽음) · ⚠ jeonse_rate·psr 칸을 지우는 정리 PR 전에 그집얼마 ORM(backend/db/mb_models.py:218 · routers/mb_serializers.py:157)에서 먼저 빼기 — 안 빼면 그집얼마 단지 상세 500 · 범위 4칸 cmp_min·cmp_max·complex_jeonse_min·complex_jeonse_max(10/26~, 미분양 범위 표시 · 적정가·전세가율과 같은 거래 집합의 최저·최고 · 그집얼마는 아직 안 읽음 — 읽기로 하면 이 note 갱신)"
     },
     "trades": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ]
     },
     "transport": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ]
     },
     "unsold_gov_list": {
       "owner": "mibunyang",
-      "note": "미분양 소유(세션687 · 마이그 20261102000000) — 지자체 단지별 미분양 명단 원문 한 줄 = 한 행(대구·충남 xlsx · 경기 OpenAPI 면적대 1줄) · raw JSONB 원문 보존 · UNIQUE(source, as_of, batch_id, row_no) batch 교체 · RLS 켬·정책 0·service_role 만 S/I/U/D(+시퀀스) · 2u 읽기 없음 · 쓰는 곳 = scripts/collectors/collect-unsold-govlist.mjs(PR-2, 합치면 writers 대상 아님 — 미분양 단독 표). 설계서 docs/superpowers/plans/2026-11-01-govlist-unsold-source.md §3-1."
+      "note": "미분양 소유(세션687 · 마이그 20261102000000) — 지자체 단지별 미분양 명단 원문 한 줄 = 한 행(대구·충남 xlsx · 경기 OpenAPI 면적대 1줄) · raw JSONB 원문 보존 · UNIQUE(source, as_of, batch_id, row_no) batch 교체 · RLS 켬·정책 0·service_role 만 S/I/U/D(+시퀀스) · 그집얼마 읽기 없음 · 쓰는 곳 = scripts/collectors/collect-unsold-govlist.mjs(PR-2, 합치면 writers 대상 아님 — 미분양 단독 표). 설계서 docs/superpowers/plans/2026-11-01-govlist-unsold-source.md §3-1."
     },
     "unsold_history": {
       "owner": "mibunyang",
       "readers": [
-        "2u"
+        "그집얼마"
       ],
       "note": "단지별 월 미분양 점. 쓰는 곳 = KOSIS 수집기(추정 점) + govlist 수집기(지자체 명단 숫자 행의 기준월 점 · #866 · 표 이름이 변수라 감사 writers 에 아직 안 잡힘). 유효 govlist 행엔 KOSIS 가 점을 안 만든다. 명단 첫 달 이전 KOSIS 추정 점은 지운다(👤 세션696 — 대명헤리티지 4점 삭제 · 일반화는 PR-5 전 수집기 규칙)."
     },
     "user_profiles": {
-      "owner": "2u"
+      "owner": "그집얼마"
     }
   },
   "views": {
@@ -526,9 +526,9 @@
         "presale_schedule_official"
       ],
       "readers": [
-        "2u"
+        "그집얼마"
       ],
-      "note": "2u 가 전환 신호(collector_runs kosis-unsold 의 KOSIS_BUNDLE_APPLIED) 뒤 units·complexKey·memberIds 를 읽는다(2u 세션465 B22, 2026-10-14 — 세션617 '읽는 곳은 미분양뿐' 폐기). infra.nearby_facilities 를 SELECT * 로 노출. 정의 = supabase/migrations/20261104000000_view_unsold_future_asof.sql(운영 적용 2026-11-06 세션699)(세션697 — 20261102000002 본문 + 묶음 미분양 존중 조건 7곳에 「기준일 <= 오늘(KST)」: 미래 기준일 applyhome·govlist 는 만료와 같이 존중 안 함 · 187칸·2u 가 읽는 칸 그대로 · 되돌림 _rollbacks/20261104000001 = 20261102000002 본문) · 그 전 20261102000002_view_unsold_govlist.sql(세션687 PR-1 — 20261031000000 본문 + 묶음 미분양 순위에 govlist(지자체 명단) 유효 6개월을 순위 0 에 · 순위 0 안 기준일 새 쪽 · 청약홈 값은 공급이 명단 총분양 50% 이상일 때만 명단 비공개를 이김 · 끝 새 칸 3 unsoldSource·unsoldListedHidden·unsoldListedAsOf → 187칸, 2u 가 읽는 칸 그대로 · 되돌림 _rollbacks/20261102000003 = 20261031000000 본문(DROP VIEW + GRANT)) · 그 전 20261031000000_view_card_builder.sql(세션676 PR-C — name 끝 회차·공고 종류 낱말 떼기 · builder = 공고 시공사(공동이면 「대표사 외 N」) · 부채비율 연결 = 대표사 DART 이름 · 184칸·2u 가 읽는 칸 그대로, 되돌림 _rollbacks/20261031000001 = 20261026000002 본문) · 그 전 20261026000002_view_add_range_cols.sql(세션661 범위 4칸 cmpMin·cmpMax·complexJeonseMin·complexJeonseMax 추가, 되돌림 _rollbacks/20261026000003) — 묶음당 1행 구조는 20261013000000_view_one_card_bundle.sql 부터"
+      "note": "그집얼마가 전환 신호(collector_runs kosis-unsold 의 KOSIS_BUNDLE_APPLIED) 뒤 units·complexKey·memberIds 를 읽는다(그집얼마 세션465 B22, 2026-10-14 — 세션617 '읽는 곳은 미분양뿐' 폐기). infra.nearby_facilities 를 SELECT * 로 노출. 정의 = supabase/migrations/20261104000000_view_unsold_future_asof.sql(운영 적용 2026-11-06 세션699)(세션697 — 20261102000002 본문 + 묶음 미분양 존중 조건 7곳에 「기준일 <= 오늘(KST)」: 미래 기준일 applyhome·govlist 는 만료와 같이 존중 안 함 · 187칸·그집얼마가 읽는 칸 그대로 · 되돌림 _rollbacks/20261104000001 = 20261102000002 본문) · 그 전 20261102000002_view_unsold_govlist.sql(세션687 PR-1 — 20261031000000 본문 + 묶음 미분양 순위에 govlist(지자체 명단) 유효 6개월을 순위 0 에 · 순위 0 안 기준일 새 쪽 · 청약홈 값은 공급이 명단 총분양 50% 이상일 때만 명단 비공개를 이김 · 끝 새 칸 3 unsoldSource·unsoldListedHidden·unsoldListedAsOf → 187칸, 그집얼마가 읽는 칸 그대로 · 되돌림 _rollbacks/20261102000003 = 20261031000000 본문(DROP VIEW + GRANT)) · 그 전 20261031000000_view_card_builder.sql(세션676 PR-C — name 끝 회차·공고 종류 낱말 떼기 · builder = 공고 시공사(공동이면 「대표사 외 N」) · 부채비율 연결 = 대표사 DART 이름 · 184칸·그집얼마가 읽는 칸 그대로, 되돌림 _rollbacks/20261031000001 = 20261026000002 본문) · 그 전 20261026000002_view_add_range_cols.sql(세션661 범위 4칸 cmpMin·cmpMax·complexJeonseMin·complexJeonseMax 추가, 되돌림 _rollbacks/20261026000003) — 묶음당 1행 구조는 20261013000000_view_one_card_bundle.sql 부터"
     },
     "api_quota_daily": {
       "owner": "mibunyang",
@@ -1305,7 +1305,7 @@
         ]
       }
     },
-    "2u": {
+    "그집얼마": {
       "backend/auth/audit.py": {
         "audit_logs": [
           "*"
@@ -1634,7 +1634,7 @@
         "schools"
       ]
     },
-    "2u": {
+    "그집얼마": {
       "backend/crawler/service_public.py": [
         "complex_area_trade_stats",
         "complex_price_history"
@@ -1651,10 +1651,10 @@
     }
   },
   "known_conflicts": {
-    "C1": "complexes contested 10칸 — 미분양 naver-collect.py(마커 bbox)와 2u 검색이 같은 칸을 씀. 해소(2u 주인·미분양은 빈칸만)는 2u 합의 뒤 별도 트랙",
-    "C2": "articles 양쪽이 같이 쓰는 12칸(열쇠 article_no + contested 11) + 행 수명(미분양 is_active=false · 2u 물리 삭제) — 별도 트랙",
+    "C1": "complexes contested 10칸 — 미분양 naver-collect.py(마커 bbox)와 그집얼마 검색이 같은 칸을 씀. 해소(그집얼마 주인·미분양은 빈칸만)는 그집얼마 합의 뒤 별도 트랙",
+    "C2": "articles 양쪽이 같이 쓰는 12칸(열쇠 article_no + contested 11) + 행 수명(미분양 is_active=false · 그집얼마 물리 삭제) — 별도 트랙",
     "C3": "infra.updated_at 공유 시계(DB 트리거) — 해소: infra.kakao_updated_at 칸(마이그 20261101000000 · 세션681)",
-    "C5": "complex_price_history 두 출처(2u 공공 base_month 6자리·area_no='' / 네이버 8자리) — 별도 트랙"
+    "C5": "complex_price_history 두 출처(그집얼마 공공 base_month 6자리·area_no='' / 네이버 8자리) — 별도 트랙"
   },
   "guard": {
     "helpers": [

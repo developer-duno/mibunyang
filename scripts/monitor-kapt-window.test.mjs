@@ -57,6 +57,19 @@ describe("checkKaptWindowSkips — 판정", () => {
     expect(checkKaptWindowSkips({ "molit-units": [run(WIN, "2026-10-09T05:00:00Z")] })).toEqual([]); // 기록이 1회뿐
   });
 
+  // 2026-12-31 이전 회차의 기록 글에는 자매 레포의 옛 이름이 남아 있다 — 운영 행은 안 고치므로 두 글이 섞인 회차가 생긴다
+  it("옛 이름 기록과 새 이름 기록이 섞인 최근 2회도 같은 판정(어느 쪽이 최근이든)", () => {
+    const OLD_WIN = "SIBLING_KAPT_WINDOW 2u K-apt 창(KST 06:20~08:25·12:40~15:15·21:00~23:30·매월 21일 14:50~21:00)이라 건너뜀 — 대상 31건 다음 회차로";
+    const judge = (/** @type {string} */ latest, /** @type {string} */ prev) =>
+      checkKaptWindowSkips({ "molit-units": [run(latest, "2027-01-01T05:00:00Z"), run(prev, "2026-12-29T00:00:00Z")] })
+        .map((i) => ({ kind: i.kind, collector: i.collector, at: i.at }));
+    const expected = [{ kind: "kapt-window", collector: "molit-units", at: "2027-01-01T05:00:00Z" }];
+    expect(judge(WIN, WIN)).toEqual(expected);
+    expect(judge(WIN, OLD_WIN)).toEqual(expected);
+    expect(judge(OLD_WIN, WIN)).toEqual(expected);
+    expect(checkKaptWindowSkips({ "molit-units": [run(null, "2027-01-01T05:00:00Z"), run(OLD_WIN, "2026-12-29T00:00:00Z")] })).toEqual([]);
+  });
+
   it("molit-units 앞이 정상이고 그 전 2회가 건너뜀 → 0건(최근만 본다)", () => {
     expect(checkKaptWindowSkips({ "molit-units": [run(null, "2026-10-12T00:00:00Z"), run(WIN, "2026-10-09T05:00:00Z"), run(WIN, "2026-10-06T00:00:00Z")] })).toEqual([]);
   });

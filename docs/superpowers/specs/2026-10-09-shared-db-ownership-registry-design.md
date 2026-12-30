@@ -23,49 +23,49 @@
 {
   "version": 1,
   "updated": "2026-10-09",
-  "repos": { "mibunyang": "developer-duno/mibunyang", "2u": "developer-duno/naver-estate-web" },
+  "repos": { "mibunyang": "developer-duno/mibunyang", "그집얼마": "developer-duno/naver-estate-web" },
   "tables": {
-    "apartments": { "owner": "mibunyang", "readers": ["2u"] },
-    "payments":   { "owner": "2u" },
+    "apartments": { "owner": "mibunyang", "readers": ["그집얼마"] },
+    "payments":   { "owner": "그집얼마" },
     "consults":   { "owner": "mibunyang" },
     "infra": {
-      "owner": "shared", "readers": ["2u"], "row_create": ["mibunyang", "2u"], "fk_cascade_from": "apartments",
+      "owner": "shared", "readers": ["그집얼마"], "row_create": ["mibunyang", "그집얼마"], "fk_cascade_from": "apartments",
       "columns": {
         "key": ["apartment_id"],
         "mibunyang": ["subway_dist", "...", "air_station_name", "air_station_dist", "police", "police_dist", "childcare", "childcare_dist", "emergency", "emergency_dist", "emergency_name", "emergency_type"],
-        "2u": ["crime_grade", "...", "childcare_updated_at", "emergency_updated_at"],
+        "그집얼마": ["crime_grade", "...", "childcare_updated_at", "emergency_updated_at"],
         "orphan": ["air_pm10", "air_pm25", "air_o3", "air_grade", "air_updated_at", "air_attempted_at", "nearby_facilities"],
         "clock": ["updated_at"]
       },
       "note": "updated_at 은 DB 트리거가 모든 UPDATE 에 now() — 어느 쪽도 자기 수집 시각으로 믿지 말 것(C3). nearby_facilities 는 쓰는 곳 0 이나 VIEW apartments_flat 이 읽음."
     },
     "complexes": {
-      "owner": "shared", "readers": ["mibunyang", "2u"],
+      "owner": "shared", "readers": ["mibunyang", "그집얼마"],
       "columns": {
-        "2u": ["cortar_no", "...", "articles_crawled_at", "last_viewed_at", "sgis_emd_cd", "sgis_mapped_at"],
+        "그집얼마": ["cortar_no", "...", "articles_crawled_at", "last_viewed_at", "sgis_emd_cd", "sgis_mapped_at"],
         "mibunyang": ["corridor_type"],
         "contested": ["complex_name", "latitude", "longitude", "total_household_count", "use_approve_ymd", "real_estate_type_code", "construction_company", "heat_method_type", "heat_fuel_type", "last_crawled_at"],
         "orphan": ["heat_fuel", "heat_method", "earthquake_design", "entrance_type", "has_pool"]
       },
       "note": "contested = C1 양쪽이 같은 칸을 씀(등재만, 해소는 별도 트랙 §5)"
     },
-    "articles": { "owner": "shared", "readers": ["mibunyang", "2u"], "columns": { "contested": ["..."] }, "row_lifecycle": { "mibunyang": "is_active=false", "2u": "delete" }, "note": "C2" },
-    "complex_price_history": { "owner": "shared", "sources": { "2u-public": "base_month 6자리 · area_no=''", "naver": "base_month 8자리" }, "note": "C5" },
+    "articles": { "owner": "shared", "readers": ["mibunyang", "그집얼마"], "columns": { "contested": ["..."] }, "row_lifecycle": { "mibunyang": "is_active=false", "그집얼마": "delete" }, "note": "C2" },
+    "complex_price_history": { "owner": "shared", "sources": { "그집얼마-public": "base_month 6자리 · area_no=''", "naver": "base_month 8자리" }, "note": "C5" },
     "air_quality_stations": { "owner": "orphan" },
     "notification_logs": { "owner": "mibunyang", "absent": true, "note": "notify-subscribers.mjs:413 이 쓰려 하나 DB 에 없음" }
   },
-  "views": { "apartments_flat": { "owner": "mibunyang", "readers": ["mibunyang", "2u"], "reads_from": ["apartments", "infra", "..."] }, "api_quota_daily": { "owner": "mibunyang" } },
+  "views": { "apartments_flat": { "owner": "mibunyang", "readers": ["mibunyang", "그집얼마"], "reads_from": ["apartments", "infra", "..."] }, "api_quota_daily": { "owner": "mibunyang" } },
   "writers": {
     "mibunyang": {
       "scripts/collectors/naver-collect.py": { "complexes": ["complex_no", "complex_name", "real_estate_type_code", "latitude", "longitude", "total_household_count", "use_approve_ymd", "construction_company", "last_crawled_at", "heat_method_type", "heat_fuel_type", "corridor_type"], "articles": ["..."], "complex_price_history": ["..."] },
       "scripts/collectors/infra-kakao.mjs": { "infra": ["..."] }
     },
-    "2u": {
+    "그집얼마": {
       "backend/services/upsert.py": { "complexes": ["..."], "articles": ["..."] },
       "backend/crawler/env_crime.py": { "infra": ["crime_score", "crime_grade", "crime_updated_at"] }
     }
   },
-  "delete_allowed": { "mibunyang": { "scripts/fix-placeholder-addresses.mjs": ["transport", "schools"] }, "2u": { "backend/services/upsert.py": ["articles"] } },
+  "delete_allowed": { "mibunyang": { "scripts/fix-placeholder-addresses.mjs": ["transport", "schools"] }, "그집얼마": { "backend/services/upsert.py": ["articles"] } },
   "known_conflicts": { "C1": "complexes contested 10칸", "C2": "articles 12칸 + 행 수명", "C3": "infra.updated_at 공유 시계", "C5": "complex_price_history 두 출처" }
 }
 ```
@@ -87,7 +87,7 @@
 | 단계 | 판정 | 결과 |
 |---|---|---|
 | ① 등록 대상 찾기 | 파일 안에 **공유(`shared`)·그집얼마 소유 표 이름 리터럴**(`"complexes"`·`'infra'`·`DERIVED_TABLES = [... "infra"]` 처럼 글자로 든 것) **과** 쓰기 호출 흔적(`.upsert(`·`.insert(`·`.update(`·`.delete(`·`upsertBatch(`·`ub(`·`SB.update(`·`SB.upsert(`·`.rpc(`)이 **같은 파일**에 있으면 그 **(파일, 표)** 가 등록 대상(호출과 괄호 사이 공백·줄바꿈도 흔적) | `writers.mibunyang[파일][표]` 에 없음 → 🔴 미등록(파일이 다른 표로 등록돼 있어도 — fix1 🟠A) · 읽기만이면 머리 주석 allow |
-| ② 칸 기준선 | 등록된 파일 안의 글자 키(JS `"col":`·`col:`·py `"col":`)가 그 표의 `columns.2u` 에 있고 `writers[파일][표]` 기준선에 없음 → 🔴 / 기준선에 있는 `contested` 칸은 통과 | 새로 늘면 빨강(🔴B 처방) |
+| ② 칸 기준선 | 등록된 파일 안의 글자 키(JS `"col":`·`col:`·py `"col":`)가 그 표의 `columns.그집얼마` 에 있고 `writers[파일][표]` 기준선에 없음 → 🔴 / 기준선에 있는 `contested` 칸은 통과 | 새로 늘면 빨강(🔴B 처방) |
 | ③ 행 삭제 | 등록 여부와 무관하게 **삭제가 닿는 표** 단위: 같은 문장 `from("<shared>")….delete(` → 그 표 / `from(<변수>)….delete(` → 파일 안 배열 리터럴·`= "<shared>"` 대입으로 닿는 shared 표. 닿는 표가 `delete_allowed[파일]` 밖이면 🔴(구현 중 정교화 — 파일 단위면 고친 뒤 fix-sosa 도 계속 빨강이라) | C4 `fix-sosa-coordinates.mjs`(`:73 DERIVED_TABLES` 에 `"infra"` + `:167 .delete(`) 가 여기서 빨강 → 이번에 고침(§5) → 고친 뒤는 통과(등록 불필요) |
 | ④ 마이그 | `supabase/migrations/**` 새 파일에서 `DROP COLUMN( IF EXISTS)?`·`RENAME COLUMN`·`DROP TABLE`·`ALTER TABLE … RENAME` 의 표에 `readers` 가 있으면 🔴 · `ADD COLUMN` 을 남의(그집얼마) 표에 → 🟡(통보 대상, 규칙 위반 아님 C7) · `DROP VIEW`/`CREATE OR REPLACE VIEW` 로 그집얼마가 읽는 VIEW 를 다시 만들면 🟡 통보 | |
 | ⑤ 정본 자체 | §1-2 검증(형식·파일 실재·겹침) | 🔴 |
@@ -99,7 +99,7 @@
 ### 2-2. 그집얼마 `backend/scripts/audit_shared_db_ownership.py`(그집얼마 창 구현 · 그집얼마 규칙)
 
 - 정본 raw URL 을 받아 **`version == 1` 확인**(다르면 "정본 형식이 바뀜 — 가드를 맞추기 전까지 그집얼마 레포 `backend/.ownership-guard-off` 파일로 끔" 메시지와 함께 빨강 · 받기 실패도 빨강 — 조용히 통과 금지).
-- ① 등록 대상 = 파일 안에 미분양 소유·`shared` 표의 **모델 클래스 이름**(`db/models.py:32,87` `Complex`·`Article` + `mb_models.py` 18개 — `__tablename__` 으로 표를 푼다, **두 파일 모두**) 또는 표 이름 리터럴(raw SQL) **과** 쓰기 흔적(`db.add(`·`session.add(`·`pg_insert(`·`.update({`·`.delete()`·`text("INSERT|UPDATE|DELETE`) → `writers.2u` 에 없으면 빨강 ② 칸 기준선 = 등록 파일의 글자 키(`"col":`·`col=`·`.col =`)가 `columns.mibunyang` 에 있고 기준선에 없음 → 빨강 ③ 삭제 = `shared` 표 모델 + `.delete(` → `delete_allowed` 밖이면 빨강 ④ 마이그 `backend/db/migrations/V0NN__*.sql` 에서 미분양이 읽는(`readers` 에 mibunyang) 표·칸 `DROP|RENAME` → 빨강.
+- ① 등록 대상 = 파일 안에 미분양 소유·`shared` 표의 **모델 클래스 이름**(`db/models.py:32,87` `Complex`·`Article` + `mb_models.py` 18개 — `__tablename__` 으로 표를 푼다, **두 파일 모두**) 또는 표 이름 리터럴(raw SQL) **과** 쓰기 흔적(`db.add(`·`session.add(`·`pg_insert(`·`.update({`·`.delete()`·`text("INSERT|UPDATE|DELETE`) → `writers.그집얼마` 에 없으면 빨강 ② 칸 기준선 = 등록 파일의 글자 키(`"col":`·`col=`·`.col =`)가 `columns.mibunyang` 에 있고 기준선에 없음 → 빨강 ③ 삭제 = `shared` 표 모델 + `.delete(` → `delete_allowed` 밖이면 빨강 ④ 마이그 `backend/db/migrations/V0NN__*.sql` 에서 미분양이 읽는(`readers` 에 mibunyang) 표·칸 `DROP|RENAME` → 빨강.
 - CI 자리: backend job 은 `changes` 경로 필터(`ci.yml:296-298`)로 건너뛰는 PR 이 있고, **미분양이 정본을 바꿔도 그집얼마 CI 는 돌지 않는다** → **별도 job**(`ownership-guard`, 필터 없이 항상, `python backend/scripts/audit_shared_db_ownership.py` 1분 내) + **`schedule` 주 1회**(월요일 — 정본만 바뀐 뒤 그집얼마 코드가 어긋났는지 잡는다). 미분양 창이 정본 읽기 파이썬 함수 초안·통보 yml·세션 시작 훅 줄을 써서 그집얼마에 넘긴다(그집얼마 몫 = 등록제 판정 + 시험 + 문서 4, 반나절 크기).
 - 시험 = pytest 변이 4(미등록 파일 `pg_insert(Complex)` · 등록 파일에 `lat=` 추가 · `db.query(Infra).delete()` · 반대 방향 그집얼마 전용 표 삭제는 통과).
 
@@ -114,7 +114,7 @@
 - 상대 레포 세션 시작 훅이 `gh issue list -R developer-duno/mibunyang --label cross-repo-notice --state open` 으로 읽는다(로컬 gh 두 레포 다 developer-duno · 계정 전환 불필요). **닫음 = 읽음**. 쌓임 방지(맹점 🟠E): 같은 워크플로가 **열린 지 14일 지난 통보 이슈를 `stale-unread` 라벨을 붙여 닫고** 닫힘 댓글에 "읽지 않은 채 닫힘"을 남긴다(세션 시작 표시는 그 라벨 개수도 함께).
 - 기각: 상대 레포 직접 이슈(PAT 등록·회전) · 메모리 쪽지(PC 하나에 묶임·CI 불가) · 텔레그램(안 읽은 목록이 안 남음 — 보조 가능).
 - ⚠ **자동 통보는 사후 기록이다**: 마이그는 대개 PR 을 합치기 **전에** 대시보드에서 먼저 적용되므로(`data-changing-run-approval` 절차), 합친 뒤 오는 이슈는 DB 변경보다 늦다. 마이그 통보 본문에는 **"DB 반영 시각: (적용한 사람이 채움)"** 칸을 둔다.
-- ⚠ **범위 밖**: 로컬 러너(Windows 스케줄러·`kosis-local-runner`)는 작업 트리의 **미커밋 코드**를 그대로 돌린다 — 가드와 통보는 합친 코드만 지킨다. 로컬 손수정은 `multi-repo` §6·`admin-district-code-reform` §6(워크트리에서 편집) 관행이 막는다. 공유 표 DDL 을 적용하기 **전**의 상대 통보는 지금처럼 사람 쪽지(또는 PR 라벨 `notify-2u` 로 미리 이슈)를 유지한다 — 자동 장치는 "빠뜨린 통보"를 잡는 그물이지 사전 알림을 대신하지 않는다.
+- ⚠ **범위 밖**: 로컬 러너(Windows 스케줄러·`kosis-local-runner`)는 작업 트리의 **미커밋 코드**를 그대로 돌린다 — 가드와 통보는 합친 코드만 지킨다. 로컬 손수정은 `multi-repo` §6·`admin-district-code-reform` §6(워크트리에서 편집) 관행이 막는다. 공유 표 DDL 을 적용하기 **전**의 상대 통보는 지금처럼 사람 쪽지를 유지한다(PR 라벨로 미리 이슈를 여는 길은 만들지 않았다 — 그런 라벨이 깃허브에 없음 · 2026-12-31 확인) — 자동 장치는 "빠뜨린 통보"를 잡는 그물이지 사전 알림을 대신하지 않는다.
 
 ### 3-2. 통보 대상(노이즈 기준 — 지난 2개월 마이그 23건·등록 파일 커밋 ~26건 = 주 6건은 너무 잦다 🟠E)
 
@@ -125,7 +125,7 @@
 | `supabase/ownership.json` 변경 | ✅ 항상 | 그집얼마 가드가 읽는 정본 |
 | 굽기 커밋 `data: daily refresh (auto)` · Dependabot | ✗(커밋 작성자·제목 접두로 제외) | 노이즈 |
 | 공유 외부 키 상수(`MOLIT_KEY` 간격·`SGIS_*`·K-apt 간격) | 2단계 — 정본 `shared_env` 파일 목록이 생기면 같은 규칙 | 손 쪽지 2건 |
-| 화면·문서·사장님 지시 전달 | ✗ 사람 쪽지 · PR 라벨 `notify-2u` 를 달면 같은 이슈 꼴로 수동 통보 | |
+| 화면·문서·사장님 지시 전달 | ✗ 사람 쪽지(PR 라벨로 수동 통보하는 길은 만들지 않았다 — 라벨 없음 · 2026-12-31 확인) | |
 
 ### 3-3. 세션 시작 표시
 

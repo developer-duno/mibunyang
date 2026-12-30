@@ -4,25 +4,25 @@
  *
  * ## 왜 있나
  *
- * 같은 Supabase DB 를 두 레포(미분양 · 2u = naver-estate-web)가 쓴다. "어느 표·칸을 누가 쓰나"를
+ * 같은 Supabase DB 를 두 레포(미분양 · 그집얼마 = naver-estate-web)가 쓴다. "어느 표·칸을 누가 쓰나"를
  * 사람이 쓴 문서에 두었더니 조용히 낡았고(문서 16곳이 틀림), 상대 칸에 쓰는 코드는 합친 뒤에야 들켰다.
  * → 정본 `supabase/ownership.json` 하나를 두고, 이 감사가 합치기 전에 대조한다.
  *
  * ## 판정 (설계서 §2-1)
  *
- * ① 등록제 — 파일 안에 공유(shared)·2u 소유 표 이름이 **글자로**(따옴표 안) 있고 쓰기 흔적
+ * ① 등록제 — 파일 안에 공유(shared)·그집얼마 소유 표 이름이 **글자로**(따옴표 안) 있고 쓰기 흔적
  *    (`.upsert(`·`.insert(`·`.update(`·`.delete(`·`.rpc(`·`upsertBatch(`·`ub(`)이 같은 파일에 있으면,
  *    그 파일은 `writers.mibunyang` 에 등록돼 있어야 한다. 쓰기 꼴을 다 열거하는 대신 파일 단위로
  *    등록을 강제한다 — 헬퍼가 파일마다 달라서(`ub(`·`SB.update(`·`from(table)`) 꼴 대조는 뚫린다.
- * ② 칸 기준선 — 등록된 파일 안의 글자 키(`"col":`·`col:`)가 그 파일이 쓰는 공유 표의 2u 칸·다툼 칸인데
+ * ② 칸 기준선 — 등록된 파일 안의 글자 키(`"col":`·`col:`)가 그 파일이 쓰는 공유 표의 그집얼마 칸·다툼 칸인데
  *    그 파일의 기준선(`writers.mibunyang[파일]` 의 칸 목록)에 없으면 빨강. "지금 쓰는 칸은 허용, 새로 늘면 빨강".
  *    열쇠 칸(`columns.key`)은 중립 — 판정하지 않는다.
  * ③ 행 삭제 — 삭제가 닿는 공유 표(① `from("표")…delete(` 같은 문장 ② `from(변수)…delete(` 이면
- *    파일 안 배열 리터럴·대입에 든 공유 표)가 `delete_allowed` 밖이면 빨강. 2u 칸까지 행째 지우는 사고(C4) 방지.
+ *    파일 안 배열 리터럴·대입에 든 공유 표)가 `delete_allowed` 밖이면 빨강. 그집얼마 칸까지 행째 지우는 사고(C4) 방지.
  * ④ 마이그 — 이번에 **새로 더한** `supabase/migrations/*.sql` 에서 읽는 쪽(`readers`)이 있는 표의
- *    `DROP COLUMN`·`RENAME`·`DROP TABLE` 은 빨강. 남의(2u·공유) 표 `ADD COLUMN`·2u 가 읽는 VIEW 재생성은
+ *    `DROP COLUMN`·`RENAME`·`DROP TABLE` 은 빨강. 남의(그집얼마·공유) 표 `ADD COLUMN`·그집얼마가 읽는 VIEW 재생성은
  *    🟡(통보 대상 — 규칙 위반 아님). `_rollbacks/` 는 제외(되돌리기 원고라 DROP 이 본업).
- * ⑤ 정본 자체 — 형식·owner 값·writers 파일 실재·칸 겹침 0.
+ * ⑤ 정본 자체 — 형식·owner 값·레포 이름(readers·row_create·row_lifecycle·writers·delete_allowed·repos)·writers 파일 실재·칸 겹침 0.
  *
  * ## 끄는 법 (오탐일 때)
  *
@@ -44,9 +44,11 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url))).replace(/\\/g, "/");
 export const REGISTRY_PATH = "supabase/ownership.json";
 
-export const OWNERS = ["mibunyang", "2u", "shared", "orphan"];
+/** 정본이 레포를 부르는 이름 — 이 밖의 이름(옛 이름·오타)은 ⑤ 빨강. */
+export const REPOS = ["mibunyang", "그집얼마"];
+export const OWNERS = [...REPOS, "shared", "orphan"];
 // key = 열쇠 칸(등록된 writer 누구나 쓰는 중립 칸 — ② 판정에서 제외, 새 미등록 파일은 ① 이 잡는다)
-export const COLUMN_BUCKETS = ["key", "mibunyang", "2u", "contested", "orphan", "clock"];
+export const COLUMN_BUCKETS = ["key", "mibunyang", "그집얼마", "contested", "orphan", "clock"];
 
 /** 쓰기 흔적 — 표 이름이 같은 파일에 글자로 있을 때만 의미가 있다(①). */
 // `\s*\(` — 이름과 괄호 사이 공백·줄바꿈도 본다(`.delete (x)`·`.upsert\n(x)` — prettier 는 src/ 만 돈다 · fix1 🟠D)
@@ -196,11 +198,11 @@ export function checkMigrationSql(sql, registry) {
   const yellow = [];
   const tables = registry.tables ?? {};
   const views = registry.views ?? {};
-  // 읽는 쪽 = readers + 2u 소유 표면 주인 2u(정본은 주인을 readers 에 안 적는다 — 2u 표 DROP 이 🔴0 이던 구멍 · fix1 🟠B)
+  // 읽는 쪽 = readers + 그집얼마 소유 표면 주인 그집얼마(정본은 주인을 readers 에 안 적는다 — 그집얼마 표 DROP 이 🔴0 이던 구멍 · fix1 🟠B)
   /** @param {string} t */
   const readersOf = (t) => {
     const r = /** @type {string[]} */ (tables[t]?.readers ?? views[t]?.readers ?? []);
-    return tables[t]?.owner === "2u" && !r.includes("2u") ? [...r, "2u"] : r;
+    return tables[t]?.owner === "그집얼마" && !r.includes("그집얼마") ? [...r, "그집얼마"] : r;
   };
   const body = sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
   for (const raw of body.split(";")) {
@@ -216,8 +218,8 @@ export function checkMigrationSql(sql, registry) {
         /\brename\s+(?!to\b|column\b|constraint\b)"?\w+"?\s+to\b/i.test(stmt);
       if (destructive && readersOf(t).length) red.push(`${t}: 읽는 쪽(${readersOf(t).join(",")})이 있는 표의 칸 삭제·이름 변경 — ${stmt.slice(0, 120)}`);
       const owner = tables[t]?.owner;
-      if (/\badd\s+column\b/i.test(stmt) && (owner === "2u" || owner === "shared")) {
-        yellow.push(`${t}: ${owner === "2u" ? "2u 소유" : "공유"} 표에 칸 추가 — 🟡 통보 대상`);
+      if (/\badd\s+column\b/i.test(stmt) && (owner === "그집얼마" || owner === "shared")) {
+        yellow.push(`${t}: ${owner === "그집얼마" ? "그집얼마 소유" : "공유"} 표에 칸 추가 — 🟡 통보 대상`);
       }
     }
     const drop = stmt.match(/\bdrop\s+table\s+(?:if\s+exists\s+)?(.+?)(?:\s+(?:cascade|restrict))?$/i);
@@ -230,7 +232,7 @@ export function checkMigrationSql(sql, registry) {
     const view = stmt.match(/\b(?:drop\s+view\s+(?:if\s+exists\s+)?|create\s+or\s+replace\s+view\s+)((?:"?\w+"?\.)?"?\w+"?)/i);
     if (view) {
       const v = sqlName(view[1]);
-      if ((views[v]?.readers ?? []).includes("2u")) yellow.push(`${v}: 2u 가 읽는 VIEW 다시 만듦 — 🟡 통보 대상`);
+      if ((views[v]?.readers ?? []).includes("그집얼마")) yellow.push(`${v}: 그집얼마가 읽는 VIEW 다시 만듦 — 🟡 통보 대상`);
     }
   }
   return { red, yellow };
@@ -245,11 +247,23 @@ export function validateRegistry(registry, root) {
   /** @type {string[]} */
   const errs = [];
   if (!registry || typeof registry !== "object") return ["정본이 객체가 아님"];
-  if (registry.version !== 1) errs.push(`version 이 1 이 아님(${registry.version}) — 2u 가드도 version 을 본다`);
+  if (registry.version !== 1) errs.push(`version 이 1 이 아님(${registry.version}) — 그집얼마 가드도 version 을 본다`);
   const tables = registry.tables ?? {};
   const views = registry.views ?? {};
   if (!Object.keys(tables).length) errs.push("tables 가 비었음");
+  // 레포 이름 자리는 전부 본다 — readers 만 다른 이름이면 판정은 초록인 채 통보 대상 표가 조용히 준다(45 → 31표 · 세션718)
+  /** @param {string} where @param {unknown} names */
+  const checkRepos = (where, names) => {
+    if (!Array.isArray(names)) errs.push(`${where}: 배열이 아님`);
+    else for (const n of names) if (!REPOS.includes(n)) errs.push(`${where}: 모르는 레포 이름(${n})`);
+  };
+  checkRepos("repos", Object.keys(registry.repos ?? {}));
+  checkRepos("writers", Object.keys(registry.writers ?? {}));
+  checkRepos("delete_allowed", Object.keys(registry.delete_allowed ?? {}));
   for (const [name, t] of Object.entries(tables)) {
+    checkRepos(`tables.${name}.readers`, t?.readers ?? []);
+    checkRepos(`tables.${name}.row_create`, t?.row_create ?? []);
+    checkRepos(`tables.${name}.row_lifecycle`, Object.keys(t?.row_lifecycle ?? {}));
     if (!OWNERS.includes(t?.owner)) errs.push(`tables.${name}.owner 값이 이상함(${t?.owner})`);
     if (t?.owner === "shared" && (!t.columns || typeof t.columns !== "object")) errs.push(`tables.${name}: shared 표인데 columns 없음`);
     if (t?.columns) {
@@ -270,6 +284,7 @@ export function validateRegistry(registry, root) {
     }
   }
   for (const [name, v] of Object.entries(views)) {
+    checkRepos(`views.${name}.readers`, v?.readers ?? []);
     if (!OWNERS.includes(v?.owner)) errs.push(`views.${name}.owner 값이 이상함(${v?.owner})`);
   }
   const mine = registry.writers?.mibunyang;
@@ -343,7 +358,7 @@ export function auditOwnership({ root, registry, changedMigrations = [], files }
 
   const tables = registry?.tables ?? {};
   const sharedTables = Object.keys(tables).filter((t) => tables[t].owner === "shared");
-  const otherTables = Object.keys(tables).filter((t) => tables[t].owner === "2u");
+  const otherTables = Object.keys(tables).filter((t) => tables[t].owner === "그집얼마");
   const watched = [...sharedTables, ...otherTables];
   const mine = registry?.writers?.mibunyang ?? {};
   const helpers = new Set(registry?.guard?.helpers ?? []);
@@ -372,7 +387,7 @@ export function auditOwnership({ root, registry, changedMigrations = [], files }
     const literals = findTableLiterals(text, watched);
 
     // ① 등록제 — (파일, 표) 단위: 파일이 등록돼 있어도 그 표가 writers.mibunyang[파일] 에 없으면 빨강
-    //    (파일 단위면 미분양 전용 표만 등록한 파일이 공유·2u 표에 새로 써도 통과했다 · fix1 🟠A)
+    //    (파일 단위면 미분양 전용 표만 등록한 파일이 공유·그집얼마 표에 새로 써도 통과했다 · fix1 🟠A)
     if (!isHelper && literals.size && hasWriteTrace(text)) {
       for (const t of literals) {
         if (!mine[file]?.[t]) report(t, `🔴 ① 미등록 쓰기 후보 ${file} — 표 "${t}"(${tables[t].owner}) 글자 + 쓰기 흔적 · writers.mibunyang["${file}"]["${t}"] 에 등록하거나(칸까지) 읽기만이면 머리 주석 allow`, "①");
@@ -389,11 +404,11 @@ export function auditOwnership({ root, registry, changedMigrations = [], files }
         /** @type {Set<string>} */
         const flagged = new Set();
         for (const t of myShared) {
-          const theirs = new Set([...(tables[t].columns?.["2u"] ?? []), ...(tables[t].columns?.contested ?? [])]);
+          const theirs = new Set([...(tables[t].columns?.["그집얼마"] ?? []), ...(tables[t].columns?.contested ?? [])]);
           for (const k of keys) {
             if (theirs.has(k) && !baseline.has(k) && !flagged.has(`${t}.${k}`)) {
               flagged.add(`${t}.${k}`);
-              report(t, `🔴 ② 기준선 밖 칸 ${file} — ${t}.${k}(${(tables[t].columns?.["2u"] ?? []).includes(k) ? "2u 칸" : "다툼 칸"}) · 정말 써야 하면 정본 PR 로 기준선에 더하고 2u 와 합의`, "②");
+              report(t, `🔴 ② 기준선 밖 칸 ${file} — ${t}.${k}(${(tables[t].columns?.["그집얼마"] ?? []).includes(k) ? "그집얼마 칸" : "다툼 칸"}) · 정말 써야 하면 정본 PR 로 기준선에 더하고 그집얼마와 합의`, "②");
             }
           }
         }
@@ -511,7 +526,7 @@ function main(argv) {
   if (red.length) {
     console.error(`
   공유 DB 정본(supabase/ownership.json)과 코드가 어긋난다.
-    - 새로 공유·2u 표에 쓰는 파일이면: 정본 writers.mibunyang 에 등록(칸까지) → 합치면 2u 에 통보 이슈가 자동으로 간다
+    - 새로 공유·그집얼마 표에 쓰는 파일이면: 정본 writers.mibunyang 에 등록(칸까지) → 합치면 그집얼마에 통보 이슈가 자동으로 간다
     - 오탐이면: 그 파일 머리에 // ownership-guard: allow <표> <사유>
   설계서: docs/superpowers/specs/2026-10-09-shared-db-ownership-registry-design.md`);
   }
