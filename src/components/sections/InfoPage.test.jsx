@@ -132,7 +132,7 @@ describe("InfoPage", () => {
     expect(screen.queryByRole("switch", { name: "마케팅 정보 수신 동의" })).toBeNull();
   });
 
-  // 회원 탈퇴 (2u 세션571)
+  // 회원 탈퇴 (그집얼마 세션571)
   it("로그인 손님이면 로그아웃과 같은 줄에 '회원 탈퇴'가 있고 누르면 onLeaveClick 호출", () => {
     const onLeaveClick = vi.fn();
     render(<InfoPage {...makeProps({ isLoggedIn: true, onLeaveClick })} />);

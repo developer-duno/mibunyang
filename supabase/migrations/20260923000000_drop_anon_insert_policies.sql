@@ -1,6 +1,6 @@
 -- 세션566: Supabase 보안 고문(Security Advisor) 경고 0024 "RLS Policy Always True" 2건 해소
 --
--- 왜: 이 DB 의 공개 열쇠(anon key)는 자매 사이트 2u.pe.kr 로그인 화면 JS 에 실려 있다
+-- 왜: 이 DB 의 공개 열쇠(anon key)는 자매 사이트 그집얼마.com 로그인 화면 JS 에 실려 있다
 --     (2026-09-23 실측: 번들 18개 중 1개에 JWT role=anon ref=rwdtljipvmqpazrimyns).
 --     아래 두 정책이 있으면 누구나 REST API 로 구독자(전화번호)·상담 표에 가짜 행을 직접 넣을 수
 --     있었다 — 우리 API 의 검증·레이트리밋·동의 절차를 건너뛴다. 읽기는 원래 막혀 있었다(anon 조회 0행).

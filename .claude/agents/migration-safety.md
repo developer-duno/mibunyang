@@ -1,6 +1,6 @@
 ---
 name: migration-safety
-description: mibunyang Supabase 마이그레이션 안전 점검 — 2u(naver-estate-web)와 공유하거나 2u 가 읽는 표(정본 supabase/ownership.json)를 ALTER 하기 전 상대 프로젝트 영향·RLS·security_invoker·롤백 SQL·Dashboard 수동 적용 원칙을 점검. supabase/migrations 변경 또는 DB 스키마 작업 시 자동 호출. 추측 금지.
+description: mibunyang Supabase 마이그레이션 안전 점검 — 그집얼마(naver-estate-web)와 공유하거나 그집얼마가 읽는 표(정본 supabase/ownership.json)를 ALTER 하기 전 상대 프로젝트 영향·RLS·security_invoker·롤백 SQL·Dashboard 수동 적용 원칙을 점검. supabase/migrations 변경 또는 DB 스키마 작업 시 자동 호출. 추측 금지.
 tools: Read, Grep, Bash
 model: opus
 effort: high

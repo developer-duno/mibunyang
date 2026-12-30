@@ -1,5 +1,5 @@
 // @ts-check
-// 분양 알림 거부 화면(public/stop.html + stop.js) — 처음 · 끝남 · 잘못된 주소 · 이미 지워짐 · 실패 (2u 세션578)
+// 분양 알림 거부 화면(public/stop.html + stop.js) — 처음 · 끝남 · 잘못된 주소 · 이미 지워짐 · 실패 (그집얼마 세션578)
 // 정적 장이라 파일을 그대로 읽어 jsdom 에 올리고 스크립트를 돌린다.
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { screen, waitFor, fireEvent } from "@testing-library/react";

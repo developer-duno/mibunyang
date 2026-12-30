@@ -607,7 +607,7 @@ describe("FundingPlanner — 평형 칩·계측·링크·금지 문구", () => {
     expect(vi.mocked(trackEvent).mock.calls).toEqual([["funding_planner_use", { aptId: "ah-1" }]]);
   });
 
-  it("공시 링크 두 곳 + 2u 거르기 글은 새 탭 · noopener noreferrer · 언제나 보인다", () => {
+  it("공시 링크 두 곳 + 그집얼마 거르기 글은 새 탭 · noopener noreferrer · 언제나 보인다", () => {
     render(<FundingPlanner apt={apt()} rates={RATES} />);
     type("fp-cash", "90000"); // 더 필요한 돈 ≤ 0
     const links = screen.getAllByRole("link");
@@ -624,7 +624,7 @@ describe("FundingPlanner — 평형 칩·계측·링크·금지 문구", () => {
     }
   });
 
-  it("2u 거르기 글 링크를 누르면 loan_filter_post_click 한 번(단지 id 만 — 세션704 👤) · 공시 링크는 안 센다", () => {
+  it("그집얼마 거르기 글 링크를 누르면 loan_filter_post_click 한 번(단지 id 만 — 세션704 👤) · 공시 링크는 안 센다", () => {
     render(<FundingPlanner apt={apt()} rates={RATES} />);
     const count = () => vi.mocked(trackEvent).mock.calls.filter((c) => c[0] === "loan_filter_post_click");
     fireEvent.click(screen.getByText("금감원 금융상품 비교공시 ↗"));

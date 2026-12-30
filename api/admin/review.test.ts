@@ -129,7 +129,7 @@ describe('admin/review handler', () => {
     expect(res.status).toHaveBeenCalledWith(500);
   });
 
-  // 읽은 뒤 회원 탈퇴가 기록을 지운 경우 (2u 세션571)
+  // 읽은 뒤 회원 탈퇴가 기록을 지운 경우 (그집얼마 세션571)
   it("기록이 그사이 지워졌으면 되살리지 않고 새 모음에서만 빼고 404를 반환한다", async () => {
     mockKv.get.mockResolvedValue({ email: 'user@test.com', status: 'pending' });
     mockKv.set.mockResolvedValueOnce(null);
@@ -174,7 +174,7 @@ describe('admin/review handler', () => {
   });
 });
 
-// 정지·거절한 회원의 카카오 역참조 (2u 세션571) — 만료 동작은 auth/kakao-leave.test.ts 가 본다
+// 정지·거절한 회원의 카카오 역참조 (그집얼마 세션571) — 만료 동작은 auth/kakao-leave.test.ts 가 본다
 describe('admin/review 카카오 역참조', () => {
   const linkCalls = (fn: any) => fn.mock.calls.filter(([key]: [string]) => key.startsWith('kakao:'));
 

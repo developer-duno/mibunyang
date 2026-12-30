@@ -38,7 +38,7 @@
 | A3 | 시험 `_trade-scope.test.mjs`: 84.92 vs 84.99 → 다름 · 84.985 vs 84.99 → 같음(반올림) · 84.9871(우리 넷째) vs 84.99(국토부) → 같음 · 84.98 vs 84.99 → 다름 · 폭 10/3 되돌리면 red 되는 변이 케이스 · 전세가율도 같은 판정 사용 확인 |
 | A4 | `trade-stats.mjs` 요약 진단(`sale_same_n` 문구 "10㎡")·로그 문구 → "같은 면적" |
 | A5 | 문서: `scripts/CLAUDE.md` 세션590 줄 · `docs/superpowers/specs/2026-10-03-trade-scope-narrowing.md` R1·R3 에 "세션651 개정: 정확히 같음(부동산원)" 한 줄 · `.claude/rules/scoring/scoring-engine.md` 적정가 절 한 줄 · `src/constants/scoringTiers.ts:862` 근처 주석 |
-| A6 | 2u 통보(합친 뒤 SendMessage): `complex_jeonse_rate`·`complex_jeonse_n`·`complex_sale_n`·`cmp_*` 칸 이름·형식 불변 · 10/22 회차부터 값 있는 단지 수 줄어듦(전체 3,291 기준 전세가율 488→334) · 2u 가 "같은 평수" 라벨을 쓰면 "전용 면적 같음(소수 둘째)" 로 |
+| A6 | 그집얼마 통보(합친 뒤 SendMessage): `complex_jeonse_rate`·`complex_jeonse_n`·`complex_sale_n`·`cmp_*` 칸 이름·형식 불변 · 10/22 회차부터 값 있는 단지 수 줄어듦(전체 3,291 기준 전세가율 488→334) · 그집얼마가 "같은 평수" 라벨을 쓰면 "전용 면적 같음(소수 둘째)" 로 |
 
 예상 영향(손님 1,941): 적정가 값 1,446→943 · 전세가율 338→239. 첫 회차(10/22) 뒤 확인 = `cmp_scope` 분포(complex same_area ≈470 · per_m2 ≈328 · dong_peer ≈145)·`complex_jeonse_rate` not null ≈334(전체). 되돌리기 = A1 한 함수.
 

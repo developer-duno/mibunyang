@@ -123,7 +123,7 @@ describe('checkRateLimit', () => {
     expect(mockPipeline.incr).toHaveBeenCalledWith('rl:unknown:login');
   });
 
-  // 분양 알림 거부 단추 — 신청(5회)과 다른 칸·30회, Redis 장애에도 거부는 된다(2u 세션578)
+  // 분양 알림 거부 단추 — 신청(5회)과 다른 칸·30회, Redis 장애에도 거부는 된다(그집얼마 세션578)
   it('subscribers_stop 은 신청과 다른 칸으로 30회까지 센다', async () => {
     mockPipeline.exec.mockResolvedValue([30]);
     expect((await checkRateLimit(makeReq(), 'subscribers_stop')).limited).toBe(false);

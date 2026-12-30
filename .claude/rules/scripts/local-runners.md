@@ -27,7 +27,7 @@ paths:
 
 | 일 | 수집기 | 게이트 |
 |----|--------|--------|
-| **매일 맨 앞** | **collect-applyhome-seed** → **geocode-missing** → **reverse-geocode** | 2u 세션585 신규(옛 GitHub `collect-applyhome.yml` 의 새 단지 등록 단계 · `collect-naver-listings.yml`·`backfill-new-apartments.yml` 의 좌표·주소 단계 — GitHub 러너의 카카오 연결이 자주 끊겨 이전 · **여기만** 돈다). 표 맨 앞 = 6일 실거래(74~120분)보다 먼저 · 경쟁률(GitHub 11:30)보다 먼저 · 강제 상한 7분·5분·2분(`timeoutMin`) · 러너 `--dry-run` 은 건너뜀 · 감시 ⑤ **3일**(`applyhome-seed`·`geocode`·`reverse-geocode` — 맥이 옛 코드로 돌면 이 기한만이 알린다 · 할 일 0건인 날도 행이 남음). 실거래 날(6일)과 분기 15일(건축물대장)을 뺀 날의 최악 합 119분 · 그 두 날은 러너 한도 120분을 넘을 수 있다(맥 한도 올리기는 따로) |
+| **매일 맨 앞** | **collect-applyhome-seed** → **geocode-missing** → **reverse-geocode** | 그집얼마 세션585 신규(옛 GitHub `collect-applyhome.yml` 의 새 단지 등록 단계 · `collect-naver-listings.yml`·`backfill-new-apartments.yml` 의 좌표·주소 단계 — GitHub 러너의 카카오 연결이 자주 끊겨 이전 · **여기만** 돈다). 표 맨 앞 = 6일 실거래(74~120분)보다 먼저 · 경쟁률(GitHub 11:30)보다 먼저 · 강제 상한 7분·5분·2분(`timeoutMin`) · 러너 `--dry-run` 은 건너뜀 · 감시 ⑤ **3일**(`applyhome-seed`·`geocode`·`reverse-geocode` — 맥이 옛 코드로 돌면 이 기한만이 알린다 · 할 일 0건인 날도 행이 남음). 실거래 날(6일)과 분기 15일(건축물대장)을 뺀 날의 최악 합 119분 · 그 두 날은 러너 한도 120분을 넘을 수 있다(맥 한도 올리기는 따로) |
 | 2 | housing-supply-ratio | - |
 | 3 | **collect-emergency** | 세션525 신규 — 옛 cron `0 16 2 * *`(UTC 2일)은 **KST 3일**. B552657(국립중앙의료원)도 해외 IP 차단 |
 | 5 | **population → population-sex-age** | 세션550 신규 — 옛 cron `0 20 5 * *`(UTC 5일)은 **KST 6일**이지만 **일부러 5일**. `regions` **행 생성자**라 후행(6·7·8일)보다 앞이어야 한다([[regions-multicollector-recorded-at-lag]]). 대상 월은 일(day)을 안 봐서 5일↔6일이 같은 달(`population.mjs:589`) |
@@ -35,10 +35,10 @@ paths:
 | 7 | migration | - |
 | 8 | **collect-crime-safety** | 세션521 신규 — 외부 API 0(로컬 CSV 파싱). 행 생성자(population 5일·market-stats 6일) **뒤**여야 새 `recorded_at` 행을 덮는다 |
 | 9 | unsold | - |
-| 10 | fertility-rate, **molit-building-info** | 토요일에도 돈다(세션603 — 옛 토요일 건너뛰기 삭제: 한도는 창구별이라 2u 토요일 RTMS 와 안 겹침) |
+| 10 | fertility-rate, **molit-building-info** | 토요일에도 돈다(세션603 — 옛 토요일 건너뛰기 삭제: 한도는 창구별이라 그집얼마 토요일 RTMS 와 안 겹침) |
 | 11 | housing-permits | - |
 | 12·13·14 | regional-economy / avg-income / medical-access | - |
-| 15~19 | **maintenance** | 매일 `--limit=300 --budget-min=40` 배치 (옛 cron `0 6 15-19` 이식 — 인자를 빼면 전 대상이 한 회차에 몰린다). `--limit` 은 **짝이 붙은 단지** 수다(세션589 보완). 2u 06:20 K-apt 회차는 40분 예산이 아니라 **수집기의 창 검사**(시작 때·단지마다, 창 시작 5분 전부터 멈춤 — `SIBLING_KAPT_WINDOW`)로 피한다 |
+| 15~19 | **maintenance** | 매일 `--limit=300 --budget-min=40` 배치 (옛 cron `0 6 15-19` 이식 — 인자를 빼면 전 대상이 한 회차에 몰린다). `--limit` 은 **짝이 붙은 단지** 수다(세션589 보완). 그집얼마 06:20 K-apt 회차는 40분 예산이 아니라 **수집기의 창 검사**(시작 때·단지마다, 창 시작 5분 전부터 멈춤 — `SIBLING_KAPT_WINDOW`)로 피한다 |
 | 15 | **building-hub** | 1·4·7·10월만 |
 | 17 | sale-price-index | 1·4·7·10월만 |
 | 17 | **housing-price** | 세션519 신규 — 옛 cron `0 22 16 * *`(UTC)는 **KST 17일** |
@@ -46,7 +46,7 @@ paths:
 | 20 | **naver-devplan** `--kinds=road,rail,station,jigu` | 네이버 4종만 (V-WORLD 축 제외 — 전량은 ~7.5h·중간 체크포인트 없음) · **2026-12-26~ 꺼짐**(건너뜀 = 실패 아님 — 아래 「네이버 매물 창구 스위치」) |
 | 21 | **lhzone-status** | 세션522 신규 (택지정보시스템 → dev_plans.progression_step) — 요약표 누락분 세션533 보충 |
 | **매주 화** | **sgis-map-emd** | 세션614 신규(`dow: 2`) — 단지 좌표 → SGIS 행정동 코드(`apartments.sgis_emd_cd`, 빈칸만). 청약홈 등록은 매일(표 맨 앞)이라 그날 넣은 단지도 든다. 첫 회차(≈2,6xx콜)는 `--dry-run --impact-out` 전이표 승인 뒤 사람이 `--first-run --expect-ok=N` 으로(그 전 화요일 실행은 관문에 걸려 쓰기 0 · 감시 ⑱) · 감시 ⑤ 14일 |
-| **매주 화·금** | **transport-tago** `--budget-min=30` → **infra-kakao** | 2u 세션570 신규(옛 GitHub `collect-naver-listings-incremental.yml` 의 두 단계 — 카카오·버스 파일 연결이 자주 끊겨 이전 · 2026-12-22 부터 **여기만** 돈다 · 학교는 열쇠가 없어 GitHub 에 남음). 매일 대기질 **뒤**(표 맨 끝) · 강제 상한 35분·20분(`timeoutMin`) · 러너 `--dry-run` 은 건너뜀(수집기 dry-run 도 카카오를 부른다) · 감시 ⑤ 14일 |
+| **매주 화·금** | **transport-tago** `--budget-min=30` → **infra-kakao** | 그집얼마 세션570 신규(옛 GitHub `collect-naver-listings-incremental.yml` 의 두 단계 — 카카오·버스 파일 연결이 자주 끊겨 이전 · 2026-12-22 부터 **여기만** 돈다 · 학교는 열쇠가 없어 GitHub 에 남음). 매일 대기질 **뒤**(표 맨 끝) · 강제 상한 35분·20분(`timeoutMin`) · 러너 `--dry-run` 은 건너뜀(수집기 dry-run 도 카카오를 부른다) · 감시 ⑤ 14일 |
 | **매일** | **air-quality** `--station-only` → **air-annual-attach** `--apply` | 세션519 신규(옛 cron `0 15 * * 1`(UTC 월) = KST 화요일) · 세션603 부터 `--station-only`(실시간 멈춤 — 측정소 좌표 1회로 측정소 배정만) · **세션605 부터 매일**(`daily: true` 항목, 사장님 결정 "새 단지 공백 7~14일 → 하루" · 첫 실제 쓰기 10/08 05:30 · 쓰기는 바뀐 행만) — attach 는 반드시 air **뒤** |
 
 ⚠️ **GH cron 을 이 표로 이식할 땐 UTC→KST(+9h) 로 날짜·요일을 다시 계산한다** (세션519). 러너는
@@ -64,12 +64,12 @@ KST 05:30 에 돌고 이 표도 KST 기준이라, cron 숫자를 그대로 베�
 | 첫 실행(상태 파일 없음)·형식 깨짐·미래 날짜 | 오늘만 |
 | 어제까지 처리 | 오늘만 (평상시 동작 불변) |
 | 며칠 밀림 | **가장 오래된 하루 + 오늘** — 가운데 날은 **버려진다**(처리일이 오늘로 넘어가 다음 날 이어서 메우지 않는다 · `--date=` 로 손 보충) |
-| 그 사이 화·금을 놓침 | 교통·편의시설만(표의 `catchupAnyMissed`) 이번 회차에 **한 번** 돌린다 — 며칠을 놓쳐도 한 번, 보충일·오늘이 이미 화·금이면 또 돌리지 않는다(`planRun` · 2u 세션570) |
+| 그 사이 화·금을 놓침 | 교통·편의시설만(표의 `catchupAnyMissed`) 이번 회차에 **한 번** 돌린다 — 며칠을 놓쳐도 한 번, 보충일·오늘이 이미 화·금이면 또 돌리지 않는다(`planRun` · 그집얼마 세션570) |
 | 10일 초과로 밀림 | 위와 같되 `logError` 로 알림 (원인부터 볼 자리) |
 
 ⚠️ **남의 창을 피해야 하는 항목은 "시작 + N분" 예산만이 아니라 창 검사로 막는다**(세션589 검사 C §6) —
 러너는 놓친 날을 **같은 실행에 이어** 돈다(15일을 놓친 16일 = 관리비 두 회차가 05:30~06:10 · 06:10~ 로 이어진다),
-PC 가 늦게 켜진 날은 발화 자체가 늦다. 그래서 2u(자매 레포)와 K-apt 열쇠를 함께 쓰는 수집기(관리비·건물정보·
+PC 가 늦게 켜진 날은 발화 자체가 늦다. 그래서 그집얼마(자매 레포)와 K-apt 열쇠를 함께 쓰는 수집기(관리비·건물정보·
 molit-units)는 수집기 안에서 `_match-gates.mjs` 의 창 판정으로 멈추고, 그 회차를 감시 ⑮ 가 알린다.
 "그 항목이 그날 첫 항목이다" 같은 순서 전제에 기대지 않는다.
 
@@ -125,7 +125,7 @@ KOSIS(월간 일자 디스패치)와 달리 childcare 는 3종을 한 번에 실
 
 | 단계 | 스크립트 | 역할 | 필수 |
 |------|---------|------|------|
-| 1/6 | naver-collect.py | 네이버 매물 수집 (curl_cffi, `--max-minutes=120` — 세션495 하향) | - (2u 세션573) |
+| 1/6 | naver-collect.py | 네이버 매물 수집 (curl_cffi, `--max-minutes=120` — 세션495 하향) | - (그집얼마 세션573) |
 | 2/6 | sync-naver-complex.mjs | 22개 필드 → apartments 동기화 | O |
 | 3/6 | naver-presale.mjs | 분양정보 19필드 수집 | - |
 | 4/6 | molit-units.mjs | 세대수 보정 (국토부 API, 세션89 교체) | - |
@@ -138,7 +138,7 @@ KOSIS(월간 일자 디스패치)와 달리 childcare 는 3종을 한 번에 실
 스위치 = `scripts/collectors/_naver-land.mjs` `NAVER_LAND_ENABLED`(지금 false · 다시 켜려면 true 로 바꿔 합치고 집 PC 본 폴더를 당겨 받는다).
 - 꺼짐: bat 1·2단계 건너뜀(경고 아님 · 완주 기록 = success, ok 3) · 3~5단계(분양 정보 pre.land 포함)는 그대로 · 러너 20일 `naver-devplan` 건너뜀 ·
   `sync-naver-complex.mjs`(매일 GitHub)는 매물 수(Phase 2)만 건너뛰고 단지정보·시세·관리비/방향은 계속 · 감시 ⑤ 는 `naver-collect`·`naver-devplan` 미발화를 안 본다.
-- 켜짐: 옛 동작 그대로 — 1단계가 실패하면 멈추지 않고 2단계만 건너뛴 뒤(2u 세션573) 3~5단계, 기록 = success · `WARN_STEPS: naver-collect,sync-naver`.
+- 켜짐: 옛 동작 그대로 — 1단계가 실패하면 멈추지 않고 2단계만 건너뛴 뒤(그집얼마 세션573) 3~5단계, 기록 = success · `WARN_STEPS: naver-collect,sync-naver`.
 - 손 실행 `.sh` 는 스위치를 안 본다(1단계 실패 = 멈춤).
 
 **세션518 — 실패 원인이 남는다 (로그 리다이렉션)**: 스케줄러 작업 `MibunyangNaverCollect` 는

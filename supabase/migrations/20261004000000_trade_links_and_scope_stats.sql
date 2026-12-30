@@ -8,7 +8,7 @@
 --      분양권 열쇠). scripts/collectors/assign-trade-links.mjs 가 월 2회(collect-trade-stats.yml 안, trade-stats 바로 앞)
 --      지번·이름·차수 검사로 채운다. 애매한 짝은 hold 로 두고 사람 판정 파일(docs/audits/trade-link-decisions.json)로 정한다.
 --   2) `trade_stats` 새 칸 — 범위(complex/dong_peer/none)·적정가·건수·기간·면적 방식·같은 단지 전세가율·면적별 표·동네 사실.
---      옛 칸은 손대지 않는다(2u 가 읽는다 — supabase/CLAUDE.md). 새 칸은 다) 점수 PR 전까지 **아무도 읽지 않는다**.
+--      옛 칸은 손대지 않는다(그집얼마가 읽는다 — supabase/CLAUDE.md). 새 칸은 다) 점수 PR 전까지 **아무도 읽지 않는다**.
 --
 -- VIEW(apartments_flat)는 이 마이그에서 건드리지 않는다 — 매일 굽기(collect-data.mjs --from-supabase-only)가 VIEW 를
 -- select("*") 로 통째로 읽어 공개 JSON 에 쓰므로, 칸을 붙이면 화면이 쓰지도 않는 값이 그날 밤 공개 자료에 실린다.
@@ -83,7 +83,7 @@ BEGIN
   );
 END $$;
 
--- trade_stats 새 칸 13개(설계서 §4-3 12개 + complex_src — 계획서 B6). 옛 칸은 무변경 — 2u 는 칸을 명시해 읽으므로 추가는 무해.
+-- trade_stats 새 칸 13개(설계서 §4-3 12개 + complex_src — 계획서 B6). 옛 칸은 무변경 — 그집얼마는 칸을 명시해 읽으므로 추가는 무해.
 ALTER TABLE trade_stats ADD COLUMN IF NOT EXISTS cmp_scope TEXT CHECK (cmp_scope IN ('complex', 'dong_peer', 'none'));
 ALTER TABLE trade_stats ADD COLUMN IF NOT EXISTS cmp_fair_price INTEGER;
 ALTER TABLE trade_stats ADD COLUMN IF NOT EXISTS cmp_n SMALLINT;

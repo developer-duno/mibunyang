@@ -2,10 +2,10 @@
 --
 -- 왜: infra.updated_at 은 공유 시계다 — 트리거 trg_infra_updated(BEFORE UPDATE ON infra, 열 지정 없음 ·
 --   init 20260313024159_init_mibunyang.sql:366-367)가 **모든 UPDATE** 에 now() 를 찍는다. 같은 행을
---   police·childcare·emergency·air-quality(미분양)와 2u 환경 배치가 UPDATE 하므로, infra-kakao.mjs 의
+--   police·childcare·emergency·air-quality(미분양)와 그집얼마 환경 배치가 UPDATE 하므로, infra-kakao.mjs 의
 --   「30일 지나면 다시 잼」 판정(buildFreshIds)이 남이 찍은 시각으로 「최신」이 되어 사실상 꺼져 있었다.
 --   2026-10-31 실측: 3,440행 중 3,255행이 2026-10-18T13:59:24Z 같은 초(남의 일괄 UPDATE).
---   2u 는 같은 문제를 같은 방법으로 풀었다(2u V053 childcare_updated_at · V054 emergency_updated_at).
+--   그집얼마는 같은 문제를 같은 방법으로 풀었다(그집얼마 V053 childcare_updated_at · V054 emergency_updated_at).
 --   설계서 = docs/superpowers/specs/2026-10-31-infra-kakao-updated-at-design.md
 --
 -- 채우는 주체: scripts/collectors/infra-kakao.mjs 만(성공한 upsert 행에만 자기 손으로 · 트리거 없음).
@@ -13,12 +13,12 @@
 --   기본값 없음 · 가짜 날짜로 채우지 않는다. 좌표 정정 도구(fix-placeholder-addresses·fix-sosa-coordinates)는
 --   INFRA_KAKAO_COLUMNS 로 카카오 칸을 비울 때 이 칸도 NULL 로 비운다.
 --
--- ⚠️ 공유 DB: infra 는 미분양 ↔ 2u 공유 표(정본 supabase/ownership.json tables.infra). 이 칸은 미분양 소유.
---   2u 영향 0 — 2u ORM(mb_models.Infra)은 칸을 하나씩 매핑해 모르는 칸은 SELECT 에 안 들어가고, 원시
+-- ⚠️ 공유 DB: infra 는 미분양 ↔ 그집얼마 공유 표(정본 supabase/ownership.json tables.infra). 이 칸은 미분양 소유.
+--   그집얼마 영향 0 — 그집얼마 ORM(mb_models.Infra)은 칸을 하나씩 매핑해 모르는 칸은 SELECT 에 안 들어가고, 원시
 --   `SELECT * … infra` 0건. VIEW apartments_flat 은 칸 목록이 펼쳐져 저장돼 이 칸이 끼어들지 않는다.
 --   기존 칸·타입·트리거·updated_at 의미는 바꾸지 않는다(칸 추가만).
 --
--- ⚠️ 적용 순서 = **DB 먼저, 코드(PR) 합치기는 같은 날 그 뒤**(2u V053 교훈). 코드가 먼저 나가면 select 가
+-- ⚠️ 적용 순서 = **DB 먼저, 코드(PR) 합치기는 같은 날 그 뒤**(그집얼마 V053 교훈). 코드가 먼저 나가면 select 가
 --   없는 칸으로 실패해 고칠 때까지 매 회차 실패한다(main().catch 가 collector_runs 에 failure 1행 → 감시 ⑬).
 --   적용 시각은 KST 03:00~06:30(굽기·증분 수집)과 월·목 08~14시(네이버 러너)를 피하고, 월요일 09:00 KST
 --   (감시 ⑲ 소유권 정본 대조) 전에 코드 합치기까지 끝낸다.

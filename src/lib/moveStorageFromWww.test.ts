@@ -1,4 +1,4 @@
-// 기기 저장값 옮기기(2u 세션584) — 부르는 쪽(moveStorageFromWww.ts)과 www 쪽 실제 파일(public/move-storage.js)을 이어서 돌린다.
+// 기기 저장값 옮기기(그집얼마 세션584) — 부르는 쪽(moveStorageFromWww.ts)과 www 쪽 실제 파일(public/move-storage.js)을 이어서 돌린다.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { moveStorageFromWww } from "./moveStorageFromWww";

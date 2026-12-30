@@ -1,4 +1,4 @@
-// /upcoming 정적 단지 목록(scripts/postbuild-prerender.mjs) ↔ 화면 같음 시험 (2u 세션 550 · 클로킹 막이).
+// /upcoming 정적 단지 목록(scripts/postbuild-prerender.mjs) ↔ 화면 같음 시험 (그집얼마 세션 550 · 클로킹 막이).
 //
 // 막는 것:
 //  - 정적 목록이 화면 목록과 다른 단지·다른 순서를 싣는다 — 실제 /api/upcoming 처리기(가짜 DB)가 내는 단계별 목록을
@@ -87,7 +87,7 @@ const ROWS = [
   U("ah-3", "분양완료", "2027-01-01"),
 ];
 
-// 지난 모집(2u 세션 551 「모집 시작한 분양 중」) — 지난 달 일자·월만, 이번 달 어제, 같은 날 둘, 오래된 해 · 이번 달 월만은 예정에 남는다.
+// 지난 모집(그집얼마 세션 551 「모집 시작한 분양 중」) — 지난 달 일자·월만, 이번 달 어제, 같은 날 둘, 오래된 해 · 이번 달 월만은 예정에 남는다.
 const PAST_ROWS = [
   U("ah-1", "분양중", "2017-12-20"),
   U("ah-2", "분양중", "2026-11"),
@@ -134,7 +134,7 @@ beforeAll(() => {
 afterAll(() => vi.useRealTimers());
 afterEach(() => cleanup());
 
-describe("/upcoming 정적 목록 = 화면 목록 (2u 세션 550)", () => {
+describe("/upcoming 정적 목록 = 화면 목록 (그집얼마 세션 550)", () => {
   it("고른 단지·순서 = /api/upcoming 처리기 응답을 화면처럼 이어 붙인 것", async () => {
     expect(kstToday()).toBe(TODAY);
     const screen = await screenItems();

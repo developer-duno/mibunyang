@@ -27,7 +27,7 @@ export function monthLabel(key: string, thisYear: number): string {
 
 /**
  * 월-only 카드의 칩 글자 — 모집 시작 묶음이면 "N월 모집 시작"(올해가 아니면 "YYYY년 N월 모집 시작"), 그 밖은 "N월 예정".
- * 월-only 가 아니면 null. started 는 groupUpcoming 이 낸 묶음에서 받는다(여기서 날짜를 다시 판정하지 않는다 · 2u 세션 551).
+ * 월-only 가 아니면 null. started 는 groupUpcoming 이 낸 묶음에서 받는다(여기서 날짜를 다시 판정하지 않는다 · 그집얼마 세션 551).
  * scripts/postbuild-prerender.mjs upcomingLineParts 의 chip 이 같은 글자다.
  */
 export function monthChipLabel(
@@ -50,7 +50,7 @@ export interface UpcomingGroup {
 }
 
 /**
- * 모집 시작 묶음 안 정렬 키 — 내림차순으로 놓으면 최근 모집이 먼저(2u 세션 551).
+ * 모집 시작 묶음 안 정렬 키 — 내림차순으로 놓으면 최근 모집이 먼저(그집얼마 세션 551).
  * 일자 있음 = "YYYY-MM-DD", 월만 있음(또는 일자를 못 읽음) = "YYYY-MM-00" → 같은 달 안에서 일자 있는 단지 뒤.
  * 키가 같으면 원래 순서(안정 정렬). scripts/postbuild-prerender.mjs 에 같은 사본이 있다(같음 시험 = upcomingStatic.test.jsx).
  */
@@ -65,7 +65,7 @@ function startedSortKey(recruitDate: string | null | undefined, mk: string): str
  * 카드 items 를 시간축 그룹으로 나눈다.
  * - 임박 그룹: 일자 확정(monthOnly 아님) + 오늘~7일 이내(D-7 이상). 임박 순(가까운 날 먼저).
  * - 월 그룹: 이번 달 이후의 월(월-only 포함, 일자가 오늘 이후인 것). 오름차순.
- * - 모집 시작 그룹(2u 세션 551): 이번 달보다 앞선 달(월-only 포함) + 일자가 오늘보다 앞선 날(같은 달이어도).
+ * - 모집 시작 그룹(그집얼마 세션 551): 이번 달보다 앞선 달(월-only 포함) + 일자가 오늘보다 앞선 날(같은 달이어도).
  *   지난 달을 「N월 예정」으로 부르지 않는다. 최근 모집 먼저(startedSortKey 내림차순). 월 그룹 뒤 · 미정 앞.
  * - 기타 그룹: 날짜 파싱 불가(미정 등). 원래 순서.
  * @param items /api/upcoming 카드 배열

@@ -3,7 +3,7 @@
 --   (시험 scripts/_view-dong-sale-sql.test.mjs 가 잠금).
 --   187 → 188칸. 끝에만 더하므로 CREATE OR REPLACE 로 충분, DROP 없음 → 기존 GRANT 유지.
 --   ⚠️ security_invoker 보존: WITH (security_invoker = on) 을 CREATE 에 직접 명시.
---   2u 영향 0 — 있던 칸의 이름·순서·형식 그대로.
+--   그집얼마 영향 0 — 있던 칸의 이름·순서·형식 그대로.
 --   ⚠️ 표 칸(20261225000000)이 먼저 있어야 한다(없으면 42703 column does not exist).
 --
 -- 적용 확인:

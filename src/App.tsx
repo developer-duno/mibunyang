@@ -1051,8 +1051,8 @@ export default function App() {
           letterSpacing: -0.2,
         }}
       >
-        {/* 주소 = 그집얼마.com · 그상가얼마.com 을 컴퓨터가 쓰는 꼴(퓨니코드)로 적은 것 (2u 세션569) */}
-        {/* 자매 사이트 링크 — 사장님 결정 2026-10-05(2u 세션432 인계, 문구 그대로) */}
+        {/* 주소 = 그집얼마.com · 그상가얼마.com 을 컴퓨터가 쓰는 꼴(퓨니코드)로 적은 것 (그집얼마 세션569) */}
+        {/* 자매 사이트 링크 — 사장님 결정 2026-10-05(그집얼마 세션432 인계, 문구 그대로) */}
         <nav aria-label="함께 보면 좋은 사이트" style={{ marginBottom: 6 }}>
           함께 보면 좋은 사이트{" "}
           <a href="https://xn--2i0b17tjtjo6d.com" target="_blank" rel="noopener noreferrer" style={{ color: C.muted }}>

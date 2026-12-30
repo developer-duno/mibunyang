@@ -12,7 +12,7 @@
 --
 -- 채우는 주체: scripts/collectors/trade-stats.mjs (SCOPE_COLS 19개 중 하나).
 --
--- ⚠️ 공유 DB: trade_stats 는 이 프로젝트 소유 표, 2u 가 칸을 하나씩 적어 읽는다(supabase/ownership.json).
+-- ⚠️ 공유 DB: trade_stats 는 이 프로젝트 소유 표, 그집얼마가 칸을 하나씩 적어 읽는다(supabase/ownership.json).
 --   칸 추가는 그쪽 조회를 깨지 않는다. 있던 칸·자료·타입·순서는 바꾸지 않는다.
 --   권한: 기존 표에 칸 추가 → 표 권한을 그대로 따른다(GRANT 불필요 · 권한 기준선 영향 0).
 --

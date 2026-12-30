@@ -54,7 +54,7 @@ describe("AdminSubscribers", () => {
     );
   });
 
-  it("거부한 신청은 이제 지워지므로, 옛 철회 표시가 없으면 「철회 0명」을 적지 않는다 (2u 세션578)", async () => {
+  it("거부한 신청은 이제 지워지므로, 옛 철회 표시가 없으면 「철회 0명」을 적지 않는다 (그집얼마 세션578)", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({

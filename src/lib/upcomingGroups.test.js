@@ -79,7 +79,7 @@ describe("groupUpcoming", () => {
     expect(monthGroup?.items[0].id).toBe("m");
   });
 
-  // 2u 세션 551 — 사장님 결정 「가 · 한 묶음 · 최근 순」. 옛 단언(지난 달도 month: 묶음)은 이 결정으로 정정.
+  // 그집얼마 세션 551 — 사장님 결정 「가 · 한 묶음 · 최근 순」. 옛 단언(지난 달도 month: 묶음)은 이 결정으로 정정.
   it("지난 모집은 「모집 시작한 분양 중」 한 묶음 · 최근 먼저 · 미래 달 뒤 · 미정 앞", () => {
     const items = [
       { id: "none", presaleRecruitDate: "미정" },

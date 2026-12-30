@@ -49,7 +49,7 @@ constants → scoring → theme → components → hooks → App    (단방향, 
 | **상태/훅** | useMemo 체인 + useDeferredValue | useDataPipeline, useAppNavigation, useFilterSort |
 | **컴포넌트** | React.memo 다수 + icons.tsx (SVG) | 소비자/홈/섹션/상세/필터/관리자 그룹 — 섹션 KakaoMapView 점 보기 지도 + MapView 패스스루(네이버 세션 449 전면 제거[카카오 단일화]·GPS 내 동네), 상세 ProfileWeightBar, 홈 RecentlyViewedWidget, 전문가 그룹 세션 405 폐지. 정확한 개수·구성은 `src/components/CLAUDE.md` 참조 |
 | **API** | Vercel Serverless (25개 함수) | withHandler HOF (CORS/Method/RateLimit/Admin 통합). Redis 순단 fail-open 차등(login·subscribers만 fail-close, 세션 427) |
-| **DB** | Supabase PostgreSQL | 표·VIEW 수는 정본 `supabase/ownership.json` 의 `tables`·`views` 를 센다(`node scripts/audit-shared-db-ownership.mjs --print <표>` · 2u 와 공유, 세션617) + presale 19컬럼 |
+| **DB** | Supabase PostgreSQL | 표·VIEW 수는 정본 `supabase/ownership.json` 의 `tables`·`views` 를 센다(`node scripts/audit-shared-db-ownership.mjs --print <표>` · 그집얼마와 공유, 세션617) + presale 19컬럼 |
 | **인증** | SHA-256+salt, HMAC-SHA256 JWT | 카카오 OAuth(손님) + 관리자(ADMIN_EMAIL) — 전문가 role 세션 405 폐지. 손님 마케팅 수신 동의·전화번호(선택, VITE_KAKAO_PHONE_SCOPE 토글) 수집 세션 427 |
 | **캐싱** | Upstash Redis (서버리스) | 세션, 토큰 블랙리스트, Rate Limit |
 | **수집** | GitHub Actions (KOSIS·childcare 로컬 이전) + Windows 스케줄러 | 네이버(로컬 한국IP) + 공공API(Actions) |
@@ -64,11 +64,12 @@ constants → scoring → theme → components → hooks → App    (단방향, 
 
 | 자원 | 상세 | 주의사항 |
 |------|------|---------|
-| Supabase DB | 공유 인스턴스 `rwdtljipvmqpazrimyns`(대시보드 이름 "네이버에스테이트") — 미분양 데이터 + 2u backend `DATABASE_URL`·2u 로그인(Supabase Auth)이 모두 여기(2026-09-23 실측). `gcfckzqrcujktloilwpz` 는 프로젝트는 살아 있으나 2u 설정·번들에서 참조 0 | 공용 테이블은 이 DB · anon key 는 2u 번들에 공개 → `supabase/CLAUDE.md` |
+| Supabase DB | 공유 인스턴스 `rwdtljipvmqpazrimyns`(대시보드 이름 "네이버에스테이트") — 미분양 데이터 + 그집얼마 backend `DATABASE_URL`·그집얼마 로그인(Supabase Auth)이 모두 여기(2026-09-23 실측). `gcfckzqrcujktloilwpz` 는 프로젝트는 살아 있으나 그집얼마 설정·번들에서 참조 0 | 공용 테이블은 이 DB · anon key 는 그집얼마 번들에 공개 → `supabase/CLAUDE.md` |
 | data.go.kr API Key | MOLIT_KEY | 일일 10,000건 공유 |
 | 집 서버 IP | 192.168.219.101 (외부: Cloudflare Tunnel) | 네이버 rate limit 공유 |
 | Vercel Team | `developer-dunos-projects` | 프로젝트별 환경변수/배포 독립 |
 
+- **옛 이름**: 옛 커밋 제목·옛 쪽지 파일 이름(`handoff_from_2u_…`)에 남은 「2u」 = 그집얼마(naver-estate-web)의 옛 이름(2026-12-31 바꿈)
 - **테이블 소유권**: 공용 테이블 기존 컬럼 변경/삭제 금지 → `supabase/CLAUDE.md`
 - **API 쿼터**: 일일 10,000회 분배 + 10일-토요일 충돌 방지 → `.claude/rules/scripts/api-quota-and-ratelimit.md`
 - **네이버 시간 분리**: mibunyang 08:00(월/목), naver-estate-web interval → `.claude/rules/scripts/local-runners.md`

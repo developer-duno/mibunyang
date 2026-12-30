@@ -27,7 +27,7 @@ paths:
 
 **번호 주인 네이버 행의 세대수 따라가기(세션635)**: `naver-presale.mjs` `unitsFollowUpdate` — `ap-<자기 번호>` 행이고 `unit_source = "naver_presale"` 인데 네이버 단지 표 총세대수와 다르면 그 값으로 따라간다(주인이 아닌 행·다른 출처는 그대로). 쓰기는 `--follow-units` 인자가 있을 때만 — 없으면 `[세대수 따라감 후보]` 로그 + `collector_runs.error_message` 의 `UNITS_FOLLOW_CANDIDATES n` 만 남긴다(러너에 인자를 넣는 것은 첫 회차 후보 명단 승인 뒤 별도 PR).
 
-**신규 ah-* seeding (세션 466)**: `collect-applyhome-seed.mjs` (맥미니 러너 `kosis-local-runner.mjs` 매일 05:30 맨 앞 — 2u 세션585 · 옛 collect-applyhome.yml 앞단)가
+**신규 ah-* seeding (세션 466)**: `collect-applyhome-seed.mjs` (맥미니 러너 `kosis-local-runner.mjs` 매일 05:30 맨 앞 — 그집얼마 세션585 · 옛 collect-applyhome.yml 앞단)가
 `getRemndrLttotPblancDetail` 로스터 부재 + 공고일≥since(기본 2026-03-14) 공고를 INSERT. 현행 API 에
 REMNDR_HSHLDCO 부재라 **unsold = 회차 공급분, units·unsold_rate = null**(세션656 사장님 결정 "전부 빈칸").
 옛 방식(units=unsold=회차분·rate 100 → molit-units 가 정정)은 분양 중 단지가 국토부 목록에 없어 안 고쳐져
@@ -41,7 +41,7 @@ REMNDR_HSHLDCO 부재라 **unsold = 회차 공급분, units·unsold_rate = null*
 `molit-units` 세대수 · `molit-building-info` 주차 비율의 분모 · `collect-maintenance` 세대당 관리비의 분모가 함께 쓴다):
 국토부 `getAphusBassInfoV5` 응답의 `kaptdaCnt`(공동주택 세대수)는 겹치는 면적 구간의 합으로 와서 부풀 때가 있다
 (2026-12-23 실측: 송도글로벌파크베르디움 `kaptdaCnt` 2306.0 · `hoCnt` 1153 · 실제 1153 / 부푼 단지 36곳 중 35곳이
-`hoCnt` = 2u DB 세대수 · `kaptdaCnt` 가 원래 맞던 76곳도 75곳이 같고 1곳은 `hoCnt` 가 더 컸다 — 작게 온 곳 0).
+`hoCnt` = 그집얼마 DB 세대수 · `kaptdaCnt` 가 원래 맞던 76곳도 75곳이 같고 1곳은 `hoCnt` 가 더 컸다 — 작게 온 곳 0).
 거꾸로 임의공급·계약취소·블록 단위 등 특수 물량은 `kaptdaCnt=0` 이고 `hoCnt`(호수)만 채워져 온다(세션 444). 둘 다 1 이하면
 세대수 없음. 0 일 때 `hoCnt` 를 안 쓰면 청약홈 "이번 회차 잔여공급분"(units=4·11 등 소량)이 분모로 남아
 `unsold/units` 가 818%·7100% 로 폭발한다(사장님 지적).

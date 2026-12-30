@@ -40,7 +40,7 @@
 
 | # | 선택 | 근거 |
 |---|---|---|
-| D1 | 거래는 **새 표 `trade_deals`** 에 원문 칸 그대로 저장한다. 기존 `trades` 는 **그대로 계속 쓴다**(2u 가 읽는다 — 목록 API·신선도) | `trades` 는 2u 공용 + 고유 색인이 거래를 접는다. 열쇠를 바꾸면 2u·일회성 도구 전부 영향. 새 표면 2u 영향 0 |
+| D1 | 거래는 **새 표 `trade_deals`** 에 원문 칸 그대로 저장한다. 기존 `trades` 는 **그대로 계속 쓴다**(그집얼마가 읽는다 — 목록 API·신선도) | `trades` 는 그집얼마 공용 + 고유 색인이 거래를 접는다. 열쇠를 바꾸면 그집얼마·일회성 도구 전부 영향. 새 표면 그집얼마 영향 0 |
 | D2 | 같은 단지 열쇠 = 국토부 **`aptSeq`**(매매·전월세). 분양권은 `aptSeq` 가 없으므로 **(시군구코드·법정동명·지번) + 이름** | 전월세 행 77.7% 가 매매와 같은 `aptSeq`, 그 행들은 단지명 99.9%·지번 100% 일치. `aptSeq` 하나에 이름·지번이 둘 이상인 경우 0 |
 | D3 | 우리 단지 → `aptSeq` 연결 = **법정동코드 10자리 + 지번**으로 후보를 찾고 **이름·차수 검사(`_match-gates.mjs`)로 거른다**. 지번이 없으면 같은 법정동 안 이름으로. 한 단지에 열쇠가 여럿일 수 있어 **연결 표**에 목록으로 둔다 | 지번만 믿으면 35곳 중 2곳 오탐(옆 필지·차수) · 한 지번에 1·2·3단지가 함께 걸리는 경우 있음 |
 | D4 | **입주권("입")은 저장하지 않는다** | 분양권 창구에 재개발 입주권 14% 가 섞여 있다 — 다른 시장 |
@@ -58,7 +58,7 @@
 ## 3. 구조
 
 ```
-collect-trades.mjs ─┬─ trades (그대로 — 2u 가 읽음)
+collect-trades.mjs ─┬─ trades (그대로 — 그집얼마가 읽음)
    (원문 칸 보존)   └─ trade_deals [새] (aptSeq·지번·법정동·거래일·계약구분 …, 화성 4코드)
                           │
 assign-trade-links.mjs [새] ── apartment_trade_links [새] : apartments.id ↔ aptSeq(매매·전세) / 분양권 열쇠
@@ -103,7 +103,7 @@ VIEW apartments_flat 새 칸 → scorePrice (괴리도 0.55 · PSR 폐지 · 중
 - **교체 방식**: 한 회차에서 (sgg_cd, deal_month, trade_type) 를 받으면 ① 그 열쇠의 기존 batch 중 **가장 새 완성 batch**(행 수 = `batch_rows`)만 남기고 미완성·옛 batch 는 치운다 ② 새 `batch_id`·`batch_rows` 로 전부 넣는다(조회·넣기·지우기 재시도 3회 · 넣기 실패면 이번 회차분을 지워 되돌림) ③ 그 열쇠에서 **이번 회차 시작보다 먼저 들어간** batch 를 지운다(동시에 도는 다른 회차의 행은 안 지운다 — 검사관 A1) — ③ 실패는 경고(다음 회차가 치움). 읽는 쪽(trade-stats)은 열쇠마다 **가장 새 완성 batch 만** 읽는다 — 어느 단계에서 죽어도(강제 종료 포함) 반쪽 batch 는 "완성"이 아니라서 읽히지 않는다. 0건 응답은 **지우지 않는다**(옛 코드·장애가 0건으로 온다 — `admin-district-code-reform.md` §4). 새 행 수가 기존 완성 batch 의 **절반 미만**이면 교체를 보류한다(급감 차단기 — 경고 `WARN_STEPS: trade_deals_held_N`). 한 회차에 같은 열쇠는 한 번만 저장한다(구 없는 시 이름 gu 16행이 같은 코드를 두 번 부른다). 표가 없으면(마이그 적용 전) 첫 열쇠에서 그 회차의 새 표 쓰기를 멈춘다.
 - 색인: `(apt_seq, trade_type, deal_month)` · `(sgg_cd, umd_nm, jibun)` · `(deal_month, sgg_cd, trade_type, batch_id)`(감시가 달마다 읽는다 — 검사관 C5) · `(region, gu, umd_nm, deal_month)`.
 - RLS 켬, 공개 읽기 정책 없음(서비스 역할만). 감시 ⑩ 권한 지문 **재승인**(`scripts/perm-baseline.mjs`).
-- 보존: 받은 달은 지우지 않는다(정기 6개월치가 덧씌움). 36개월 넘는 달은 분기 정리 후보(BACKLOG) — 지금 `trades` 347MB(2u 기록) + 새 표 ≈ 12개월 1M 행 · 0.4~0.6GB 추정(검사관 C 어림 — 매 회차 지우고 다시 넣어 죽은 행이 생김). `monitor-db-size` 는 행 수만 세므로 **바이트는 운영 반영 때 재수집 전·후·첫 정기 회차 뒤 `pg_total_relation_size` 로 잰다**(검사관 C10).
+- 보존: 받은 달은 지우지 않는다(정기 6개월치가 덧씌움). 36개월 넘는 달은 분기 정리 후보(BACKLOG) — 지금 `trades` 347MB(그집얼마 기록) + 새 표 ≈ 12개월 1M 행 · 0.4~0.6GB 추정(검사관 C 어림 — 매 회차 지우고 다시 넣어 죽은 행이 생김). `monitor-db-size` 는 행 수만 세므로 **바이트는 운영 반영 때 재수집 전·후·첫 정기 회차 뒤 `pg_total_relation_size` 로 잰다**(검사관 C10).
 
 ### 4-2. `apartment_trade_links` (새 표 · 우리 단지 ↔ 거래 열쇠)
 
@@ -130,7 +130,7 @@ VIEW apartments_flat 새 칸 → scorePrice (괴리도 0.55 · PSR 폐지 · 중
 | `complex_table` jsonb | 같은 단지 면적별 행 `[{area, n, min, median, max, last_month}]`(매매 또는 분양권) · 전세 행 따로 `complex_jeonse_table` |
 | `dong_fact` jsonb | 같은 동·같은 평수 **나이 제한 없음** 사실: `{n, min, median, max, build_year_min, build_year_max, age_gap_years, peer_n, peer_median}` |
 | `cmp_src` text | 판정에 쓴 거래 종류 `sale` / `presale` |
-| `complex_area` numeric(8,4) | (세션650 추가) 위 계산 전부의 기준인 대표 전용면적 ㎡(소수 넷째 반올림 · 10000 이상·모르면 null · 84/85 표기는 읽는 쪽이 정함) — 2u 가 "전세율(이 단지 84㎡)" 라벨에 읽는다 · 마이그 `20261018000000_trade_stats_complex_area.sql` |
+| `complex_area` numeric(8,4) | (세션650 추가) 위 계산 전부의 기준인 대표 전용면적 ㎡(소수 넷째 반올림 · 10000 이상·모르면 null · 84/85 표기는 읽는 쪽이 정함) — 그집얼마가 "전세율(이 단지 84㎡)" 라벨에 읽는다 · 마이그 `20261018000000_trade_stats_complex_area.sql` |
 
 `psr` 는 다) 에서 계산을 멈추고 null(칸은 정리 PR 에서 삭제). `nearby_median`·`jeonse_rate`(구) 도 같은 길. `regions.jeonse_rate`(지역, `trade-stats-regions.mjs`) 는 그대로.
 
@@ -188,7 +188,7 @@ VIEW apartments_flat 새 칸 → scorePrice (괴리도 0.55 · PSR 폐지 · 중
 
 ## 7. 하지 않는 것
 
-구 단위 유동성·해제율 변경 · 점수 다른 축(입지·안전 등) · "한 단지 = 한 장" 나)·다)(VIEW 조합 — 순서만 맞춘다, §9) · 값 비우기(별도 트랙) · `trades` 표 구조·열쇠 변경 · 2u 쪽 코드 · 36개월 넘는 달 정리(BACKLOG).
+구 단위 유동성·해제율 변경 · 점수 다른 축(입지·안전 등) · "한 단지 = 한 장" 나)·다)(VIEW 조합 — 순서만 맞춘다, §9) · 값 비우기(별도 트랙) · `trades` 표 구조·열쇠 변경 · 그집얼마 쪽 코드 · 36개월 넘는 달 정리(BACKLOG).
 
 ## 8. 검증 · 수용 기준
 
@@ -204,7 +204,7 @@ VIEW apartments_flat 새 칸 → scorePrice (괴리도 0.55 · PSR 폐지 · 중
 
 | PR | 내용 | 운영 반영(각각 전이표·승인) |
 |---|---|---|
-| **가** `s589/trade-scope-a` | 마이그 `trade_deals`(+롤백) · 수집기 §6 · `GU_LAWD_CODES` · 감시 ⑯ · 시험 · `api-quota-and-ratelimit.md` 창구별 한도 정정 | ① 마이그 psql(리허설 ROLLBACK → 적용) ② 권한 지문 재승인 ③ 합침·운영 폴더 반영(예약 창 밖 — **반드시 ① 뒤**: 표 없이 합치면 감시 ⑯ 은 침묵하지만 회차는 실패 1건) ④ **12개월 재수집 1회**(`--budget-min=0` · 시작 전 collect-trades 프로세스 0 확인 · **10/06 05:30 정기 회차 전에 끝낸다** — 같은 열쇠를 동시에 쓰지 않게) ⑤ 대조 §8(중복 batch 0 은 **12개월 전부**에서 — 7~12번째 달은 정기 회차가 다시 안 쓴다) ⑥ 2u 통지(새 표 소개 · `trades` 내용 그대로 · 창구별 한도) |
+| **가** `s589/trade-scope-a` | 마이그 `trade_deals`(+롤백) · 수집기 §6 · `GU_LAWD_CODES` · 감시 ⑯ · 시험 · `api-quota-and-ratelimit.md` 창구별 한도 정정 | ① 마이그 psql(리허설 ROLLBACK → 적용) ② 권한 지문 재승인 ③ 합침·운영 폴더 반영(예약 창 밖 — **반드시 ① 뒤**: 표 없이 합치면 감시 ⑯ 은 침묵하지만 회차는 실패 1건) ④ **12개월 재수집 1회**(`--budget-min=0` · 시작 전 collect-trades 프로세스 0 확인 · **10/06 05:30 정기 회차 전에 끝낸다** — 같은 열쇠를 동시에 쓰지 않게) ⑤ 대조 §8(중복 batch 0 은 **12개월 전부**에서 — 7~12번째 달은 정기 회차가 다시 안 쓴다) ⑥ 그집얼마 통지(새 표 소개 · `trades` 내용 그대로 · 창구별 한도) |
 | **나** `s589/trade-scope-b` | 마이그 `apartment_trade_links` + `trade_stats` 새 칸 + VIEW 새 칸 · `assign-trade-links.mjs` · `trade-stats.mjs` §5-2 · 감시(연결 표 건전성) | 마이그 → 묶기 미리보기(명단 승인) → `--apply` → trade-stats 1회 → 새 칸 채움 대조. 화면·점수는 아직 옛 칸을 읽으므로 손님 노출 0 |
 | **다** `s589/trade-scope-c` | `scorePrice.ts` §5-3 · 등급표 재측정 · 문구표 · PSR 폐지 | 전이표(등급 바뀜 명단) 승인 → 합침 → 다음 굽기(03:0x)에 반영 — **라) 와 같은 굽기에 나가도록 합침 시각을 맞춘다**(점수만 먼저 바뀌고 화면은 옛 문구인 창을 없앤다) |
 | **라** `s589/trade-scope-d` | 보존 워크트리 `s589-viz-price`(시세 탭 새 화면, base dd8e1a4e → rebase) + §5-4 문구·칩·정렬 + 옛 칸 삭제 정리 | 캡처 전·후 사장님 확인 → 합침 |
@@ -215,10 +215,10 @@ VIEW apartments_flat 새 칸 → scorePrice (괴리도 0.55 · PSR 폐지 · 중
 
 1. 읍·면 단위 주소 134곳 — 같은 법정 읍·면을 "같은 동"으로 볼지(건수 미리보기 뒤).
 2. 전세가율 칩 빈자리(1,824 → 약 237장) — 라) 그림에서.
-3. 재수집 시기 — 가) 합침 날 바로(휴일 낮 권장 · 2u 창구 다름 · 05:30~06:30 예약 창 밖).
+3. 재수집 시기 — 가) 합침 날 바로(휴일 낮 권장 · 그집얼마 창구 다름 · 05:30~06:30 예약 창 밖).
 4. `trade_deals` 보존 기간(36개월 정리) — BACKLOG.
 5. 병점·동탄 분양권 12개월 0건의 원인(창구가 옛 코드로 주는지) — 재수집 로그에서 확인, 0 이면 옛 코드 1콜 대조.
 
 ## 11. 근거 산출물(깃 밖 — `.omc/artifacts/session589/scope/`)
 
-`report-scope.md`(1차) · `07-raw-tags.log`(원문 칸) · `research2/report-research2.md`(표 정의·2u 사용처·지번 표본 289콜·비용) · `proto/report-proto.md`·`report-proto-v11.md`(점수 전이) · `spec-draft.md`(v0).
+`report-scope.md`(1차) · `07-raw-tags.log`(원문 칸) · `research2/report-research2.md`(표 정의·그집얼마 사용처·지번 표본 289콜·비용) · `proto/report-proto.md`·`report-proto-v11.md`(점수 전이) · `spec-draft.md`(v0).

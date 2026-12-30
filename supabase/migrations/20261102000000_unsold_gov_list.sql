@@ -19,8 +19,8 @@
 -- 보안: 이 DB 의 anon key 는 공개돼 있다(supabase/CLAUDE.md) → RLS 켬·정책 0, anon·authenticated 권한 전부 회수,
 --   service_role 에 SELECT·INSERT·UPDATE·DELETE + 시퀀스 USAGE·SELECT 만 다시 준다(site_feedback·trade_deals 꼴).
 --   ⚠️ 2026-10-30 부터 Supabase 는 새 public 표에 기본 권한을 주지 않는다 — 그래서 GRANT 를 빠뜨리면 service_role 도 못 쓴다.
--- 공유 DB: apartments 는 2u 가 읽는 표(ownership.json tables.apartments readers 2u) — 칸 **추가**와 CHECK 허용값 **추가**만
---   (기존 칸·값 의미 불변). 2u 코드에서 unsold_source 를 읽는 곳 0건(2026-11-02 메인 실측). 정본 PR 로 notify-sister 통보.
+-- 공유 DB: apartments 는 그집얼마가 읽는 표(ownership.json tables.apartments readers 그집얼마) — 칸 **추가**와 CHECK 허용값 **추가**만
+--   (기존 칸·값 의미 불변). 그집얼마 코드에서 unsold_source 를 읽는 곳 0건(2026-11-02 메인 실측). 정본 PR 로 notify-sister 통보.
 -- 적용 순서: 이 파일 → 20261102000002_view_unsold_govlist.sql(VIEW 가 새 칸을 읽는다 — 거꾸로 하면 42703).
 --   적용 시각은 KST 03:00~06:30(굽기·증분 수집)·월·목 08~14시(네이버 러너)를 피한다.
 --   적용: psql --single-transaction(파일 안에 BEGIN/COMMIT 없음) 또는 Dashboard SQL Editor — 끝의 자체검사가 어긋나면 전부 취소.

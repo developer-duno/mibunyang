@@ -9,8 +9,8 @@
 --   기존 184칸 이름·순서·형식 그대로 — CREATE OR REPLACE(새 칸은 맨 끝)로 충분, DROP 없음 → 기존 GRANT 유지.
 --   ⚠️ security_invoker 보존: WITH (security_invoker = on) 을 CREATE 에 직접 명시.
 --   ⚠️ 이 판은 20261102000000(apartments.unsold_listed_as_of·unsold_listed_total)이 **먼저** 적용돼야 한다(없으면 42703).
---   2u 영향 0 — 2u 는 이 VIEW 를 칸 이름으로 읽는다(ownership.json views.apartments_flat note · complexKey·units·unsold·memberIds) ·
---   2u 코드에서 unsold_source·unsoldSource 를 읽는 곳 0건(2026-11-02 메인 실측).
+--   그집얼마 영향 0 — 그집얼마는 이 VIEW 를 칸 이름으로 읽는다(ownership.json views.apartments_flat note · complexKey·units·unsold·memberIds) ·
+--   그집얼마 코드에서 unsold_source·unsoldSource 를 읽는 곳 0건(2026-11-02 메인 실측).
 --   ⚠️ 새 칸은 그날 밤 굽기(collect-data.mjs --from-supabase-only select("*"))로 공개 JSON 에 실린다(supabase/CLAUDE.md) —
 --   govlist 행이 생기기 전(수집기 PR-2·규칙 PR-4 전)에는 unsoldSource 가 기존 출처, unsoldListedHidden 이 전부 false, unsoldListedAsOf 가 전부 NULL.
 --   오늘 운영 DB 에 govlist 행이 0 이라 카드 미분양 값은 한 장도 바뀌지 않는다(순위 규칙의 새 갈래가 govlist 행이 있을 때만 발동).

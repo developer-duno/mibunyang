@@ -10,7 +10,7 @@
 --   3) 2026 화성 4구 개편 뒤 옛 코드 41590 은 0건 — `trades` 는 41591(만세구)만 받아 왔다.
 --
 -- 왜 `trades` 를 고치지 않고 새 표인가:
--- `trades` 는 2u 가 읽는다(`/api/mb/trades` · 신선도 max(recorded_at)). 열쇠·내용을 바꾸면 남의 서비스가 흔들린다.
+-- `trades` 는 그집얼마가 읽는다(`/api/mb/trades` · 신선도 max(recorded_at)). 열쇠·내용을 바꾸면 남의 서비스가 흔들린다.
 -- 그래서 `trades` 쓰기 경로는 글자 하나 바꾸지 않고, 같은 회차·같은 응답으로 이 표를 **함께** 채운다.
 --
 -- 교체 방식 (열쇠 = sgg_cd · deal_month · trade_type):
@@ -24,7 +24,7 @@
 --   admin-district-code-reform.md §4).
 --
 -- 저장하지 않는 것: 분양권 `ownershipGbn = "입"`(입주권) · 월세가 있는 전월세 · 금액·면적 0.
--- 공개 읽기 정책 없음 — 거래 원문은 손님에게 직접 나가지 않는다(2u V031 이 `trades` 의 anon SELECT 도 회수했다).
+-- 공개 읽기 정책 없음 — 거래 원문은 손님에게 직접 나가지 않는다(그집얼마 V031 이 `trades` 의 anon SELECT 도 회수했다).
 --
 -- ROLLBACK: _rollbacks/20261003000001_rollback_trade_deals.sql
 CREATE TABLE IF NOT EXISTS trade_deals (

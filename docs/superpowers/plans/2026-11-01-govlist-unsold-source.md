@@ -34,7 +34,7 @@
 
 ## 3. 데이터 모델
 
-### 3-1. 새 표 `unsold_gov_list` (미분양 소유 · 2u 읽기 없음 · service_role GRANT 명시 — 2026-10-30 Supabase 기본 권한 변경 · `ownership.json` 등록)
+### 3-1. 새 표 `unsold_gov_list` (미분양 소유 · 그집얼마 읽기 없음 · service_role GRANT 명시 — 2026-10-30 Supabase 기본 권한 변경 · `ownership.json` 등록)
 [v2] **원문 행 = 명단의 한 줄 그대로**(경기는 면적대 1줄 = 1행). 칸을 고르지 않고 `raw JSONB` 에 머리줄 글자 → 값 전부를 넣고, 매칭·판정에 쓰는 칸만 뽑아 둔다(원문 칸 보존 규칙).
 
 | 칸 | 뜻 |
@@ -49,7 +49,7 @@
 ### 3-2. `apartments` 칸
 | 칸 | 변경 |
 |---|---|
-| `unsold_source` CHECK | `'govlist'` 추가 — [v2] 칸 CHECK 변경은 2u 가 읽는 표의 칸 변경이라 `ownership.json` 갱신 → `notify-sister.yml` 통보 + 2u 모델이 `unsold_source` 를 읽는지 PR-1 에서 확인. **2u 는 원표 `apartments.unsold`·`unsold_history` 도 직접 읽는다**(ownership readers) — govlist 가 KOSIS 값을 NULL 로 바꾸는 "값만 바뀌는" 변화는 자동 통지가 없으므로 첫 회차 반영 뒤 2u 메모리에 쪽지(바뀐 행 수·비공개 등재 뜻·시계열 점 규칙) |
+| `unsold_source` CHECK | `'govlist'` 추가 — [v2] 칸 CHECK 변경은 그집얼마가 읽는 표의 칸 변경이라 `ownership.json` 갱신 → `notify-sister.yml` 통보 + 그집얼마 모델이 `unsold_source` 를 읽는지 PR-1 에서 확인. **그집얼마는 원표 `apartments.unsold`·`unsold_history` 도 직접 읽는다**(ownership readers) — govlist 가 KOSIS 값을 NULL 로 바꾸는 "값만 바뀌는" 변화는 자동 통지가 없으므로 첫 회차 반영 뒤 그집얼마 메모리에 쪽지(바뀐 행 수·비공개 등재 뜻·시계열 점 규칙) |
 | `unsold_as_of` | govlist 값의 기준월(as_of) |
 | `unsold_listed_as_of DATE` (새) | 명단 등재 확인 기준월(공개·비공개 모두). 비공개 등재 행 = `unsold NULL · unsold_rate NULL · unsold_source 'govlist' · unsold_as_of = as_of · unsold_listed_as_of = as_of` |
 | `apartments_unsold_hold_null_check` | 그대로(hold 만) |
@@ -62,7 +62,7 @@
   → 👤 재확인 2026-11-02 01:37: 안 A — 원 공고 출처 applyhome 0건(11행 전부 무순위·재공급)이라 unsold_notice_kind 빼고 unsold_listed_total 칸으로 50% 판정 (VIEW `20261102000002_view_unsold_govlist.sql`: 같은 묶음에 유효한 govlist 비공개 행이 있으면 청약홈 행은 **기준일이 같거나 새롭고** 공급(`competition_supply`, 없으면 `unsold`) × 2 ≥ 그 행 `unsold_listed_total` 일 때만 이김 · 총분양 NULL 이면 못 이김 · 같은 날도 이 규칙 — 보수 쪽)
   → 👤 원문 대조 2026-11-02 03:0x: 50% 규칙은 숫자 명단 행에도(Q1·01:37 원문이 '명단' 전체) — PR-1 적대 검사관 🟠1
 - 새 칸(맨 끝): `unsoldSource`(이긴 행의 출처) · `unsoldListedHidden`(BOOLEAN — 이긴 행이 govlist 비공개이고 유효) · `unsoldListedAsOf`(이긴 행의 `unsold_listed_as_of`). 만료 판정은 VIEW(`GOVLIST_EXPIRY` SQL 상수)와 KOSIS 수집기(`shouldSkipKosisFill`) 두 곳에 같은 값이 불가피하다 → **두 값을 맞대는 시험 1건**(VIEW SQL 에서 숫자를 grep 해 `_shared.mjs` 상수와 같음)으로 묶는다 · 화면 JS 는 VIEW 값만 읽는다.
-- 2u 는 칸 이름으로 읽어 영향 0 · 새 칸은 맨 끝 · `WITH (security_invoker = on)` 명시 · 되돌림 `_rollbacks/` · VIEW 칸 추가가 그날 밤 공개 JSON 에 실린다(`supabase/CLAUDE.md:253`) → 화면 PR 과 같은 날.
+- 그집얼마는 칸 이름으로 읽어 영향 0 · 새 칸은 맨 끝 · `WITH (security_invoker = on)` 명시 · 되돌림 `_rollbacks/` · VIEW 칸 추가가 그날 밤 공개 JSON 에 실린다(`supabase/CLAUDE.md:253`) → 화면 PR 과 같은 날.
 
 ## 4. 매칭 (명단 행 → 우리 묶음) [v2]
 
@@ -113,7 +113,7 @@
 
 | PR | 내용 | 검사관 | 운영 반영 |
 |---|---|---|---|
-| **PR-1 DB** | 마이그: `unsold_gov_list` 표(+GRANT·`ownership.json`) · `unsold_source` CHECK govlist · `unsold_listed_as_of` · VIEW 재정의(순위 0 기준일 정렬 · 새 칸 3 · `security_invoker`·되돌림) · 2u 모델 `unsold_source` 읽기 여부 확인 | migration-safety + 적대 Opus | Dashboard/OAuth 길 · 권한 지문 재승인 · 2u 통지 |
+| **PR-1 DB** | 마이그: `unsold_gov_list` 표(+GRANT·`ownership.json`) · `unsold_source` CHECK govlist · `unsold_listed_as_of` · VIEW 재정의(순위 0 기준일 정렬 · 새 칸 3 · `security_invoker`·되돌림) · 그집얼마 모델 `unsold_source` 읽기 여부 확인 | migration-safety + 적대 Opus | Dashboard/OAuth 길 · 권한 지문 재승인 · 그집얼마 통지 |
 | **PR-2 수집기(dry-run 전용)** | 어댑터 3 + 파서 + 매칭 + 계획·impact·사본·역계획 · `--apply` 는 차단기·`--apply-from` 만 · 픽스처(§4 대조군 + 반대 방향) · 러너 등재 아직 안 함 | 적대 Opus(수집기) + 맹점 Opus | 없음 → **첫 전이표(꺼짐·켬 둘 다)** 👤 |
 | **PR-3 화면** | §6 전부(칩·필터·사전 렌더·상세·점수 문구표) · jsdom 부품 · playwright 전/후 캡처 | ui-adversary(Sonnet) | 굽기 뒤 라이브 확인 |
 | **PR-4 규칙** | `shouldSkipKosisFill` govlist 존중 · 시계열 건너뜀 · KOSIS 상한 = 명단 총분양 · 러너 8일 · 감시 ⑤⑫(h)㉔ · `--absent-zero` · **hold → govlist 직행 op**(`release_hold_to_govlist`) · 기준 명단 21 → 19 | 적대 Opus + 맹점 Opus | 첫 회차 `--apply-from` |
@@ -171,5 +171,5 @@ PR-1·PR-2 병렬(워크트리 분리) · PR-3 은 PR-1 적용 뒤 · PR-4 는 P
 
 ## 13. 범위 밖
 
-인천(.xls · 전부 비공개) · 대전·세종(Q6 · 제공신청 결과) · 국토부 통계누리·R-ONE·HUG·LH 재판정 · KOSIS 비례배분 자체 폐지 · 2u 화면.
+인천(.xls · 전부 비공개) · 대전·세종(Q6 · 제공신청 결과) · 국토부 통계누리·R-ONE·HUG·LH 재판정 · KOSIS 비례배분 자체 폐지 · 그집얼마 화면.
 

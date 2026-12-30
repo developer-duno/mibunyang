@@ -1,4 +1,4 @@
--- 분양 알림 문자를 켤 준비 — notification_logs 권한 + subscribers 설명 (2u 세션578)
+-- 분양 알림 문자를 켤 준비 — notification_logs 권한 + subscribers 설명 (그집얼마 세션578)
 --
 -- 무엇:
 --   ① notification_logs(20260703000000 이 만드는 표)의 권한을 지금 규칙에 맞춘다. 그 마이그에는 GRANT·REVOKE 가 없다 —
@@ -12,7 +12,7 @@
 --   적용: psql --single-transaction(파일 안에 BEGIN/COMMIT 없음) 또는 Dashboard SQL Editor — 끝의 자체검사가 어긋나면 전부 취소.
 --   적용 뒤: 권한 지문 기준선 재승인(scripts/perm-baseline.mjs) · supabase/ownership.json 의 notification_logs "absent" 빼기.
 -- 되돌리기: _rollbacks/20261225000005_rollback_notify_sms_ready.sql
--- 공유 DB: 두 표 다 미분양 소유 · 2u 가 읽지 않는다.
+-- 공유 DB: 두 표 다 미분양 소유 · 그집얼마가 읽지 않는다.
 
 SET lock_timeout = '5s';
 

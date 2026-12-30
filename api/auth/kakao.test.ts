@@ -78,7 +78,7 @@ describe("auth/kakao handler", () => {
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
-  // mibunyang.vercel.app 은 남의 사이트다 — 그 주소로 돌아가는 로그인은 받지 않는다(2u 세션584)
+  // mibunyang.vercel.app 은 남의 사이트다 — 그 주소로 돌아가는 로그인은 받지 않는다(그집얼마 세션584)
   it("남의 사이트 mibunyang.vercel.app 은 400, 우리 두 주소는 통과한다", async () => {
     const statusFor = async (origin: string) => {
       const res = makeRes();
