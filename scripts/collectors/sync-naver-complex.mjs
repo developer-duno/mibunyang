@@ -975,16 +975,16 @@ export async function main(opts = {}) {
 
     // complex_no → apartment_id 매핑이 이미 Phase 2에서 구축됨
     // articles 관리비 평균·방향 최빈값 집계 (통합 fetch 한 allArticles 재사용 —
-    // numeric_maintenance_cost + direction 만 읽음)
+    // numeric_maintenance_cost + direction + last_seen_at 만 읽음)
     if (allArticles.length > 0) {
       // complex_no별 집계
-      /** @type {Record<string, { costs: number[]; dirs: Record<string, number> }>} */
+      /** @type {Record<string, { costs: Array<{ cost: number; seen: string | null }>; dirs: Record<string, number> }>} */
       const complexAgg = {};
       for (const art of /** @type {ArticleRow[]} */ (allArticles)) {
         const cn = art.complex_no;
         if (!complexAgg[cn]) complexAgg[cn] = { costs: [], dirs: {} };
         if (art.numeric_maintenance_cost != null && art.numeric_maintenance_cost > 0) {
-          complexAgg[cn].costs.push(art.numeric_maintenance_cost);
+          complexAgg[cn].costs.push({ cost: art.numeric_maintenance_cost, seen: art.last_seen_at });
         }
         if (art.direction) {
           complexAgg[cn].dirs[art.direction] = (complexAgg[cn].dirs[art.direction] || 0) + 1;
@@ -1022,8 +1022,10 @@ export async function main(opts = {}) {
         /** @type {Record<string, unknown>} */
         const row = {};
         // V6(사장님 결정) — 관리비는 입주 후 단지만(분양권 매물의 중개사 추정값도 안 씀). 향은 자기 단지면 입주 전에도.
-        if (agg.costs.length > 0 && isMovedIn(apt.completion, now)) {
-          row.avg_maintenance_cost = Math.round(agg.costs.reduce((a, b) => a + b, 0) / agg.costs.length);
+        // 입주 전에 본 매물의 짐작값은 입주 뒤에도 안 쓴다 — 매물마다 마지막으로 본 때로 가른다(본 때를 모르면 안 셈).
+        const costs = agg.costs.filter((c) => isMovedIn(apt.completion, now) && isMovedIn(apt.completion, new Date(c.seen ?? 0)));
+        if (costs.length > 0) {
+          row.avg_maintenance_cost = Math.round(costs.reduce((a, c) => a + c.cost, 0) / costs.length);
         }
         const dirEntries = Object.entries(agg.dirs);
         if (dirEntries.length > 0) {
