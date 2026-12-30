@@ -126,8 +126,8 @@ export const LoginPromptModal = memo(function LoginPromptModal({
 
         {/* 개인정보 수집 안내 (카카오 동의항목과 화면 일치 — 심사 기준) */}
         <div style={{ fontSize: F.micro, color: C.muted, lineHeight: 1.5, marginBottom: 8 }}>
-          카카오 로그인 시 닉네임·이메일·전화번호(필수), 프로필 사진(선택)을 수집합니다. 전화번호는 회원가입과 회원
-          확인, 회원님께 드리는 연락에 사용되며, 광고 문자는 따로 동의하신 분께만 보냅니다.{" "}
+          카카오 로그인 시 닉네임·이메일(필수), 전화번호·프로필 사진(선택)을 수집합니다. 전화번호는 회원 확인과 회원님께
+          드리는 연락에 사용되며, 광고 문자는 따로 동의하신 분께만 보냅니다.{" "}
           <a
             href="/privacy.html"
             target="_blank"
