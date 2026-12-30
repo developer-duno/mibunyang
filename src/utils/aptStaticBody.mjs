@@ -542,7 +542,7 @@ export const DISTANCE_AXES = [
       { field: "hospitalDist", label: "병원", countField: "hospital" },
       { field: "parkDist", label: "공원", countField: "park" },
       { field: "bankDist", label: "은행", countField: "bank" },
-      { field: "martDist", label: "마트", countField: "mart" },
+      { field: "martDist", label: "대형마트", countField: "mart" },
       { field: "nearbySchools", label: "초등학교", schoolType: "초" },
       { field: "nearbySchools", label: "중학교", schoolType: "중" },
       { field: "nearbySchools", label: "고등학교", schoolType: "고" },

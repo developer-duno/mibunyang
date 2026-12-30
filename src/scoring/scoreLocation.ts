@@ -258,14 +258,14 @@ export function scoreLocation(apt: Apt, locW: LocationSubWeights = LOCATION_SUB_
         // 좌표가 공유되면 이 단지 주변 개수가 아니다. 위 "교통" sub 와 같은 원칙.
         info: apt._coordUnknown
           ? "위치 확인 중"
-          : `병원${apt.hospital} 마트${apt.mart} 편의점${apt.conv} 공원${apt.park} 약국${apt.pharmacy} 보육${apt.childcare ?? 0}`,
+          : `병원${apt.hospital} 대형마트${apt.mart} 편의점${apt.conv} 공원${apt.park} 약국${apt.pharmacy} 보육${apt.childcare ?? 0}`,
         // 분모는 INFRA_CONFIG 에서 뽑는다 — 여기에 숫자를 박으면 기준만 바뀌었을 때 문구가
         // 안 따라와 "5개인데 5/150" 같은 거짓이 남는다(세션499 의 등급 문구 사고와 같은 자리).
         detail: apt._coordUnknown
           ? "위치 확인 중 — 정확한 좌표가 확인되면 주변 시설 개수를 다시 계산합니다"
           : [
               ["병원", "hospital", "1km"],
-              ["마트", "mart", "1km"],
+              ["대형마트", "mart", "1km"],
               ["편의점", "conv", "500m"],
               ["공원", "park", "1km"],
               ["약국", "pharmacy", "500m"],

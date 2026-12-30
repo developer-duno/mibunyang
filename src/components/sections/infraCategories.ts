@@ -15,7 +15,7 @@ export interface InfraCategory {
 export const INFRA_CATEGORIES: InfraCategory[] = [
   { key: "subway", label: "지하철", code: "SW8", emoji: "🚇", radius: 1500 },
   { key: "hospital", label: "병원", code: "HP8", emoji: "🏥", radius: 1000 },
-  { key: "mart", label: "마트", code: "MT1", emoji: "🛒", radius: 1500 },
+  { key: "mart", label: "대형마트", code: "MT1", emoji: "🛒", radius: 1500 },
   { key: "school", label: "학교", code: "SC4", emoji: "🏫", radius: 1000 },
   { key: "academy", label: "학원", code: "AC5", emoji: "📚", radius: 1000 },
   { key: "conv", label: "편의점", code: "CS2", emoji: "🏪", radius: 500 },
