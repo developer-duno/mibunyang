@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * 세션716 휴면 전 감시 보강 — ⑤-b 미발화 주 1회(M4) · ㉗ DSR 통과 칸 모양(M2) · ㉘ 카카오 첫 사이클(M3) · ㉙ 2u 글 링크(M5).
+ * 세션716 휴면 전 감시 보강 — ⑤-b 미발화 주 1회(M4) · ㉗ DSR 통과 칸 모양(M2) · ㉘ 카카오 첫 사이클(M3) · ㉙ 그집얼마 글 링크(M5).
  * ⚠️ 날짜는 전부 밖에서 넣는다 — 실제 오늘에 기대면 날짜 창(11/17~12/03)이 지나는 날 시험 결과가 바뀐다.
  */
 import { describe, it, expect, vi } from "vitest";
@@ -190,7 +190,7 @@ describe("㉘ 카카오 첫 사이클 결과(세션716 M3 · BACKLOG A-27)", () 
   it("시계 빈칸 — 걸리는 단지 0 이면 침묵", () => {
     expect(checkKakaoNullAfterCycle({ nullTotal: 0, apts: [] }, atKst("2026-11-20T09:00"))).toEqual([]);
   });
-  // 2u 세션553: 교통·시설이 둘 다 계속 실패한 새 단지는 infra 행 자체가 없어 안 보였다 — 가짜 표 셋으로 조회→판정→알림을 끝까지 돌린다.
+  // 그집얼마 세션553: 교통·시설이 둘 다 계속 실패한 새 단지는 infra 행 자체가 없어 안 보였다 — 가짜 표 셋으로 조회→판정→알림을 끝까지 돌린다.
   /**
    * @param {Array<Record<string, any>>} apartments @param {Array<Record<string, any>>} infra @param {string} [broken] 조회가 실패할 표
    * @param {string[]} [noTransport] 교통 행이 없는 단지(나머지는 다 있다)
@@ -290,8 +290,8 @@ describe("㉘ 카카오 첫 사이클 결과(세션716 M3 · BACKLOG A-27)", () 
   });
 });
 
-// ── M5 ㉙ 2u 글 링크 ───────────────────────────────────────────────
-describe("㉙ 2u 대출 거르기 글 링크 생존(세션716 M5 · BACKLOG 439)", () => {
+// ── M5 ㉙ 그집얼마 글 링크 ───────────────────────────────────────────────
+describe("㉙ 그집얼마 대출 거르기 글 링크 생존(세션716 M5 · BACKLOG 439)", () => {
   const FP = readFileSync(fileURLToPath(new URL("../src/components/detail/FundingPlanner.tsx", import.meta.url)), "utf8");
   const POST = `<title>대출이 급할 때, ${LOAN_FILTER_POST_MARKER} 걸러 내는 법</title>`;
 
@@ -354,7 +354,7 @@ describe("새 종류 4개는 텔레그램 제목·그림·조치를 갖는다", 
     expect(t).toContain("[조치]");
   });
 
-  // 2u 세션570: 교통·편의시설은 집 PC 러너가 돈다 — 옛 GitHub 로그 안내로 되돌아가거나 회차가 통째로 빠진 날의 길이 없어지면 빨강.
+  // 그집얼마 세션570: 교통·편의시설은 집 PC 러너가 돈다 — 옛 GitHub 로그 안내로 되돌아가거나 회차가 통째로 빠진 날의 길이 없어지면 빨강.
   it("kakao-cycle-null 조치 = 집 PC 러너 로그 + 회차가 아예 없던 날은 --date= 보충", () => {
     const t = formatIssue(/** @type {any} */ ({ kind: "kakao-cycle-null", collector: "c", detail: "d" }));
     expect(t).toContain("집 PC 러너 로그(kosis-local.log)의 그 회차 infra-kakao(「교통 값 없음」이면 transport-tago)");

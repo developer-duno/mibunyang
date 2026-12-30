@@ -19,7 +19,7 @@
  *   (⑧~⑲ 는 각 점검 머리 주석)
  *   ⑳ 청약홈 공고 다른 묶음 — 한 공고가 묶음 열쇠가 다른 행 2개+ 에 붙음(모든 묶음이 판정 파일 active 일 때만 제외 · KST 월요일 · 세션630)
  *   ㉑ 청약홈 공고 정리 경고 표식 — applyhome-detail 최신 실행의 NTC_SKIP·UNRESOLVED·NO_EVIDENCE·MANUAL_MISSING(매일 · dedup · 세션632)
- *   ㉒ 시세 이력 바닥 — complex_price_history 의 2u 삭제 조건 밖 조각(A 8글자 옛 줄 · B 6글자 A1 area_no 있음)이 바닥 밑으로(매일 · 세션648)
+ *   ㉒ 시세 이력 바닥 — complex_price_history 의 그집얼마 삭제 조건 밖 조각(A 8글자 옛 줄 · B 6글자 A1 area_no 있음)이 바닥 밑으로(매일 · 세션648)
  *   ㉓ 검색 제외 안전선 — 운영 /data/seo-thin.json 이 JSON·모양 맞음·applied=true 가 아니면(얇은 단지 > 안전선 15 · 파일 없음 · HTML 응답)(매일 · 세션668) · 단지 장 본문 실패(bodyErrors>0) · builtAt 없음 또는 main 마지막 daily refresh 커밋보다 이름(세션697)
  *   ㉔ 지자체 명단 — unsold-govlist 최근 실행의 GOVLIST_SKIP · 명단 행 수 전 기준월 대비 −50%(실행·명단 0행이면 침묵 · 매일 · dedup · 세션692)
  *      + ㉔-c 매칭 충돌 ≥1 · 판정 필요 수 증가(GOVLIST_MATCH) · ㉔-d VIEW 비공개 수 = 라이브 목록 JSON 비공개 수(+ 양성 대조군) · 명단 조회는 출처마다 최근 기준월 2개(세션693 PR-4b)
@@ -28,7 +28,7 @@
  *   ㉖ 명단 총분양 상한 새 단지 — kosis-unsold 최근 실행의 KOSIS_LISTED_CAP 표식 id 중 그 전 실행 표식에 없던 것만(kind kosis-listed-cap · 같은 실행은 한 번만 · 세션697)
  *   ㉗ DSR 40% 통과 칸 모양 — apartments.dsr40pass 가 전부 빈칸·전부 통과·전부 미통과면(kind dsr-shape · 매일 · 세션716)
  *   ㉘ 카카오 첫 사이클 — (a) 11/17~12/02 에 끝난 infra 최근 실행의 INFRA_DEFERRED>0(한 번만) · (b) 11/18 부터 카카오 시계가 비었거나 infra 행이 없는 좌표 있는 단지(만든 지 5일 넘음 · 같은 명단은 주 1회)(세션716)
- *   ㉙ 2u 대출 거르기 글 링크 — FundingPlanner.tsx LOAN_FILTER_POST.href 를 GET, 재시도 1회 뒤에도 200+본문 글자가 아니면(kind link-dead · 같은 상태는 주 1회 · 세션716)
+ *   ㉙ 그집얼마 대출 거르기 글 링크 — FundingPlanner.tsx LOAN_FILTER_POST.href 를 GET, 재시도 1회 뒤에도 200+본문 글자가 아니면(kind link-dead · 같은 상태는 주 1회 · 세션716)
  *   ⑤-b 미발화는 같은 사고(마지막 실행 시각 그대로)면 첫 발견 뒤 월요일마다 한 번(remindWeek · 세션716)
  *   ⑫(i) 미래 기준일 — applyhome·govlist 인데 unsold_as_of 가 오늘(KST) 뒤인 행(⑫ 안 · 세션697 👤 결정 ① 「무시+경보」)
  *   ⑥-c 시세 범위 빈칸 — trade_stats 적정가(cmp_fair_price) 있음 + 최저가(cmp_min) 빈칸 > 0(⑥-b 바로 뒤 · 세션696)
@@ -311,7 +311,7 @@ const KO_FIELD = {
  * recordCollectorRun 첫 인자와 정확히 일치해야 함 — 대부분 PHASE 상수이나 일부(transport-tago 등)는
  * 리터럴을 따로 박으니 PHASE 값과 다를 수 있음. 신규/수정 시 recordCollectorRun 인자 직독 의무
  * (세션 439: "transport" 라벨 ≠ 기록명 "transport-tago" 드리프트로 ⑤ 영구 무력 사고).
- * stale_days = 해당 collector cron 주기 + 1주 여유 (일일=14, 월간=38, 분기=100). NEIS schools = incremental yml 주 2회(화·금, 세션615 #712) + 월간 collect-schools.yml 자매 = 14 (세션 339 정정, 세션 338 3주 cancelled 사고가 35일 한계 안에 묻힌 진앙 해소). 교통·편의시설(transport-tago·infra) = 집 PC 러너 화·금(2u 세션570, 그 전엔 같은 incremental yml) = 14.
+ * stale_days = 해당 collector cron 주기 + 1주 여유 (일일=14, 월간=38, 분기=100). NEIS schools = incremental yml 주 2회(화·금, 세션615 #712) + 월간 collect-schools.yml 자매 = 14 (세션 339 정정, 세션 338 3주 cancelled 사고가 35일 한계 안에 묻힌 진앙 해소). 교통·편의시설(transport-tago·infra) = 집 PC 러너 화·금(그집얼마 세션570, 그 전엔 같은 incremental yml) = 14.
  * ⚠️ 월간 cron 에 14 를 박으면 ⑤-b 미발화 분기가 발화일+14일부터 다음 발화까지 매일 거짓 경보 + continue 로 진짜 outage 판정까지 가림 (세션 463 정정: housing-permits·building-hub 14→38).
  * 신규 외부 API collector 추가 시 이 배열 1줄 박힘 + checkExternalApiStale 회귀 답습 의무.
  */
@@ -399,26 +399,26 @@ export const EXTERNAL_API_COLLECTORS = [
   { collector: "molit-units",     stale_days: 14, owner: "MOLIT 세대수 보정 (네이버 파이프라인 월/목 — 세션612 부터 한 곳)" },
   { collector: "transport-tago",  stale_days: 14, owner: "버스정류장 파일(data.go.kr, 세션497부터 TAGO 실시간 API 대체) + Kakao (로컬 매주 화·금)" },
   { collector: "schools",         stale_days: 14, owner: "NEIS 학교정보" },
-  // 세션681: infra-kakao(PHASE "infra") — 2u 세션570 부터 transport-tago 와 함께 집 PC 러너(kosis-local-runner.mjs 화·금 05:30)가
+  // 세션681: infra-kakao(PHASE "infra") — 그집얼마 세션570 부터 transport-tago 와 함께 집 PC 러너(kosis-local-runner.mjs 화·금 05:30)가
   //   돌린다(schools 만 GitHub collect-naver-listings-incremental.yml 에 남음). 러너가 멈추면 ①은 못 본다. ⑤-a(빈 성공)는 안 울린다(최신 행을 rpt.skip 으로 세어 skip 이 늘 >0) → ⑤-b(14일 미발화)만 유효.
   //   「멈춤」은 ⑬(실패 행 — main().catch 가 failure 1행을 남김)·러너 실패 텔레그램·⑤-b 셋이 잡는다. 주 2회라 14 = 일일·주간 기준표.
   { collector: "infra",           stale_days: 14, owner: "카카오 로컬 8종+지하철 (로컬 매주 화·금 — ⑤-a 는 skip>0 이라 안 울림, ⑤-b 만)" },
-  { collector: "applyhome-detail", stale_days: 14, owner: "청약홈 분양일정·평형 (매일 cron — 2u 세션576 매일화)" },
+  { collector: "applyhome-detail", stale_days: 14, owner: "청약홈 분양일정·평형 (매일 cron — 그집얼마 세션576 매일화)" },
   // 세션 496 단계1. collect-applyhome-remndr.yml = 주간 월 13:30 KST cron → 7+7 = 14.
   //   cron 주기를 바꾸면 이 값도 함께 바꿀 것 (일일=14 / 월간=38 / 분기=100).
   //   ok = 적재 행 수(평형 + 취소후재공급). 두 채널 모두 매칭률 90%+ 라 ok=0 이면 진짜 이상 신호다.
   { collector: "applyhome-remndr", stale_days: 14, owner: "청약홈 잔여세대 평형·취소후재공급 (주간 월 cron)" },
-  // notify-subscribers: 분양 알림 발송기 (scripts/notify-subscribers.mjs — collectors/ 밖, 맥미니 예약 주간 월 14:00 — 2u 세션585).
+  // notify-subscribers: 분양 알림 발송기 (scripts/notify-subscribers.mjs — collectors/ 밖, 맥미니 예약 주간 월 14:00 — 그집얼마 세션585).
   //   skip=일정 스캔 행 수(984+)를 항상 기록해 대상 0건 주간에도 ⑤-a 빈성공(ok=0&&skip=0) 오탐 없음.
   //   ⑤-b 미발화가 "발송기 안 돎"을 잡는 유일한 신호 (세션 467). 다른 주간 항목과 달리 7 = 접수일 전에 다시 돌릴 수 있게
-  //   놓친 다음 날 화요일 09:00(7.8일째)에 울린다. 정상 회차면 월요일 09:00 에 6.8일이라 안 울린다(2u 세션585).
+  //   놓친 다음 날 화요일 09:00(7.8일째)에 울린다. 정상 회차면 월요일 09:00 에 6.8일이라 안 울린다(그집얼마 세션585).
   { collector: "notify-subscribers", stale_days: 7, owner: "분양 알림 발송기 (로컬 매주 월 14:00)" },
   // applyhome-seed: ok=신규 등록 수(하루 0 이 흔하다). 이미 있는 단지로 판정된 후보를 skip 으로 세어(12-22 회차 197)
   //   신규 0 이 이어져도 ⑤-a "빈 성공"은 안 울린다 — 후보 목록이 통째로 비면 skip 도 0 이라 그때만 울린다.
   // stale 3(대기질과 같은 까닭 · 일일 기준표 14 의 예외 · 아래 geocode·reverse-geocode 도) = 매일 맥미니 러너. 맥이 옛 코드로 돌면 대기질은 정상이라 이 셋의 기한만이 알린다.
   //   할 일이 0건인 날에도 셋 다 행을 남기므로 조용한 날의 헛알림은 없다.
   { collector: "applyhome-seed",   stale_days: 3,  owner: "청약홈 무순위 신규 ah-* seeding (로컬 매일)" },
-  // geocode(geocode-missing.mjs)·reverse-geocode — 2u 세션585 에 GitHub 두 yml 에서 맥미니 러너로 옮겨 GitHub 회차가 없다(①③ 이 못 봄).
+  // geocode(geocode-missing.mjs)·reverse-geocode — 그집얼마 세션585 에 GitHub 두 yml 에서 맥미니 러너로 옮겨 GitHub 회차가 없다(①③ 이 못 봄).
   //   할 일 0건·못 찾음은 skip 으로 세어 ⑤-a 는 거의 안 울린다 → ⑤-b(3일 미발화)와 러너 실패 텔레그램·⑬ 이 잡는다.
   { collector: "geocode",          stale_days: 3,  owner: "좌표 없는 단지 좌표 받기 (카카오 · 로컬 매일)" },
   { collector: "reverse-geocode",  stale_days: 3,  owner: "주소 없는 단지 주소 채우기 (카카오 · 로컬 매일)" },
@@ -614,7 +614,7 @@ export function checkFailedRuns(runs, allowedNames, opts = {}) {
 /**
  * ② collector_runs 행에서 데이터 0건 수집을 찾는다.
  * status 가 success 인데 ok·skip 모두 0 이면 "성공처럼 보이지만 빈손".
- * 단 실패가 있고 error_message 가 `WARN_STEPS:` 로 시작하는 행은 브리핑 경고 줄 몫이라 뺀다(세션556 · 2u).
+ * 단 실패가 있고 error_message 가 `WARN_STEPS:` 로 시작하는 행은 브리핑 경고 줄 몫이라 뺀다(세션556 · 그집얼마).
  * @param {Array<{ collector?: string, status?: string, ok_count?: number|null, skip_count?: number|null, fail_count?: number|null, finished_at?: string|null, error_message?: string|null }>} rows
  * @param {Record<string, { okCount: number, finishedAt: string }>} [prevByCollector]
  *   수집기별 직전 정상 실행(ok>0). 있으면 "지난번엔 N건" 비교 문장을 만든다.
@@ -641,7 +641,7 @@ export function checkEmptyRuns(rows, prevByCollector = {}, opts = {}) {
       // 외부 API 의존 수집기는 0건이 정상(데이터 부재). 진짜 장기 중단은 ⑤가 단독 판정 → ② 제외.
       if (externalApiCollectors && externalApiCollectors.has(name)) continue;
       // 실패가 있고 수집기가 경고 단계(WARN_STEPS:)를 남긴 완주는 아침 브리핑 ⚠️ 줄(extractWarnRuns)이 이미 알린다.
-      // ② 로 또 울리면 「지난번엔 N건, 이번엔 0건」이라는 엉뚱한 문구가 된다(geocode 실패 1~5곳 경고 — 2u 세션556 검사 🟠1).
+      // ② 로 또 울리면 「지난번엔 N건, 이번엔 0건」이라는 엉뚱한 문구가 된다(geocode 실패 1~5곳 경고 — 그집얼마 세션556 검사 🟠1).
       if ((row.fail_count ?? 0) > 0 && (row.error_message ?? "").startsWith(WARN_STEPS_MARKER)) continue;
       // 신선도 가드: 최신 0건 행이 너무 오래됐으면 ② 가 매번 재알림하지 않도록 제외.
       if (maxAgeHours != null && row.finished_at) {
@@ -919,7 +919,7 @@ export function scopeCompetitionToAh(categories, fields, ahCounts) {
 /**
  * ⑤-b 미발화 조치 문구(2줄). naver- 접두 수집기는 KOSIS 로컬 러너가 아니라 네이버 로컬 파이프라인(예약 작업
  * MibunyangNaverCollect, 월·목 08:00)이 돌린다 — 조치 문구도 그쪽을 가리켜야 한다(세션570).
- * lh-sale-watch 는 제 예약 작업(MibunyangLhSaleWatch)이 따로 있다(세션576). notify-subscribers 는 맥미니 예약이 따로 있다(2u 세션585).
+ * lh-sale-watch 는 제 예약 작업(MibunyangLhSaleWatch)이 따로 있다(세션576). notify-subscribers 는 맥미니 예약이 따로 있다(그집얼마 세션585).
  * @param {string} collector
  * @returns {string[]}
  */
@@ -1260,7 +1260,7 @@ export function checkNoticeMarkers(runs) {
 }
 
 // ── ㉒ complex_price_history 지우면 안 되는 줄 바닥 (세션648) ─────────────────────
-/** ㉒ 대상 표 — 공유 표(2u 소유 · 미분양은 naver-collect.py upsert 로 더하기만). */
+/** ㉒ 대상 표 — 공유 표(그집얼마 소유 · 미분양은 naver-collect.py upsert 로 더하기만). */
 export const PRICE_HISTORY_TABLE = "complex_price_history";
 
 /**
@@ -1271,7 +1271,7 @@ export const PRICE_HISTORY_TABLE = "complex_price_history";
 export const PRICE_HISTORY_FLOOR_MAX_ID = 5205876;
 
 /**
- * ㉒ 바닥 — 2u 정부 줄 정리(#741, 정본 `supabase/ownership.json` delete_allowed)는 `trade_type='A1' AND area_no=''
+ * ㉒ 바닥 — 그집얼마 정부 줄 정리(#741, 정본 `supabase/ownership.json` delete_allowed)는 `trade_type='A1' AND area_no=''
  * AND base_month 6글자` 줄만 지운다. 그 조건 밖 줄은 미분양 쪽이 더하기만 하므로 **줄어들 일이 없다** — 줄면 오삭제.
  * 값 = 세션648 10/17 실측(20:5x 상한 없이 · 21:4x id 상한 아래 — 둘 다 같은 값 · 기준선 파일
  * `.omc/artifacts/session647/baseline-before-2u-delete.json` counts.len8 163,140). 바닥은 손으로만 바꾼다(자동 갱신 없음).
@@ -1793,7 +1793,7 @@ export function checkGovlistMatch(runs) {
   return issues;
 }
 
-/** ㉔-d 라이브 정적 자료 주소(대표 주소 — 2u 세션584 부터 www 아님). */
+/** ㉔-d 라이브 정적 자료 주소(대표 주소 — 그집얼마 세션584 부터 www 아님). */
 export const GOVLIST_LIVE_META_URL = "https://xn--hg3bi2ac4o1ig57cnoa.com/data/meta.json";
 export const GOVLIST_LIVE_LIST_URL = "https://xn--hg3bi2ac4o1ig57cnoa.com/data/apartments-list.json";
 
@@ -1960,7 +1960,7 @@ export async function fetchGovlistHealthInputs(deps = {}) {
 }
 
 /**
- * ⑮ 대상 — 2u(자매 레포) K-apt 창 때문에 회차를 건너뛰거나 멈추는 수집기(세션589 보완 B2 — 검사 C3).
+ * ⑮ 대상 — 그집얼마(자매 레포) K-apt 창 때문에 회차를 건너뛰거나 멈추는 수집기(세션589 보완 B2 — 검사 C3).
  * `collector` = 각 파일의 `PHASE` 상수 그대로(`recordCollectorRun` 첫 인자 — 파일명과 다르다).
  * `consecutive` = 최근 몇 회가 **모두** 창 때문이면 알리나. molit-units 는 월·목·6일에 돌아 한 번 건너뛰면 다음
  * 회차가 메우므로 2회, 관리비(15~19일)·건물정보(10일)는 한 번 멈추면 그 달 몫이 밀리므로 1회.
@@ -1975,7 +1975,7 @@ export const KAPT_WINDOW_COLLECTORS = Object.freeze([
 export const KAPT_WINDOW_MARKER = "SIBLING_KAPT_WINDOW";
 
 /**
- * ⑮ 2u K-apt 창 때문에 건너뛴·멈춘 회차를 알린다. 그런 회차는 status=success · skip=N 으로 남아 ②(성공인데 0건)·
+ * ⑮ 그집얼마 K-apt 창 때문에 건너뛴·멈춘 회차를 알린다. 그런 회차는 status=success · skip=N 으로 남아 ②(성공인데 0건)·
  * ⑤(신선도)가 모두 침묵했다 — 월·목 4단계가 늘 창 안에 떨어지면 세대수 보정이 조용히 0 이 된다(검사 C3).
  * 판정은 최근 `consecutive` 회의 error_message 가 **모두** 머리말로 시작하는가. `at` = 가장 최근 실행 시각이라
  * 같은 실행은 한 번만 알리고(항상 dedup), 다음 회차가 또 건너뛰면 새로 알린다.
@@ -1996,8 +1996,8 @@ export function checkKaptWindowSkips(runsByCollector, targets = KAPT_WINDOW_COLL
       kind: "kapt-window",
       collector,
       detail: consecutive > 1
-        ? `${collector} · 최근 ${consecutive}회가 모두 2u K-apt 창 때문에 건너뜀 — 그동안 이 수집기가 한 일이 없습니다`
-        : `${collector} · 최근 회차가 2u K-apt 창 때문에 중간에 멈춤 — 남은 단지는 다음 회차로 밀렸습니다`,
+        ? `${collector} · 최근 ${consecutive}회가 모두 그집얼마 K-apt 창 때문에 건너뜀 — 그동안 이 수집기가 한 일이 없습니다`
+        : `${collector} · 최근 회차가 그집얼마 K-apt 창 때문에 중간에 멈춤 — 남은 단지는 다음 회차로 밀렸습니다`,
       lines: [
         String(latest.error_message ?? "").slice(0, 200),
         ...(toKst(latest.finished_at) ? [`최근 실행: ${toKst(latest.finished_at)}`] : []),
@@ -2363,8 +2363,8 @@ export const LOCAL_FAILURE_RATIO_LIMIT = 0.1;
  *   ok 0 은 비율 1 로 계산돼 비율 조건 하나로 합쳐진다(합 0 인 차단기 행도 1).
  *   - 울림: kosis-unsold 차단기(ok 0) · naver-pipeline 치명 단계 실패(STEP_FAILED 마커, ok ≤ 4 · fail 1 → 비율 ≥ 20%)
  *   - 침묵: naver-presale 4/1301(0.3%) · naver-collect `partial`(시간 상한 정상 중단) · success 행
- *   - 비율 무관 울림: error_message 에 `KAKAO_CONN_BREAKER`(infra·schools 가 카카오 연결 끊김으로 도중에 멈춘 회차 · 2u 세션552)
- *     또는 `TRANSPORT_GONE`(교통 다시 받기가 저장을 막은 회차 — 21/500 = 4% 라 비율로는 침묵한다 · 2u 세션553)
+ *   - 비율 무관 울림: error_message 에 `KAKAO_CONN_BREAKER`(infra·schools 가 카카오 연결 끊김으로 도중에 멈춘 회차 · 그집얼마 세션552)
+ *     또는 `TRANSPORT_GONE`(교통 다시 받기가 저장을 막은 회차 — 21/500 = 4% 라 비율로는 침묵한다 · 그집얼마 세션553)
  * ⚠️ GitHub 워크플로 수집기가 failure 행을 남기면 ① 과 겹쳐 두 번 알릴 수 있다(판정은 이름이 아니라 상태로 한다).
  * `at` = `finished_at` 이라 같은 행은 한 번만 알리고(dedup), 창(50시간 — LOCAL_FAILURE_WINDOW_HOURS) 밖으로 나가면 자연 소멸한다.
  *
@@ -2407,7 +2407,7 @@ export function checkLocalFailures(rows, opts = {}) {
           : goneBlocked
           ? "있던 역·정류장이 한꺼번에 「없음」으로 바뀌어 저장을 막았습니다 — 옛 값은 그대로입니다. 로그의 「있던 것이 없음으로」 단지 몇 곳을 카카오맵에서 보고, 정말 없어졌으면 상한(transport-tago.mjs GONE_SAVE_LIMIT)을 올립니다."
           : `실패 비율 ${(ratio * 100).toFixed(1)}% (${fail}/${ok + fail}) — 성공 0건이거나 ${Math.round(ratioLimit * 100)}% 이상이면 알립니다.`,
-        // 세션696 B7(g): failure 행은 GitHub Actions 수집기(예: schools = collect-naver-listings-incremental.yml)도 남긴다 — 로컬 러너 로그만 가리키면 엉뚱하다(infra 는 2u 세션570 부터 로컬)
+        // 세션696 B7(g): failure 행은 GitHub Actions 수집기(예: schools = collect-naver-listings-incremental.yml)도 남긴다 — 로컬 러너 로그만 가리키면 엉뚱하다(infra 는 그집얼마 세션570 부터 로컬)
         `[조치] 로그 = 로컬 러너 수집기면 러너 로그 파일(naver-collect.log · kosis-local.log · childcare-local.log — 예: infra → kosis-local.log) · GitHub Actions 수집기(예: schools → collect-naver-listings-incremental.yml)면 그 워크플로 실행 로그 / collector_runs.error_message`,
       ],
       at: r.finished_at,
@@ -3451,7 +3451,7 @@ export function checkRuleExpiry(until, now = new Date(), opts = {}) {
       : `${name}(${until})가 ${-left}일 지났는데 상수가 그대로 — 잔금 계산기가 끝난 규칙으로 계산 중`,
     lines: [
       `금융위원회의 다음 발표(유예가 끝나기 전 스트레스 DSR 다음 단계)를 확인해 ${file} 의 STRESS_RATE_LOCAL·STRESS_RATE_LOCAL_UNTIL 을 고치는 PR 을 냅니다.`,
-      "2u 에도 알립니다(공책 shared/loan/log.md · BACKLOG A-23).",
+      "그집얼마에도 알립니다(공책 shared/loan/log.md · BACKLOG A-23).",
     ],
     at: `until:${until}`,
   }];
@@ -3661,8 +3661,8 @@ export function checkKakaoDeferred(runs, now = new Date()) {
 }
 
 /**
- * ㉘(b) 재료 — 카카오 시계(infra.kakao_updated_at)가 빈 단지 + infra 행 자체가 없는 단지(`noRow` · 2u 세션553: 교통·시설이 둘 다
- * 계속 실패한 새 단지는 행이 없어 안 보였다) + transport 행이 없는 단지(`noTransport` · 2u 세션553: 교통이 회차마다 500곳을 다시 받게 되어
+ * ㉘(b) 재료 — 카카오 시계(infra.kakao_updated_at)가 빈 단지 + infra 행 자체가 없는 단지(`noRow` · 그집얼마 세션553: 교통·시설이 둘 다
+ * 계속 실패한 새 단지는 행이 없어 안 보였다) + transport 행이 없는 단지(`noTransport` · 그집얼마 세션553: 교통이 회차마다 500곳을 다시 받게 되어
  * 새 단지 몇 곳의 실패가 ⑬ 실패 비율에 묻힌다). 세 표를 고유 키 커서로 전부 읽어 맞댄다(각 4쪽 안팎). 거르기(좌표·만든 날)는 판정 함수가 한다.
  * @param {any} [sb]
  * @returns {Promise<{ nullTotal: number, apts: Array<{ id: string, lat: number|null, lng: number|null, created_at: string|null, noRow?: boolean, noTransport?: boolean, clockOk?: boolean }> }>}
@@ -3754,7 +3754,7 @@ export async function runKakaoCycleCheck(deps = {}) {
   return [...a, ...b];
 }
 
-// ── ㉙ 2u 「불법·고금리 대출 거르기」 글 링크 생존(세션716 M5 · BACKLOG 439 — 금융 탭이 거는 바깥 링크 1개) ─────
+// ── ㉙ 그집얼마 「불법·고금리 대출 거르기」 글 링크 생존(세션716 M5 · BACKLOG 439 — 금융 탭이 거는 바깥 링크 1개) ─────
 /**
  * ㉙ 주소가 사는 파일 — **import 하지 않고 글자로 읽는다**(㉕ 와 같은 이유: 감시는 로더 없는 node 로 돌아 .tsx 를 못 연다).
  * 주소를 여기 손으로 다시 적지 않는다 — 화면 상수가 바뀌면 감시도 그 주소를 본다(글자와 실제 상수가 같은지는 시험이 맞댄다).
@@ -3763,7 +3763,7 @@ const FUNDING_PLANNER_URL = new URL("../src/components/detail/FundingPlanner.tsx
 const LOAN_FILTER_HREF_RE = /const LOAN_FILTER_POST = \{\r?\n\s*href: "(https:\/\/[^"\s]+)",/;
 /**
  * 그 글이 맞는지 보는 글자 — 2026-11-15 실제 응답 제목 「대출이 급할 때, 불법·고금리 대출 걸러 내는 법 …」에서 골랐다.
- * 2u 는 없는 주소에 404 를 주지만(같은 날 실측) 홈으로 넘기는 식의 「200 인데 다른 장」도 잡으려고 본문 글자를 같이 본다.
+ * 그집얼마는 없는 주소에 404 를 주지만(같은 날 실측) 홈으로 넘기는 식의 「200 인데 다른 장」도 잡으려고 본문 글자를 같이 본다.
  */
 export const LOAN_FILTER_POST_MARKER = "불법·고금리 대출";
 /** 첫 시도가 이상하면 이만큼 쉬고 한 번 더 — 일시 오류 1회로 알리지 않는다. */
@@ -3812,7 +3812,7 @@ export function linkStateOf(r) {
  * @returns {Promise<Issue[]>}
  */
 export async function runLoanFilterLinkCheck(deps = {}) {
-  return runFailOpenCheck("㉙ 2u 대출 거르기 글 링크", async () => {
+  return runFailOpenCheck("㉙ 그집얼마 대출 거르기 글 링크", async () => {
     const href = (deps.readHref ?? (() => readLoanFilterPostHref()))();
     const fetchImpl = deps.fetchImpl ?? fetch;
     const wait = deps.sleep ?? ((/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms)));
@@ -3837,14 +3837,14 @@ export async function runLoanFilterLinkCheck(deps = {}) {
       second = s.reason;
       secondState = s.state;
     }
-    console.log(`[monitor] ㉙ 2u 대출 거르기 글 링크: ${href} → ${first ? `1차 ${first} · 2차 ${second ?? "정상"}` : "정상"}`);
+    console.log(`[monitor] ㉙ 그집얼마 대출 거르기 글 링크: ${href} → ${first ? `1차 ${first} · 2차 ${second ?? "정상"}` : "정상"}`);
     if (!first || !second) return [];
     return [{
       // 세션716 보완 F2: 죽은 링크를 고칠 사람이 없는 동안 매일 울리지 않게 — 같은 상태(주소·2차 상태)는 첫날 + 월요일마다, 바뀌면 그날.
       at: `link:${href}|${secondState}`,
       remindWeek: kstWeekStart(deps.now ?? new Date()),
       kind: "link-dead",
-      collector: "2u 블로그 글 링크(금융 탭)",
+      collector: "그집얼마 블로그 글 링크(금융 탭)",
       detail: `${href} — 두 번 다 이상: ${second}`,
       lines: [
         `1차: ${first} · ${LINK_RETRY_DELAY_MS / 1000}초 뒤 2차: ${second}`,
@@ -4440,7 +4440,7 @@ export function evaluateDbPermissions(snapshot, rules = {}) {
         const via = reach.policyName ? `정책="${reach.policyName}"` : "RLS 꺼짐";
         r1.push(`${rel.schema}.${rel.name} — ${role} ${cmd} 실제 도달 가능 (${via})`);
         // authenticated 가 UPDATE 로 도달하면 "무엇을 갱신할 수 있는지"(칸 목록)를 남긴다 —
-        // 표 권한이면 사실상 전 칸, column_write_grants 가 있으면 그 칸만(2u 구멍과 같은 모양).
+        // 표 권한이면 사실상 전 칸, column_write_grants 가 있으면 그 칸만(그집얼마 구멍과 같은 모양).
         if (role === "authenticated" && cmd === "UPDATE") {
           const cols = /** @type {Array<Record<string, any>>} */ (rel.column_write_grants ?? [])
             .filter((g) => (g.grantee === "authenticated" || g.grantee === "PUBLIC") && g.privilege === "UPDATE")
@@ -5077,12 +5077,12 @@ export async function runDailyGuardedChecks(deps = {}) {
     return gapIssues.concat(cmpIssues, regIssues);
   }));
 
-  // ⑮ 2u K-apt 창 건너뜀 — 창 때문에 건너뛴·멈춘 회차는 success·skip 이라 ②⑤ 가 침묵했다(세션589 보완 B2).
-  issues = issues.concat(await runFailOpenCheck("⑮ 2u 창 건너뜀 점검", async () => {
+  // ⑮ 그집얼마 K-apt 창 건너뜀 — 창 때문에 건너뛴·멈춘 회차는 success·skip 이라 ②⑤ 가 침묵했다(세션589 보완 B2).
+  issues = issues.concat(await runFailOpenCheck("⑮ 그집얼마 창 건너뜀 점검", async () => {
     const names = KAPT_WINDOW_COLLECTORS.map((c) => c.collector);
     const windowRuns = await fetchKaptWindowRuns(names);
     const windowIssues = checkKaptWindowSkips(windowRuns);
-    console.log(`[monitor] ⑮ 2u 창 건너뜀 점검: 수집기 ${Object.keys(windowRuns).length}/${names.length}개 최근 실행 → 이상 ${windowIssues.length}건`);
+    console.log(`[monitor] ⑮ 그집얼마 창 건너뜀 점검: 수집기 ${Object.keys(windowRuns).length}/${names.length}개 최근 실행 → 이상 ${windowIssues.length}건`);
     return windowIssues;
   }));
 
@@ -5132,7 +5132,7 @@ export async function runDailyGuardedChecks(deps = {}) {
     return noticeIssues;
   }));
 
-  // ㉒ 시세 이력 바닥 — 2u 정부 줄 정리(#741, 10/18~ 매주·매일)가 조건 밖 줄을 지우면 줄어든다(세션648).
+  // ㉒ 시세 이력 바닥 — 그집얼마 정부 줄 정리(#741, 10/18~ 매주·매일)가 조건 밖 줄을 지우면 줄어든다(세션648).
   //    조회 오류·null 은 판정 함수가 "조회 실패"로, 예외는 fail-open 이 check-failed 로 알린다.
   issues = issues.concat(await runFailOpenCheck("㉒ 시세 이력 바닥 점검", async () => {
     const counts = await fetchPriceHistoryCounts();
@@ -5840,7 +5840,7 @@ async function main() {
     // 신선도 가드 36h: 다른 수집기 완료로 트리거됐을 때 housing-permits 식 옛 stale 0건 행을
     // 매번 ② 로 재알림하던 스팸 차단. 옛 행은 daily 스윕의 ⑤(checkExternalApiStale)가 단독 처리.
     const { latest, prevOk } = await fetchLatestCollectorRuns();
-    // 0건이 정상인 수집기(purge-consults 등)는 daily 와 같이 뺀다 — 안 빼면 다른 워크플로 실패 알림에 거짓 경보가 같이 실린다(2u 세션552).
+    // 0건이 정상인 수집기(purge-consults 등)는 daily 와 같이 뺀다 — 안 빼면 다른 워크플로 실패 알림에 거짓 경보가 같이 실린다(그집얼마 세션552).
     issues = issues.concat(checkEmptyRuns(latest, prevOk, { maxAgeHours: 36, externalApiCollectors: idempotentCollectorSet() }));
   } else {
     // daily 스윕 — 전체 점검 (①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬)
@@ -5925,7 +5925,7 @@ async function main() {
       return rangeIssues;
     }));
 
-    // ⑦ 시군구 짝 · ⑨ 좌표 부정확 · ⑧ 지역×월 거래 · ⑪ 시도 이름 못 맞춤 · ⑫ 청약홈 미분양 값 · ⑬ 로컬 수집기 실패 · ⑭ 묶음 열쇠 · ⑮ 2u 창 건너뜀 · ⑯ trade_deals · ⑰ 연결 표 · ⑱ SGIS 매핑 표시 · ㉑ 공고 정리 표식 · ㉒ 시세 이력 바닥 · ㉓ 검색 제외 안전선 · ⑲ 소유권 정본 대조(월요일) · ⑳ 공고 다른 묶음(월요일) — 전부 fail-open.
+    // ⑦ 시군구 짝 · ⑨ 좌표 부정확 · ⑧ 지역×월 거래 · ⑪ 시도 이름 못 맞춤 · ⑫ 청약홈 미분양 값 · ⑬ 로컬 수집기 실패 · ⑭ 묶음 열쇠 · ⑮ 그집얼마 창 건너뜀 · ⑯ trade_deals · ⑰ 연결 표 · ⑱ SGIS 매핑 표시 · ㉑ 공고 정리 표식 · ㉒ 시세 이력 바닥 · ㉓ 검색 제외 안전선 · ⑲ 소유권 정본 대조(월요일) · ⑳ 공고 다른 묶음(월요일) — 전부 fail-open.
     //    한 점검이 조회 실패해도 나머지는 계속 돌고, 실패한 점검은 "실행 실패" 이슈로 알린다
     //    (세션569 최종 검사관 🔴1 — 전엔 로그만 남아 그날 요약이 "이상 없음" 이 됐다). 본문 = runDailyGuardedChecks.
     issues = issues.concat(await runDailyGuardedChecks());
@@ -5947,7 +5947,7 @@ async function main() {
     issues = issues.concat(await runRuleExpiryCheck());
     // ㉖ 명단 총분양 상한에 새로 걸린 단지 — kosis-unsold 최근 실행 표식 중 처음 보는 id 만(세션697 👤 결정 ②). 같은 실행은 한 번만(항상 dedup). fail-open.
     issues = issues.concat(await runListedCapCheck());
-    // ㉗ DSR 40% 통과 칸 모양 · ㉘ 카카오 첫 사이클 결과(날짜 걸린 확인) · ㉙ 2u 글 링크 생존 — 세션716(휴면 전 감시 보강). 전부 fail-open.
+    // ㉗ DSR 40% 통과 칸 모양 · ㉘ 카카오 첫 사이클 결과(날짜 걸린 확인) · ㉙ 그집얼마 글 링크 생존 — 세션716(휴면 전 감시 보강). 전부 fail-open.
     issues = issues.concat(await runDsrShapeCheck());
     issues = issues.concat(await runKakaoCycleCheck());
     issues = issues.concat(await runLoanFilterLinkCheck());

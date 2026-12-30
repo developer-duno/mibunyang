@@ -67,7 +67,7 @@ if defined MIBUNYANG_PYTHON (
 REM --max-minutes: cap step 1 so steps 2-5 always get to run (see scripts/CLAUDE.md, session 493).
 set STEP1_FAILED=0
 %PY_CMD% scripts/collectors/naver-collect.py --max-minutes=120 >> "%PYLOG%" 2>&1
-REM 2u session 573: step 1 failure is no longer fatal. new.land.naver.com listing endpoints were
+REM naver-estate-web session 573: step 1 failure is no longer fatal. new.land.naver.com listing endpoints were
 REM closed on 2026-12-23 (404), but step 3 reads pre.land.naver.com, which is still alive.
 REM Step 2 is skipped then: it would stamp naver_fetched_at with today on old listings.
 if errorlevel 1 (

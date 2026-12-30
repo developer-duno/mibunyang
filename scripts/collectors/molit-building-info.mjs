@@ -178,7 +178,7 @@ export function onlyEmptyFields(info, current) {
 // ── 메인 ─────────────────────────────────────────────────────
 /**
  * `opts.now` — 입주 여부 판정 시각(시험 주입용, 기본 지금).
- * `opts.clock` — 2u 창 판정에 쓰는 "지금"(목록·단지마다 다시 부른다 · 시험 주입용). 없으면 `opts.now` 고정, 그것도 없으면 실제 시각.
+ * `opts.clock` — 그집얼마 창 판정에 쓰는 "지금"(목록·단지마다 다시 부른다 · 시험 주입용). 없으면 `opts.now` 고정, 그것도 없으면 실제 시각.
  * @param {{ now?: Date; clock?: () => Date }} [opts]
  */
 export async function main(opts = {}) {
@@ -220,7 +220,7 @@ export async function main(opts = {}) {
   let updated = 0, skipped = 0, failed = 0, apiCalls = 0;
   /** @type {string | null} 회차 중단 사유 — K-apt 결과 코드·연속 실패(세션589 R2·보완 B3·B4). error_message 로 남는다 */
   let abortMessage = null;
-  /** @type {string | null} 2u 창 때문에 멈춘 사유(SIBLING_KAPT_WINDOW …) — 보완 B1 */
+  /** @type {string | null} 그집얼마 창 때문에 멈춘 사유(SIBLING_KAPT_WINDOW …) — 보완 B1 */
   let windowStop = null;
   const gate = createKaptFailureGate();
   /** 회차 시작 때의 일시 재시도 누적 호출 수 — 끝에서 차이를 쿼터 기록에 더한다(재검사 🟡2) */
@@ -230,13 +230,13 @@ export async function main(opts = {}) {
   const stopForWindow = () => {
     if (!nearSiblingKaptWindow(clock())) return false;
     const left = targets.length - handled;
-    windowStop = `SIBLING_KAPT_WINDOW 2u K-apt 창(KST ${siblingKaptWindowText()}) 또는 시작 ${SIBLING_KAPT_LEAD_MIN}분 전이라 멈춤 — 남은 ${left}곳 다음 회차`;
+    windowStop = `SIBLING_KAPT_WINDOW 그집얼마 K-apt 창(KST ${siblingKaptWindowText()}) 또는 시작 ${SIBLING_KAPT_LEAD_MIN}분 전이라 멈춤 — 남은 ${left}곳 다음 회차`;
     skipped += left;
     return true;
   };
 
   // 3. 지역별 API 호출 → 매칭 → 상세 조회
-  //    2u 창 검사는 시작 때(첫 목록 전)와 목록·단지마다(세션589 보완 B1 — 검사 A1·C1: 이 수집기에는 창 검사가 없었다.
+  //    그집얼마 창 검사는 시작 때(첫 목록 전)와 목록·단지마다(세션589 보완 B1 — 검사 A1·C1: 이 수집기에는 창 검사가 없었다.
   //    10일 회차는 housing-permits 뒤에 시작하고, 러너는 놓친 날을 같은 실행에 이어 돈다).
   regionLoop: for (const [region, regionTargets] of Object.entries(regionGroups)) {
     if (isInterrupted()) break;  // 세션 321: graceful shutdown (외부 region loop)
@@ -332,7 +332,7 @@ export async function main(opts = {}) {
 
   if (!dryRun) await recordApiQuota("molit-building-info", "MOLIT_KEY", apiCalls);
   // 회차 중단은 error_message 머리말 KAPT_RESULT_<코드> · KAPT_FETCH_FAIL 로(세션589 R2·보완 B4),
-  // 2u 창 때문에 멈춘 회차는 SIBLING_KAPT_WINDOW 로 남긴다(감시 ⑮ 가 읽는다 — 보완 B2).
+  // 그집얼마 창 때문에 멈춘 회차는 SIBLING_KAPT_WINDOW 로 남긴다(감시 ⑮ 가 읽는다 — 보완 B2).
   await recordCollectorRun(PHASE, { ok: updated, skip: skipped, fail: failed, errorMessage: abortMessage ?? windowStop });
   if (failed > 0) process.exit(1);
 }

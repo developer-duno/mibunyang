@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * 분양 알림 문자를 보내는 곳은 맥미니 하나다(2u 세션585). 요일·시각·`--live` 는 레포 밖(desktop_setting 의 scripts/mac-mibunyang)에
+ * 분양 알림 문자를 보내는 곳은 맥미니 하나다(그집얼마 세션585). 요일·시각·`--live` 는 레포 밖(desktop_setting 의 scripts/mac-mibunyang)에
  * 있어 그쪽 시험(test.sh 의 notify)이 지킨다. 여기서는 레포 안에 두 번째로 보내는 길이 생기지 않는 것과, 안내 글이 그 예약을
  * 가리키는 것을 지킨다. 깃허브 쪽은 notify-subscribers.workflow.test.mjs.
  */

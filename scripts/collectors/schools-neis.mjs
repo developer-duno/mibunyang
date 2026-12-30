@@ -61,7 +61,7 @@ export async function searchKakao(lat, lng, keyword, radius) {
     if (page > 1) await sleep(100); // 쪽 사이 간격 = 질의 사이 간격과 같다
     const url = `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(keyword)}&category_group_code=SC4&x=${lng}&y=${lat}&radius=${radius}&sort=distance&size=15&page=${page}`;
     const res = await fetchWithRetry(url, { headers: { Authorization: `KakaoAK ${KAKAO_KEY}` } });
-    // 쪽마다 본다 — 200 인데 모양이 깨진 응답을 「학교 0곳」으로 저장하지 않게(2u 세션553)
+    // 쪽마다 본다 — 200 인데 모양이 깨진 응답을 「학교 0곳」으로 저장하지 않게(그집얼마 세션553)
     const data = assertKakaoShape(await res.json(), keyword);
     for (const d of data.documents) {
       // 쪽 경계에서 같은 장소가 겹쳐 나오면 한 번만 센다(id 없는 문서는 그대로 둔다)
@@ -725,11 +725,11 @@ export function shouldRefuseLocalWriteWithoutSchoolInfo({ dryRun, rescaleOnly, h
 }
 
 // ── 메인 수집 로직 ──────────────────────────────────────────────
-/** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 회차를 멈춘다(2u 세션552 · 한 곳씩 부르므로 5곳 ≈ 3분). */
+/** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 회차를 멈춘다(그집얼마 세션552 · 한 곳씩 부르므로 5곳 ≈ 3분). */
 const KAKAO_CONN_FAIL_LIMIT = 5;
 
 /**
- * main 이 던진 오류(단지·학교 표 읽기 실패 등 시작도 못 한 회차) 처리 — infra-kakao.mjs handleMainFailure 와 같은 꼴(2u 세션570).
+ * main 이 던진 오류(단지·학교 표 읽기 실패 등 시작도 못 한 회차) 처리 — infra-kakao.mjs handleMainFailure 와 같은 꼴(그집얼마 세션570).
  * collector_runs 에 failure 1행을 남긴 **뒤** exit 1 → 감시 ⑬ 이 다음 날 잡는다. 정기 회차의 yml 단계는 continue-on-error 라
  * 이 행이 없으면 워크플로는 초록이고 14일 뒤 ⑤-b 가 울 때까지 아무도 모른다.
  * `--rescale-only` 는 남기지 않는다(그 모드는 성공해도 기록하지 않는다 — rescaleOnly 주석). dry-run 은 recordCollectorRun 이 건너뛴다.
@@ -745,7 +745,7 @@ export async function handleMainFailure(err) {
   process.exit(1);
 }
 
-// export = 시험이 가짜 Supabase·카카오로 차단기·집계를 재기 위해서(2u 세션552). CLI 진입은 아래 isCLI.
+// export = 시험이 가짜 Supabase·카카오로 차단기·집계를 재기 위해서(그집얼마 세션552). CLI 진입은 아래 isCLI.
 export async function main() {
   const dryRun = process.argv.includes("--dry-run");
   const limitIdx = process.argv.indexOf("--limit");

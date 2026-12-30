@@ -122,7 +122,7 @@
  *
  * ⏰ **시간창 = KST 03:20~05:00 + "오늘 스냅샷 확인"** — 화면 정적 JSON 은 `daily-deploy.yml` 이
  * 재생성(cron 03:00 KST 이나 **실제 실행 03:04~03:10**, 최근 8회 실측)하고 재수집은 **화·금 05:30** 에
- * 교통·편의시설 = 집 PC 러너(`kosis-local-runner.mjs`, 2u 세션570) · 학교 = `collect-naver-listings-incremental.yml`
+ * 교통·편의시설 = 집 PC 러너(`kosis-local-runner.mjs`, 그집얼마 세션570) · 학교 = `collect-naver-listings-incremental.yml`
  * (둘 다 **시작 시 대상 목록을 뜬다**)이 한다. 집 PC 가 그 시각에 꺼져 있으면 교통·편의시설 재수집은 켜진 뒤로 늦어진다.
  * 그 **사이**에서만 지워야 한다 — 밖에서 지우면 "지하철 없음·병원 0개"가 최대 하루 화면에
  * 나간다(`purge-to-recollect-timing.md`). 창 안이어도 그날 배포가 아직 안 끝났을 수 있어
@@ -739,7 +739,7 @@ export function findTruePlaceholders(rows) {
  *   13초 차이로 살았다 — 운이었다.
  * - 상한: 재수집(교통·편의시설 = 집 PC 러너 `kosis-local-runner.mjs` · 학교 = `collect-naver-listings-incremental.yml`,
  *   화·금)은 05:30 시작이고 `transport-tago` 는 **시작 시 대상 목록을 뜬다** → 05:30 직전 purge 는 그날 재수집을 놓친다.
- *   교통이 다시 받는 500곳도 해당 — 도는 중에 좌표를 고치면 옛 좌표 값이 새 시각으로 저장돼 한 달쯤 남는다(2u 세션553).
+ *   교통이 다시 받는 500곳도 해당 — 도는 중에 좌표를 고치면 옛 좌표 값이 새 시각으로 저장돼 한 달쯤 남는다(그집얼마 세션553).
  *
  * ⚠️ 창만으로는 부족하다 — 그날 배포가 실제로 끝났는지는 `deploySnapshotTakenToday` 가 본다.
  */

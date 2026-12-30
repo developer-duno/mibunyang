@@ -74,7 +74,7 @@ export function findUncoveredWorkflows(collectNames, monitoredNames) {
 // "워크플로는 초록불인데 실제로는 아무것도 안 한" 회차를 아무도 못 본다.
 // 실제로 그런 수집기가 **8개** 있었고(environment·noise-estimate·industry-match·
 // dart-builders·calc-floors·regulation-seed·geocode-missing·reverse-geocode),
-// 그중 `geocode-missing`·`reverse-geocode` 는(그때 — 2u 세션585 부터 맥미니 러너) 워크플로가 `continue-on-error: true` 라
+// 그중 `geocode-missing`·`reverse-geocode` 는(그때 — 그집얼마 세션585 부터 맥미니 러너) 워크플로가 `continue-on-error: true` 라
 // 실패해도 초록불이어서 어느 감시에도 안 걸리는 완전 무음 구간이었다(세션 504 배선 완료).
 //
 // 이 검사는 **그 사고가 새 수집기로 재발하는 것**을 막는다. 지금은 0건이다 —

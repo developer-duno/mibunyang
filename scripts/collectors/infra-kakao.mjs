@@ -23,7 +23,7 @@ if (!KAKAO_KEY) { logError(PHASE, "KAKAO_KEY 환경변수 필요"); process.exit
 // re-export for backward compat (infra-kakao.test.mjs에서 import)
 export { createSemaphore };
 const sem = createSemaphore(5); // 동시 5건 (Kakao 초당 50건 중 안전 마진)
-/** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 회차를 멈춘다 — 동시에 5곳을 부르니 5 는 한순간일 뿐이다(2u 세션552). */
+/** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 회차를 멈춘다 — 동시에 5곳을 부르니 5 는 한순간일 뿐이다(그집얼마 세션552). */
 const KAKAO_CONN_FAIL_LIMIT = 10;
 
 /**
@@ -56,7 +56,7 @@ export const REQUIRED_KEYS = [...CATEGORIES.map((c) => c.key), "subway_dist"];
 
 /**
  * 건너뛸(=이미 완결 + 최근 갱신) apartment_id 집합.
- * 시계 = `kakao_updated_at`(이 수집기만 씀 · 세션681). `updated_at` 은 police·childcare·emergency·air-quality·2u 가
+ * 시계 = `kakao_updated_at`(이 수집기만 씀 · 세션681). `updated_at` 은 police·childcare·emergency·air-quality·그집얼마가
  * 올리는 공유 시계(DB 트리거)라 판정에 쓰지 않는다 — 쓰면 남이 찍은 시각으로 「최신」이 되어 재확인이 꺼진다.
  * @param {Record<string, unknown>[]} rows infra 행 (apartment_id, kakao_updated_at, 카테고리 컬럼)
  * @param {number} [nowMs]
@@ -83,13 +83,13 @@ export function buildFreshIds(rows, nowMs = Date.now(), days = FRESH_DAYS) {
 //   묶인다. 2026-10-31 실측 3,440행 중 3,255행이 2026-10-18T13:59:24Z — 30일 뒤 정기 회차(KST 11/20 05:30) 한 번에
 //   3,264단지 × 9콜 ≈ 29,376 카카오 콜이 몰리고, 그 뒤로도 30일마다 같은 몰림이 되풀이된다.
 // N = 800 근거(.omc/artifacts/session679/transition-b2.md ②-b):
-//   - 회차 = 화·금 KST 05:30(집 PC 러너 kosis-local-runner.mjs — 2u 세션570, 그 전엔 GitHub incremental, 주 2회) · 단지당 9콜 ·
+//   - 회차 = 화·금 KST 05:30(집 PC 러너 kosis-local-runner.mjs — 그집얼마 세션570, 그 전엔 GitHub incremental, 주 2회) · 단지당 9콜 ·
 //     단지당 약 0.7초(동시 5, 10/29 run 86단지 60초) → 800단지 ≈ 9~10분 · 7,200콜. 러너가 20분(표의 timeoutMin)에 끊으므로 상한을 올리면 같이 본다.
 //   - 몰림(좌표 있는 단지 전부 — 10/31 실측 3,440) → 800×4 + 240 = 5회차 ≈ 2.5주에 흩어짐(「2~3주」 · 첫 회차 11/03 화).
 //   - 평시 처리량: 30일에 회차 약 8.6번 × 800 = 약 6,880단지 — 지금 3,440단지의 두 배라 밀림이 쌓이지 않는다.
 // 고르는 순서: ① 한 번도 못 채운 행(infra 행 없음·REQUIRED_KEYS 중 빈칸) ② kakao_updated_at 오래된 순(NULL = 맨 앞) ③ id.
 //   처리한 행은 kakao_updated_at 이 지금으로 바뀌어 뒤로 가므로, 이번에 못 고른 행은 다음 회차 맨 앞에 온다(굶주림 없음).
-//   updated_at 은 police·childcare·emergency·air-quality·2u 가 올리는 공유 시계라 쓰지 않는다(세션681 · 마이그 20261101000000).
+//   updated_at 은 police·childcare·emergency·air-quality·그집얼마가 올리는 공유 시계라 쓰지 않는다(세션681 · 마이그 20261101000000).
 // --force(신선도 무시)는 --max-apts 와 함께만 — 단독이면 resolveMaxApts 가 던진다(전량 약 31,000콜 방지 · 세션681).
 export const DEFAULT_MAX_APTS = 800;
 /** 이번 회차에 상한으로 다음 회차로 넘긴 단지 수 — collector_runs.error_message 표식(status 는 그대로) */
@@ -266,7 +266,7 @@ export async function handleMainFailure(err) {
   process.exit(1);
 }
 
-// export = 시험이 가짜 Supabase·카카오로 차단기·집계를 재기 위해서(2u 세션552). CLI 진입은 아래 isCLI.
+// export = 시험이 가짜 Supabase·카카오로 차단기·집계를 재기 위해서(그집얼마 세션552). CLI 진입은 아래 isCLI.
 export async function main() {
   const dryRun = process.argv.includes("--dry-run");
   // 세션679: 한 회차 상한 — 인자 없으면 기본 DEFAULT_MAX_APTS · 세션681: --force 는 --max-apts 와 함께만(단독이면 던짐)

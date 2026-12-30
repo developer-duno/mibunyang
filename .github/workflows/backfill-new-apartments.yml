@@ -15,7 +15,7 @@ concurrency:
   group: data-collection
   cancel-in-progress: false
 
-# Phase 1(빈 좌표 받기 → 주소 채우기)은 2u 세션585 에 맥미니 러너로 옮겼다(kosis-local-runner.mjs 매일 05:30 — GitHub 러너의 카카오 연결 끊김).
+# Phase 1(빈 좌표 받기 → 주소 채우기)은 그집얼마 세션585 에 맥미니 러너로 옮겼다(kosis-local-runner.mjs 매일 05:30 — GitHub 러너의 카카오 연결 끊김).
 # 여기 되살리면 두 곳에서 돈다(가드 = _naver-bat-guard.test.mjs). 아래 계산은 전에도 Phase 1 이 실패해도 돌았고(if: always) DB 의 좌표를 읽는다.
 jobs:
   # ── Phase 2: 계산 (병렬 — 외부 API 는 calc-school-walk 의 카카오 조회뿐, 세션566) ──────────────

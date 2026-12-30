@@ -868,7 +868,7 @@ describe("readWithRetry — 응답이 안 왔을 때만 다시 읽는다", () =>
 });
 
 /**
- * 어느 시험 단지와도 안 이어지는 활성 매물 1건 — 활성 매물이 통째로 0건이면 회차가 멈추므로(2u 세션574),
+ * 어느 시험 단지와도 안 이어지는 활성 매물 1건 — 활성 매물이 통째로 0건이면 회차가 멈추므로(그집얼마 세션574),
  * 「이 단지엔 매물이 없다」를 보는 시험은 빈 표 대신 이 행을 넣는다.
  */
 const UNRELATED_ARTICLE = {
@@ -955,7 +955,7 @@ describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
     expect(new Set(db.reads.map((q) => q.name))).toEqual(
       new Set(["complexes", "heating", "complex_links", "apartments", "articles", "재조회-매물수", "complex_price_history", "재조회-naver"]));
     for (const q of [...db.reads, ...db.writes]) expect(q.signal, q.name).toBeInstanceOf(AbortSignal);
-    // 2u 세션574: 매물 확인 시각 재료 — 이 칸들을 안 읽으면 날짜가 전부 비워진다(가짜 DB 는 select 를 안 거른다)
+    // 그집얼마 세션574: 매물 확인 시각 재료 — 이 칸들을 안 읽으면 날짜가 전부 비워진다(가짜 DB 는 select 를 안 거른다)
     const cols = (/** @type {string} */ n) => db.reads.find((q) => q.name === n).cols;
     expect(cols("articles")).toMatch(/\blast_seen_at\b/);
     expect(cols("재조회-매물수")).toMatch(/\bnaver_fetched_at\b/);
@@ -988,7 +988,7 @@ describe("main() — 끝내 못 읽으면 쓰지 않고 회차 실패", () => {
   it.each([
     ["complexes", "complexes 조회 실패: 0건"],
     ["articles", "articles 통합 조회 실패: 활성 매물 0건"],
-  ])("%s 가 오류 없이 0건으로 읽히면 throw + failure 기록 + 쓰기 0 (전 단지 확인 시각을 지우지 않는다 — 2u 세션574)", async (name, message) => {
+  ])("%s 가 오류 없이 0건으로 읽히면 throw + failure 기록 + 쓰기 0 (전 단지 확인 시각을 지우지 않는다 — 그집얼마 세션574)", async (name, message) => {
     const db = makeDb((q) => (q.name === name ? { data: [], error: null } : undefined));
     await expect(run()).rejects.toThrow(message);
     expect(db.writes).toEqual([]);
@@ -1301,7 +1301,7 @@ describe("main() recordCollectorRun 편입", () => {
   });
 
   it("정상 종료(쓸 것 없음) → status=success / ok=0 / fail=0 기록", async () => {
-    // 단지·매물은 서로 안 이어지는 1건씩(0건이면 회차가 멈춘다 — 2u 세션574), 나머지 표는 빈 배열 → 4 Phase 전부 통과, throw 없음.
+    // 단지·매물은 서로 안 이어지는 1건씩(0건이면 회차가 멈춘다 — 그집얼마 세션574), 나머지 표는 빈 배열 → 4 Phase 전부 통과, throw 없음.
     // 페이지 읽기는 전부 fetchAllPages 커서 경로(세션555 — 시간 제한·다시 읽기 때문에 selectAll 을 안 쓴다).
     // → .not() 도 체인 가능해야 한다(뒤에 .order().limit() 이 붙는다).
     const emptyResult = { data: [], error: null };
@@ -2027,7 +2027,7 @@ describe("세션589 짝 짓기 게이트 — Phase 1(N2)·Phase 4(N1·V6) 실전
     expect(sellWrites(updateCalls, "apt-3")).toEqual([]);
   });
 
-  // ── 매물 확인 시각(2u 세션574) ─────────────────────────────
+  // ── 매물 확인 시각(그집얼마 세션574) ─────────────────────────────
   // naver_fetched_at = 고른 단지 활성 매물의 last_seen_at 최댓값. 옛 Phase 3 은 작업 시각을 적어, 수집이 멈춘 뒤에도
   // 화면에 매일 오늘 날짜가 찍혔다(사장님 결정 2026-12-24 「가」).
   /** 매매 매물 — last_seen_at 을 하나씩 준다. @param {string} no @param {Array<string | null>} seen */

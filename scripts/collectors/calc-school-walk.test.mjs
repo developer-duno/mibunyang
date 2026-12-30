@@ -23,7 +23,7 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
     selectAll: vi.fn(),
     fetchWithRetry: vi.fn(),
     sleep: vi.fn(() => Promise.resolve()),
-    recordCollectorRun: vi.fn(), // 2u 세션553: main 을 돌리는 시험용(실제 DB 기록 0)
+    recordCollectorRun: vi.fn(), // 그집얼마 세션553: main 을 돌리는 시험용(실제 DB 기록 0)
     createReporter: vi.fn(() => ({
       success: vi.fn(), fail: vi.fn(), skip: vi.fn(), interrupted: vi.fn(() => false),
       summary: vi.fn(() => ({ elapsed: "0.0", ok: 0, fail: 0, skip: 0, total: 0 })),
@@ -468,9 +468,9 @@ describe("학교명 판정 — 공유 모듈만 쓰고 로컬 복제본이 없�
   });
 });
 
-// ── 2u 세션553: 카카오 연결 차단기 — main 을 가짜 DB·가짜 카카오로 끝까지 돌린다 ──────────
+// ── 그집얼마 세션553: 카카오 연결 차단기 — main 을 가짜 DB·가짜 카카오로 끝까지 돌린다 ──────────
 // 사건 run 49054151299(2026-12-13): 231곳을 한 곳 약 37초씩 헛기다리다 잡 한도 60분에 잘려 직접 계산 몫도 저장 못 했다.
-describe("카카오 연결 차단기 — main (2u 세션553)", () => {
+describe("카카오 연결 차단기 — main (그집얼마 세션553)", () => {
   const originalArgv = process.argv;
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); process.argv = originalArgv; });
 
@@ -581,7 +581,7 @@ describe("카카오 연결 차단기 — main (2u 세션553)", () => {
     expect(result.errorMessage).toBeNull();
   });
 
-  // 2u 세션554(PR #930 검사 🟡1): 연결 아닌 오류는 세지도, 0 으로 되돌리지도 않는다(_shared createConnectionBreaker 의 의도).
+  // 그집얼마 세션554(PR #930 검사 🟡1): 연결 아닌 오류는 세지도, 0 으로 되돌리지도 않는다(_shared createConnectionBreaker 의 의도).
   for (const other of /** @type {const} */ (["broken", "busy"])) {
     it(`연결 실패 2 → 연결 아닌 오류(${other}) → 연결 실패 3 이면 연속 5곳으로 걸린다 — 끼어든 오류가 0 으로 되돌리지 않는다`, async () => {
       const { called, result } = await run(8, (i) => (i === 3 ? other : i <= 6 ? "conn" : "ok"));
@@ -591,7 +591,7 @@ describe("카카오 연결 차단기 — main (2u 세션553)", () => {
     });
   }
 
-  // 2u 세션554(PR #930 검사 🟡2): 429·5xx 만 계속 오면 차단기가 안 걸린다 → 재탐색 고리 전체 시간 상한 30분.
+  // 그집얼마 세션554(PR #930 검사 🟡2): 429·5xx 만 계속 오면 차단기가 안 걸린다 → 재탐색 고리 전체 시간 상한 30분.
   it("앞 60곳 성공 뒤 429·5xx 만 와 30분을 넘으면 — 그 자리에서 멈춤 · 직접 계산·찾은 곳은 저장 · 오류가 절반 미만이어도 실패 + 사유 · exit 1", async () => {
     const { called, lookupSaved, saved, result, exitSpy, sec } = await run(120, (i) => (i <= 60 ? "ok" : "busy"));
     expect(called).toBe(110); // 실패 50곳 × 36.5초 = 1,825초 > 1,800초 (49곳까지는 1,788.5초라 한 곳 더 부른다)
@@ -613,7 +613,7 @@ describe("카카오 연결 차단기 — main (2u 세션553)", () => {
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
-  // 2u 세션554(PR #931 검사 🟡1): 오류 없이 느리기만 해도 상한에 걸리면 실패로 남아야 감시(① — exit 1)가 본다.
+  // 그집얼마 세션554(PR #931 검사 🟡1): 오류 없이 느리기만 해도 상한에 걸리면 실패로 남아야 감시(① — exit 1)가 본다.
   it("오류 0곳 · 한 곳 29초씩 느린 성공 → 63곳 뒤 상한에 멈춤 · 찾은 63곳 저장 · 오류 0곳이어도 실패 1 + 사유 · exit 1", async () => {
     const { called, lookupSaved, result, exitSpy, sec } = await run(80, () => "ok", { okMs: 29_000 });
     expect(called).toBe(63); // 쉬는 시간은 시험에서 0 — 62곳 × 29초 = 1,798초(상한 안) · 63곳 = 1,827초 → 64번째 머리에서 멈춤
@@ -624,7 +624,7 @@ describe("카카오 연결 차단기 — main (2u 세션553)", () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
-  // 2u 세션554(PR #931 검사 🟡2): 마지막 단지가 상한을 넘기며 끝나면 남은 곳이 없으니 멈춘 것이 아니다(비교는 고리 머리에서).
+  // 그집얼마 세션554(PR #931 검사 🟡2): 마지막 단지가 상한을 넘기며 끝나면 남은 곳이 없으니 멈춘 것이 아니다(비교는 고리 머리에서).
   it("경계 — 마지막 63번째가 상한을 넘기며 끝나면 남은 0곳 · 성공 · 사유 글 없음", async () => {
     const { called, lookupSaved, result, exitSpy } = await run(63, () => "ok", { okMs: 29_000 });
     expect(called).toBe(63);

@@ -36,7 +36,7 @@ jobs:
             exit 1
           fi
 
-      # 새 단지(ah-*) 등록은 2u 세션585 에 맥미니 러너로 옮겼다(kosis-local-runner.mjs 매일 05:30 맨 앞 — GitHub 러너의 카카오 연결 끊김).
+      # 새 단지(ah-*) 등록은 그집얼마 세션585 에 맥미니 러너로 옮겼다(kosis-local-runner.mjs 매일 05:30 맨 앞 — GitHub 러너의 카카오 연결 끊김).
       # 이 회차(11:30)보다 먼저라 그날 등록된 단지도 여기서 바로 경쟁률을 받는다. 경쟁률은 이미 있는 단지만 갱신하므로 등록이 실패한 날에도 돈다.
       # 등록 단계를 여기 되살리면 두 곳에서 돈다(가드 = _naver-bat-guard.test.mjs)
       - name: Run collector

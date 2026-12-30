@@ -30,8 +30,8 @@ export const haversine = haversineKm;
  * 세션 548: 받기 실패·오류 봉투·덜 받음은 「0건」이 아니다 — 던져서 단지 루프(infra upsert)에
  * 닿기 전에 회차를 실패로 끝낸다(main().catch → exit 1 → 러너가 알림). 옛 코드는 HTTP 200 +
  * 오류 봉투(한도 초과·키 오류)면 `<item>` 0개로 break 해 빈/덜 받은 목록으로 전 단지
- * infra.emergency 를 0·null 로 덮었다. 2u `backend/crawler/emergency_api.py`(#891) 와 같은 꼴.
- * - 쪽마다 `<resultCode>` 가 00 이 아니면 던짐(정상 = 0 으로만 된 코드 — 이 창구는 00, 2u `emergency_api.py`·`public_data_api.py` 판정과 같음)
+ * infra.emergency 를 0·null 로 덮었다. 그집얼마 `backend/crawler/emergency_api.py`(#891) 와 같은 꼴.
+ * - 쪽마다 `<resultCode>` 가 00 이 아니면 던짐(정상 = 0 으로만 된 코드 — 이 창구는 00, 그집얼마 `emergency_api.py`·`public_data_api.py` 판정과 같음)
  * - `<resultCode>` 도 `<item>` 도 없으면 「모양 모름」으로 던짐
  * - 첫 쪽 totalCount 를 고정하고, 받은 원래 `<item>` 수(좌표 없어 거른 것 포함) < totalCount 면 던짐
  * - totalCount 0 또는 쓸 수 있는 시설 0건이면 던짐(전국 응급의료기관이 0곳일 수는 없다)

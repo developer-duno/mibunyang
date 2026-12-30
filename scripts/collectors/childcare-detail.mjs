@@ -7,7 +7,7 @@
  * 요청 parameter: key (인증키) + arcode (시군구코드 5자 = GU_LAWD_MAP, 창구 번호가 다른 곳은 _childcare-arcode.mjs) — stcode 는 넣지 않는다
  * 응답 형식: REST + XML, 1 arcode = 그 시군구 시설 전체(<item> 여러 개, 좌표+상세)
  *   세션606 탐침(.omc/artifacts/session603/probe_1007.log): 파주 41480 → 346건, 겹침 330/330.
- *   2u 실측(childcare_api.py): stcode 키를 빈 값으로라도 넣으면 ERROR-100, key 를 먼저.
+ *   그집얼마 실측(childcare_api.py): stcode 키를 빈 값으로라도 넣으면 ERROR-100, key 를 먼저.
  *
  * 70 필드 그룹:
  *   - 위치 6: la / lo / sidoname / sigunname / zipcode / craddr
@@ -54,7 +54,7 @@ const DAILY_LIMIT = parseInt(process.env.DAILY_LIMIT ?? "1000", 10);
 // GH 러너(해외 IP) 가 api.childcare.go.kr(평문 HTTP) 에 막히면 호출마다 ~30s×3 재시도로 매달려
 // timeout 으로 잘렸다(세션 398 raw 로그: 세종 fetch failed 연쇄, KOSIS 6/9 사고와 같은 꼴).
 const GLOBAL_DEAD_CIRCUIT = parseInt(process.env.GLOBAL_DEAD_CIRCUIT ?? "5", 10);
-// 저장이 재시도 뒤에도 연속으로 이 수만큼 안 되면 DB 쪽 장애로 보고 회차를 멈춘다(2u 세션570).
+// 저장이 재시도 뒤에도 연속으로 이 수만큼 안 되면 DB 쪽 장애로 보고 회차를 멈춘다(그집얼마 세션570).
 const SAVE_FAIL_CIRCUIT = 5;
 
 /**
@@ -227,7 +227,7 @@ export function parseChildcareDetailXml(xml) {
 
 /**
  * 시군구 하나의 질의 주소 — key 먼저, arcode 만. stcode 는 넣지 않는다(빈 값도 금지):
- * 2u 실측(`childcare_api.py`) stcode 키가 있으면 ERROR-100, 없으면 그 시군구 시설 전체를 준다.
+ * 그집얼마 실측(`childcare_api.py`) stcode 키가 있으면 ERROR-100, 없으면 그 시군구 시설 전체를 준다.
  * arcode 는 GU_LAWD_MAP 코드여야 한다 — 시설번호 앞자리(파주 40400 등)는 INFO-200 0건(세션606 원인 ①).
  * @param {string} key
  * @param {string} arcode
@@ -508,7 +508,7 @@ export function isMomentarySaveFailure({ error, status }) {
 
 /**
  * 시군구 하나의 childcare 저장 — 순간 오류일 때만 2초·5초 쉬고 다시(2026-12-22 합천군 한 곳의 521 HTML 오류로 회차가
- * failure 가 됐다 · 2u 세션570). 같은 id 에 같은 값을 통째로 쓰므로 앞 시도가 실은 저장됐어도 되풀이가 안전하다.
+ * failure 가 됐다 · 그집얼마 세션570). 같은 id 에 같은 값을 통째로 쓰므로 앞 시도가 실은 저장됐어도 되풀이가 안전하다.
  * @param {any} sb
  * @param {number} id
  * @param {unknown} childcare

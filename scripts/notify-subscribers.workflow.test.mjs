@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * 깃허브에서는 분양 알림 문자가 나가지 않는다(2u 세션585) — 보내는 곳은 맥미니 하나(notify-subscribers.mac.test.mjs).
+ * 깃허브에서는 분양 알림 문자가 나가지 않는다(그집얼마 세션585) — 보내는 곳은 맥미니 하나(notify-subscribers.mac.test.mjs).
  * 두 곳에서 같이 돌면 같은 문자가 두 번 나간다. 발송기 코드의 시험으로는 안 보이는 자리라 워크플로 파일을 읽어 본다.
  */
 import { readdirSync, readFileSync } from "node:fs";

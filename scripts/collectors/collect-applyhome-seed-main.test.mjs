@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * collect-applyhome-seed.mjs main 끝까지 — 카카오 검색 실패가 「좌표 없는 INSERT」 로 새지 않는지(2u 세션570).
+ * collect-applyhome-seed.mjs main 끝까지 — 카카오 검색 실패가 「좌표 없는 INSERT」 로 새지 않는지(그집얼마 세션570).
  * 진짜 kakaoSearch·fetchWithRetry·중복 판정을 태우고, 밖은 가짜 fetch · 가짜 시계 · 가짜 DB 다(외부 호출·쓰기·기다림 0).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

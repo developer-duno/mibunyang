@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * childcare-detail.mjs 저장 재시도 — 2026-12-22 경남 합천군 한 곳의 저장이 게이트웨이 HTML 오류로 실패해
- * 회차가 failure 로 남은 사건(2u 세션570). main 을 끝까지 돌리되 DB 는 **진짜 supabase-js + 가짜 fetch** 다
+ * 회차가 failure 로 남은 사건(그집얼마 세션570). main 을 끝까지 돌리되 DB 는 **진짜 supabase-js + 가짜 fetch** 다
  * (HTML 응답이 `{ error: { message: 본문 } }` 로 바뀌는 길을 그대로 탄다). 외부 호출·DB 쓰기·실제 기다림 0.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

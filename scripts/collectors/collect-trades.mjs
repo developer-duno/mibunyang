@@ -62,7 +62,7 @@ export function xmlResultCode(xml) {
 
 /**
  * 세션 548: XML 응답의 결과 코드가 정상이 아니면 던진다(HTTP 200 + 오류 봉투 = 빈 성공이 아니다).
- * 정상 = 0 으로만 된 코드(실거래 새 창구 "000" · 옛 창구 "00" — 2u `backend/crawler/public_data_api.py`
+ * 정상 = 0 으로만 된 코드(실거래 새 창구 "000" · 옛 창구 "00" — 그집얼마 `backend/crawler/public_data_api.py`
  * 와 같은 판정). 공공데이터포털 공통 봉투는 `<returnReasonCode>`. 코드가 아예 없으면 지금처럼 통과
  * (기존 시험 사본이 header 없는 모양이라 — 모양 판정은 이 PR 범위 밖).
  * @param {string} xml
@@ -197,7 +197,7 @@ async function fetchXml(url) {
  *
  * 세션589: 같은 item 으로 `trade_deals` 행(`deals`)도 만든다 — 원문 한 건 = 한 행이라 `seen` 으로 접지 않는다.
  * `trades` 행 만들기·`seen` 열쇠·`validate` 는 그대로다. 분양권 "입"(입주권)은 `deals` 에서만 빠지고
- * `skippedOwnership` 으로 센다(`trades` 행에는 지금처럼 들어간다 — 2u 가 읽는 표의 내용을 바꾸지 않는다).
+ * `skippedOwnership` 으로 센다(`trades` 행에는 지금처럼 들어간다 — 그집얼마가 읽는 표의 내용을 바꾸지 않는다).
  * 한 달 응답이 중간에 예외로 끊기면 그 달 `deals` 는 버린다(반쪽 응답으로 열쇠를 교체하지 않게).
  */
 export async function fetchTradeRows(lawdCd, months, type, rg, seen, prevFallbackUsed) {

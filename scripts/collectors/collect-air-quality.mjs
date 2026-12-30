@@ -19,7 +19,7 @@
  *   화면에 "오늘"로 보이던 거짓이라 **지운다**(`buildStationOnly`).
  * - **바뀐 것만 쓴다**(`classifyStationOnly`) — 첫 회차만 대량(실시간 키 제거), 그 뒤엔 신규 단지 수 +
  *   `infra.air_station_*` 어긋남(infraOnly). (세션603 재검사 때는 자매 `env_air.py` 가 같은 두 칸을 매일
- *   100곳씩 덮어 매주 약 700곳이 infraOnly 였다 → **세션604 에 자매 env_air.py 폐지**(2u PR #675, 10/06
+ *   100곳씩 덮어 매주 약 700곳이 infraOnly 였다 → **세션604 에 자매 env_air.py 폐지**(그집얼마 PR #675, 10/06
  *   20:46 재시작) — 이제 이 두 칸은 이 수집기만 쓰고, 첫 회차(10/08) 다음 날부터 매일 infraOnly ≈ 0 이 정상이다.)
  * - 안전장치: 측정소·거리 변경 30 초과면 안 씀(`--expect-station-changes=N` 정확 일치만 통과) ·
  *   측정소 목록 totalCount 잘림이면 멈춤 · 쓰기 직전 사본 `.omc/artifacts/air-station-only-backup/<날짜>.json`.

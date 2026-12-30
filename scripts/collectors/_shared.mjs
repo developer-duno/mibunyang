@@ -189,7 +189,7 @@ export async function upsertBatch(table, rows, conflictCol, batchSize = 500, sb 
 // ── 청약홈(odcloud) 전수 목록 한 쪽 판정 ─────────────────────
 /**
  * 청약홈 전수 목록의 한 쪽을 받아 행과 「끝났나」를 준다. 덜 받은 채 끝나면 **던진다**.
- * 2026-12-23 00:17 회차는 창구가 HTTP 200 + 0건(전체 0)을 줬는데 「새 공고 없음」으로 success 가 됐다 — 두 시간 전엔 1787건(2u 세션570).
+ * 2026-12-23 00:17 회차는 창구가 HTTP 200 + 0건(전체 0)을 줬는데 「새 공고 없음」으로 success 가 됐다 — 두 시간 전엔 1787건(그집얼마 세션570).
  * 과거 공고까지 다 주는 목록이라 0건은 정상일 수 없다. ⚠️ 날짜 등으로 거른 조회에는 쓰지 않는다(0건이 정상일 수 있다).
  * @template T
  * @param {{ data?: T[]; totalCount?: number } | null} json 응답 본문(perPage 1000)
@@ -210,7 +210,7 @@ export function takeOdcloudPage(json, got, op) {
 // ── API 호출 (재시도 포함) ──────────────────────────────────
 /**
  * 429 의 Retry-After 를 따르되 한 번에 이만큼까지만 기다린다. 여러 수집기(fetchWithRetry 를 쓰는 곳 약 30곳)가 같이 쓰는 함수라
- * 상대가 120초를 주면 한 곳에서 360초(3번) 멈춰 회차 시간 한도를 먹는다(2u 세션554 검사 #931).
+ * 상대가 120초를 주면 한 곳에서 360초(3번) 멈춰 회차 시간 한도를 먹는다(그집얼마 세션554 검사 #931).
  */
 export const RETRY_AFTER_MAX_MS = 60_000;
 
@@ -253,10 +253,10 @@ export async function fetchWithRetry(url, options = {}, retries = 3) {
   throw new Error(`fetchWithRetry: ${retries}회 재시도 소진`);
 }
 
-/** 교통 다시 받기가 「있던 것이 없음으로」 바뀐 단지가 너무 많아 저장을 막은 회차의 error_message 머리말 — 감시 ⑬ 이 이 상수로 읽는다(2u 세션553). */
+/** 교통 다시 받기가 「있던 것이 없음으로」 바뀐 단지가 너무 많아 저장을 막은 회차의 error_message 머리말 — 감시 ⑬ 이 이 상수로 읽는다(그집얼마 세션553). */
 export const TRANSPORT_GONE_BLOCKED = "TRANSPORT_GONE";
 
-// ── 카카오 연결 차단기 (2u 세션552) ──────────────────────────
+// ── 카카오 연결 차단기 (그집얼마 세션552) ──────────────────────────
 // 사건 2026-12-11: GitHub 실행기에서 카카오에 연결이 안 되는 날, 단지마다 재시도 3회(약 36초)를 끝까지 헛기다려
 // infra 800곳 96분 · schools 는 잡 한도 240분에 잘려 기록도 못 남겼다 → 연속으로 연결이 안 되면 회차를 멈춘다.
 /** 멈춘 회차의 error_message 머리말 — 감시 ⑬(monitor-collectors checkLocalFailures)이 이 상수로 읽는다. */
@@ -305,7 +305,7 @@ export function createConnectionBreaker(limit) {
 }
 
 /**
- * 카카오 응답 모양 검사(세션681 · infra·schools·transport 가 같이 쓴다 — 2u 세션553). `meta` 가 객체가 아니거나 `documents` 가 배열이 아니면 던진다 —
+ * 카카오 응답 모양 검사(세션681 · infra·schools·transport 가 같이 쓴다 — 그집얼마 세션553). `meta` 가 객체가 아니거나 `documents` 가 배열이 아니면 던진다 —
  * 모양이 깨진 응답(한도·장애 의심)을 「0건」으로 덮어쓰지 않게(그 단지는 실패 → 옛 값 유지).
  * 정상 0건(`documents: []`, `meta.total_count: 0`)은 그대로 통과.
  * @param {unknown} data
@@ -1070,7 +1070,7 @@ export function GU_LAWD_CODES(region, gu) {
 // ── 건설사 별칭 ────────────────────────────────────────────
 /**
  * 수집기가 **원표 apartments.builder 에 쓰는** 별칭표 — 세션676 PR-C 직전 판에서 얼렸다(`resolveBuilderForWrite` 전용).
- * 원표 builder 에 쓰는 글자 — 바꾸면 2u 화면·DART 대상·VIEW 대체 연결이 바뀐다(세션676 D1·D5).
+ * 원표 builder 에 쓰는 글자 — 바꾸면 그집얼마 화면·DART 대상·VIEW 대체 연결이 바뀐다(세션676 D1·D5).
  * @type {import("../types.ts").BuilderAliasMap}
  */
 const WRITE_BUILDER_ALIASES = {
@@ -1179,7 +1179,7 @@ export function resolveBuilder(name) {
 }
 
 /**
- * 원표 builder 에 쓰는 글자 — 바꾸면 2u 화면·DART 대상·VIEW 대체 연결이 바뀐다(세션676 D1·D5).
+ * 원표 builder 에 쓰는 글자 — 바꾸면 그집얼마 화면·DART 대상·VIEW 대체 연결이 바뀐다(세션676 D1·D5).
  * 세션676 PR-C 직전 `resolveBuilder` 와 같은 동작으로 얼렸다(옛 별칭표 `WRITE_BUILDER_ALIASES` · 꼬리 안 뗌).
  * 쓰는 곳 = collect-applyhome-seed(새 행) · naver-presale(빈칸 채움) · collect-data(옛 전체수집 mapItem).
  * @param {string | null | undefined} name

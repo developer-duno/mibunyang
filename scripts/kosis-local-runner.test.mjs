@@ -62,10 +62,10 @@ const at = (y, m, d) => new Date(y, m - 1, d);
  */
 const DAILY = ["collect-air-quality.mjs", "air-annual-attach.mjs"];
 
-/** 매일 **맨 앞**에 도는 셋(2u 세션585 — 청약홈 새 단지 등록 → 좌표 받기 → 주소 채우기). 모든 날짜 단언의 머리에 붙는다. */
+/** 매일 **맨 앞**에 도는 셋(그집얼마 세션585 — 청약홈 새 단지 등록 → 좌표 받기 → 주소 채우기). 모든 날짜 단언의 머리에 붙는다. */
 const HEAD = ["collect-applyhome-seed.mjs", "geocode-missing.mjs", "reverse-geocode.mjs"];
 
-/** 매주 화·금 꼬리(2u 세션570 — 교통 → 편의시설). 대기질 **뒤**라 화·금 날짜 단언은 DAILY 다음에 이것을 붙인다. */
+/** 매주 화·금 꼬리(그집얼마 세션570 — 교통 → 편의시설). 대기질 **뒤**라 화·금 날짜 단언은 DAILY 다음에 이것을 붙인다. */
 const TUE_FRI = ["transport-tago.mjs", "infra-kakao.mjs"];
 
 describe("collectorsDueOn — 일자 디스패치", () => {
@@ -74,7 +74,7 @@ describe("collectorsDueOn — 일자 디스패치", () => {
   });
 
   it("매월 10일은 출산율 + 건축물상세가 due 다", () => {
-    // 2026-07-10 = 금요일(2u 세션570 부터 교통·편의시설 꼬리)
+    // 2026-07-10 = 금요일(그집얼마 세션570 부터 교통·편의시설 꼬리)
     expect(collectorsDueOn(at(2026, 7, 10))).toEqual([
       ...HEAD,
       "collect-fertility-rate.mjs",
@@ -90,13 +90,13 @@ describe("collectorsDueOn — 일자 디스패치", () => {
     // 채워질수록 계속 밀린다.
     // 4일은 어느 `day` 항목도 없고, 2026-07-04 는 토요일이라 `dow` 항목에도 안 걸린다.
     // 세션605: 대기질 2종이 매일(daily)이 되어 이제 "빈 날"은 없다 — 매일 항목만 남는다.
-    // 2u 세션585: 매일 항목이 다섯(맨 앞 셋 + 대기질 둘)이 됐다.
+    // 그집얼마 세션585: 매일 항목이 다섯(맨 앞 셋 + 대기질 둘)이 됐다.
     expect(collectorsDueOn(at(2026, 7, 4))).toEqual([...HEAD, ...DAILY]);
   });
 
   it("분기 수집기(sale-price)는 1·4·7·10월 17일에만 due 다", () => {
     // 세션519: 17일에 공시가격(월간)이 합류했다 — 분기 게이트는 sale-price 에만 걸린다.
-    // 2026-07-17 = 금요일(2u 세션570 부터 교통·편의시설 꼬리)
+    // 2026-07-17 = 금요일(그집얼마 세션570 부터 교통·편의시설 꼬리)
     expect(collectorsDueOn(at(2026, 7, 17))).toEqual([
       ...HEAD,
       "collect-maintenance.mjs",
@@ -166,10 +166,10 @@ describe("collectorsDueOn — 일자 디스패치", () => {
         "sgis-map-emd.mjs",
         // 세션 693(PR-4b): 지자체 단지별 미분양 명단(대구) 평시 반영 — 매월 8일, 9일 KOSIS 앞.
         "collect-unsold-govlist.mjs",
-        // 2u 세션570: GitHub 러너의 카카오·버스 파일 연결 끊김 → 교통·편의시설을 매주 화·금 이 러너로(학교는 GitHub 에 남김).
+        // 그집얼마 세션570: GitHub 러너의 카카오·버스 파일 연결 끊김 → 교통·편의시설을 매주 화·금 이 러너로(학교는 GitHub 에 남김).
         "transport-tago.mjs",
         "infra-kakao.mjs",
-        // 2u 세션585: 같은 까닭으로 청약홈 새 단지 등록·좌표 받기·주소 채우기를 매일 맨 앞에. GH 예약에서 뺐으므로 여기 없으면 아예 안 돈다.
+        // 그집얼마 세션585: 같은 까닭으로 청약홈 새 단지 등록·좌표 받기·주소 채우기를 매일 맨 앞에. GH 예약에서 뺐으므로 여기 없으면 아예 안 돈다.
         "collect-applyhome-seed.mjs",
         "geocode-missing.mjs",
         "reverse-geocode.mjs",
@@ -196,7 +196,7 @@ describe("MOLIT 5종 이전 (세션 515)", () => {
     ]);
   });
 
-  // 세션603: 토요일 건너뛰기 제거 — 한도는 창구별이라 2u 토요일 실거래(RTMS)와 합산되지 않는다.
+  // 세션603: 토요일 건너뛰기 제거 — 한도는 창구별이라 그집얼마 토요일 실거래(RTMS)와 합산되지 않는다.
   it("10일이 토요일이어도 건축물상세가 그날 돈다", () => {
     // 2026-10-10 = 토요일
     expect(collectorsDueOn(at(2026, 10, 10))).toEqual([
@@ -210,7 +210,7 @@ describe("MOLIT 5종 이전 (세션 515)", () => {
   it("11일에는 건축물상세 보충 실행이 없다 (10일에 이미 돌았으므로)", () => {
     // 2026-10-11 = 일요일, 전날 10-10 = 토요일 — 옛 보충 줄이 남아 있으면 두 번 돈다
     expect(collectorsDueOn(at(2026, 10, 11))).toEqual([...HEAD, "housing-permits.mjs", ...DAILY]);
-    // 2026-09-11 = 금요일(2u 세션570 부터 교통·편의시설 꼬리)
+    // 2026-09-11 = 금요일(그집얼마 세션570 부터 교통·편의시설 꼬리)
     expect(collectorsDueOn(at(2026, 9, 11))).toEqual([...HEAD, "housing-permits.mjs", ...DAILY, ...TUE_FRI]);
   });
 
@@ -233,14 +233,14 @@ describe("MOLIT 5종 이전 (세션 515)", () => {
   });
 
   // 세션589 R3: --limit=600 → 300 + --budget-min=40. K-apt 간격이 1.5초가 되어 단지당 ~6콜 = 약 9초,
-  // 300곳도 40분 안에 다 못 돈다 — 05:30 시작이면 06:10 전에 스스로 끝나 2u 06:20 K-apt 회차와 안 겹친다.
-  it("관리비 5회차 전부 --limit=300 --budget-min=40 을 넘긴다 (인자가 빠지면 전 대상이 몰리고 2u 06:20 창을 침범)", () => {
+  // 300곳도 40분 안에 다 못 돈다 — 05:30 시작이면 06:10 전에 스스로 끝나 그집얼마 06:20 K-apt 회차와 안 겹친다.
+  it("관리비 5회차 전부 --limit=300 --budget-min=40 을 넘긴다 (인자가 빠지면 전 대상이 몰리고 그집얼마 06:20 창을 침범)", () => {
     const rows = DAY_TABLE.filter((e) => e.script === "collect-maintenance.mjs");
     expect(rows.map((e) => e.day)).toEqual([15, 16, 17, 18, 19]);
     for (const r of rows) expect(r.args).toEqual(["--limit=300", "--budget-min=40"]);
   });
 
-  // 2u 세션585: 그 앞에 매일 세 항목(상한 합 14분)이 생겼다 — 2u 06:20 창은 수집기의 창 검사가 막는다(순서 전제가 아니다).
+  // 그집얼마 세션585: 그 앞에 매일 세 항목(상한 합 14분)이 생겼다 — 그집얼마 06:20 창은 수집기의 창 검사가 막는다(순서 전제가 아니다).
   it("관리비 앞에는 매일 맨 앞 셋뿐이다 — 그날 날짜 항목 가운데 첫째", () => {
     for (const d of [15, 16, 17, 18, 19]) {
       const first = DAY_TABLE.find((e) => e.day === d);
@@ -466,7 +466,7 @@ describe("행안부 인구 2종 이전 (세션 550)", () => {
     expect(dry).toEqual({ skip: "⏭ collect-unsold-govlist.mjs — --dry-run 미지원 — 건너뜀(미리보기는 수집기 단독 --dry-run --impact-out=<경로>)" });
     expect(planEntryRun(gov, "/x/collect-unsold-govlist.mjs", false)).toEqual({ args: ["/x/collect-unsold-govlist.mjs", "--apply", "--source=daegu"] });
     expect(planEntryRun(crime, "/x/collect-crime-safety.mjs", true)).toEqual({ args: ["/x/collect-crime-safety.mjs", "--dry-run"] });
-    // 이 표식이 붙은 항목은 govlist + 카카오 수집기 매일 3줄(2u 세션585)·화·금 4줄(2u 세션570)뿐(다른 항목의 --dry-run 시험 경로는 그대로)
+    // 이 표식이 붙은 항목은 govlist + 카카오 수집기 매일 3줄(그집얼마 세션585)·화·금 4줄(그집얼마 세션570)뿐(다른 항목의 --dry-run 시험 경로는 그대로)
     expect(DAY_TABLE.filter((e) => e.noDryRun === true).map((e) => e.script)).toEqual([
       ...HEAD,
       "collect-unsold-govlist.mjs",
@@ -550,7 +550,7 @@ describe("행안부 인구 2종 이전 (세션 550)", () => {
   });
 });
 
-describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
+describe("교통·편의시설 집 PC 이전 (그집얼마 세션570)", () => {
   const TRANSPORT = "transport-tago.mjs";
   const INFRA = "infra-kakao.mjs";
 
@@ -602,7 +602,7 @@ describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
     for (const r of rows) expect(r.args, `dow ${r.dow}`).toEqual(["--budget-min=30"]);
   });
 
-  // 표 맨 끝 = 러너 한도 2시간을 넘겨도 앞 항목(관리비·대기질 등)은 이미 끝나 있다(2u 세션569 맹점 검사 ★2).
+  // 표 맨 끝 = 러너 한도 2시간을 넘겨도 앞 항목(관리비·대기질 등)은 이미 끝나 있다(그집얼마 세션569 맹점 검사 ★2).
   it("네 줄은 표 맨 끝 · 대기질 재부착보다 뒤 · 같은 요일에선 교통이 편의시설보다 앞", () => {
     const iAttach = DAY_TABLE.findIndex((e) => e.script === "air-annual-attach.mjs");
     const tail = DAY_TABLE.slice(iAttach + 1);
@@ -681,7 +681,7 @@ describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
   });
 
   // 진짜 자식 프로세스로 잰다 — 가짜 수집기(30초 잠듦)를 0.3초 상한으로 돌리면 Node 가 끊고(ETIMEDOUT) 러너는 실패로 센다.
-  //   PC 가 바쁘면 프로세스 띄우기만 몇 초라 시험 한도 90초(기본 5초에서 두 번 헛빨강 — 2u 세션570). 뜻(다 기다리지 않고 끊는다)은 그대로.
+  //   PC 가 바쁘면 프로세스 띄우기만 몇 초라 시험 한도 90초(기본 5초에서 두 번 헛빨강 — 그집얼마 세션570). 뜻(다 기다리지 않고 끊는다)은 그대로.
   it("시간 초과 = 실패 (가짜 수집기 · 카카오 호출 0) · 정상 종료·exit 3 판정은 옛 그대로", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "kosis-timeout-"));
     try {
@@ -722,7 +722,7 @@ describe("교통·편의시설 집 PC 이전 (2u 세션570)", () => {
   });
 });
 
-describe("새 단지 등록·좌표 받기·주소 채우기 이전 (2u 세션585)", () => {
+describe("새 단지 등록·좌표 받기·주소 채우기 이전 (그집얼마 세션585)", () => {
   it("매일 돈다 — 한 달 31일 어느 날이든 맨 앞 셋이 등록 → 좌표 → 주소 차례다", () => {
     for (let d = 1; d <= 31; d++) expect(collectorsDueOn(at(2027, 1, d)).slice(0, HEAD.length), `1/${d}`).toEqual(HEAD);
   });
@@ -791,7 +791,7 @@ describe("datesToProcess — 놓친 날 보충", () => {
   });
 
   it("여러 날 밀려도 **한 번에 하나만** 메운다 — 쿼터 폭발 방지", () => {
-    // 15~19일 maintenance 는 회차당 최대 약 1,800 회(세션589 전엔 3,600). 여러 날을 몰아 돌리면 한도·2u 창을 넘긴다.
+    // 15~19일 maintenance 는 회차당 최대 약 1,800 회(세션589 전엔 3,600). 여러 날을 몰아 돌리면 한도·그집얼마 창을 넘긴다.
     expect(datesToProcess("2026-08-15", d(2026, 8, 21))).toEqual(["2026-08-16", "2026-08-21"]);
   });
 
@@ -818,7 +818,7 @@ describe("datesToProcess — 놓친 날 보충", () => {
   });
 });
 
-// ── 놓친 화·금 보충 (2u 세션570) — 교통·편의시설은 이 러너가 유일한 예약 실행이라 가운데 날이 버려지면 아무 데서도 안 돈다 ──
+// ── 놓친 화·금 보충 (그집얼마 세션570) — 교통·편의시설은 이 러너가 유일한 예약 실행이라 가운데 날이 버려지면 아무 데서도 안 돈다 ──
 describe("planRun — 놓친 화·금의 교통·편의시설만 한 번 보충", () => {
   const names = (/** @type {ReturnType<typeof planRun>} */ p) => p.days.map((d) => [d.date, d.entries.map((e) => e.script)]);
   const plus = (/** @type {Date} */ base, /** @type {number} */ n) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
@@ -961,7 +961,7 @@ describe("planRun — 놓친 화·금의 교통·편의시설만 한 번 보충"
     expect(on.ran, on.out).toEqual([...HEAD, "naver-devplan.mjs --kinds=road,rail,station,jigu", ...DAILY_RAN, ...HEAD, ...DAILY_RAN, ...TUE_FRI_RAN]);
   }, 90_000);
 
-  // 맨 앞 셋이 카카오 끊김으로 죽는 날에도 뒤의 실거래·대기질은 그날 돌아야 한다 (2u 세션585 검사 rv1).
+  // 맨 앞 셋이 카카오 끊김으로 죽는 날에도 뒤의 실거래·대기질은 그날 돌아야 한다 (그집얼마 세션585 검사 rv1).
   it("앞의 수집기가 실패해도 그날 나머지를 끝까지 다 부르고, 실패로 끝나며(1), 처리일은 남긴다", () => {
     const sixth = runCopy("2026-12-22", ["--date=2027-01-06"], false, HEAD);
     expect(sixth.ran, sixth.out).toEqual([...HEAD, "collect-market-stats.mjs", "collect-trades.mjs", ...DAILY_RAN]);

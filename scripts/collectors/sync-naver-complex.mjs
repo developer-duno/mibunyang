@@ -11,7 +11,7 @@
  * Phase 4: articles 집계 → apartments (평균 관리비, 대표 방향)
  *
  * 네이버 매물 수집이 꺼져 있으면(`_naver-land.mjs`) Phase 2 만 건너뛴다 — 나머지는 이미 저장된 단지·실거래(공유 표,
- * 2u 가 공공 자료로 계속 채운다)·옛 매물로 새 단지의 빈칸을 채우므로 창구가 닫혀도 돈다.
+ * 그집얼마가 공공 자료로 계속 채운다)·옛 매물로 새 단지의 빈칸을 채우므로 창구가 닫혀도 돈다.
  *
  * 사용법:
  *   node scripts/collectors/sync-naver-complex.mjs              (Supabase UPDATE)
@@ -405,7 +405,7 @@ export async function main(opts = {}) {
   const warnSteps = [];
   /**
    * 쓰기 한 Phase — 응답 없는 실패를 세어, 멈추지 않고 끝났어도 `WRITE_STOP_STREAK`(30)건 이상이면 경고에 남긴다.
-   * 바로 끊기는 쓰기는 60초 조건 때문에 멈추지 않으니, 안 세면 실패 수백 건이 success 로 묻힌다(2u 세션556 적대 🟡1).
+   * 바로 끊기는 쓰기는 60초 조건 때문에 멈추지 않으니, 안 세면 실패 수백 건이 success 로 묻힌다(그집얼마 세션556 적대 🟡1).
    * @param {import("@supabase/supabase-js").SupabaseClient} client @param {AptUpdate[]} updates @param {string} label @param {string} step
    */
   const flushPhase = async (client, updates, label, step) => {
@@ -428,7 +428,7 @@ export async function main(opts = {}) {
     { keyCol: "complex_no" },
   );
   if (cxErr) throw new Error(`complexes 조회 실패: ${cxErr}`);
-  // 오류 없이 0건 = 정상일 수 없는 답(평소 6만여 건) — 그대로 가면 전 단지의 매물 확인 시각이 지워진다(2u 세션574).
+  // 오류 없이 0건 = 정상일 수 없는 답(평소 6만여 건) — 그대로 가면 전 단지의 매물 확인 시각이 지워진다(그집얼마 세션574).
   if (complexRows.length === 0) throw new Error("complexes 조회 실패: 0건");
   const complexes = /** @type {ComplexRow[]} */ (complexRows);
   logStep(`complexes: ${complexes.length}건`);
@@ -437,7 +437,7 @@ export async function main(opts = {}) {
   // 세션534: .range 도 .limit 도 없던 생 쿼리 → PostgREST 가 1000행에서 조용히 잘랐다.
   // 같은 뿌리 결함 → 커서 경유로 전환. (그때 「not-null 행 0 이라 잠복」은 낡았다 — 2026-12 기준 약 51만 행.)
   // 이 조회는 is_active 조건이 없다(비활성 매물의 난방 값도 건물 성질이라 씀). 그래서 활성 구간이 끝난 뒤
-  // 옛 비활성 구간을 기본 키로 훑다 8초에 걸렸다(09-17~12-07 매 회차) → 2u V076 부분 색인
+  // 옛 비활성 구간을 기본 키로 훑다 8초에 걸렸다(09-17~12-07 매 회차) → 그집얼마 V076 부분 색인
   // `ix_articles_heating_article_no (article_no) WHERE heating_type IS NOT NULL`(2026-12-10)로 해소.
   // 이 필터·정렬을 바꾸면 그 색인을 못 탈 수 있다 — 바꾸기 전에 EXPLAIN 으로 확인.
   const { rows: heatingRows, error: hErr } = await fetchAllPages(
@@ -508,7 +508,7 @@ export async function main(opts = {}) {
   );
   // 반만 읽은 매물로는 매물 수·층수·관리비가 실제보다 적거나 틀리게 계산된다 → 쓰지 않고 회차 실패(세션555).
   if (artFetchErr) throw new Error(`articles 통합 조회 실패: ${artFetchErr}`);
-  // 활성 매물이 통째로 0건이면 고른 단지가 하나도 없어 전 단지의 확인 시각이 null 이 된다 → 첫 쓰기 전에 멈춘다(2u 세션574).
+  // 활성 매물이 통째로 0건이면 고른 단지가 하나도 없어 전 단지의 확인 시각이 null 이 된다 → 첫 쓰기 전에 멈춘다(그집얼마 세션574).
   // 수집이 꺼져 있으면 Phase 2 가 안 돌아 그 일이 없고, 새 매물이 안 들어와 언젠가 0건이 될 수 있다 → 멈추지 않는다.
   if (NAVER_LAND_ENABLED && allArticles.length === 0) throw new Error("articles 통합 조회 실패: 활성 매물 0건");
   logStep(`articles 통합: ${allArticles.length}건`);
@@ -744,7 +744,7 @@ export async function main(opts = {}) {
       // 이제 Phase 4 와 같은 게이트: 아파트마다 후보(매물 수가 있는 단지) 중 **500m + 정리한 이름 ≥0.75 +
       // 차수·블록 충돌 없음**을 지난 가장 가까운 단지 하나의 매물 수만 쓴다. 통과한 게 없으면 매물 수는 쓰지 않는다
       // (기존 값도 지우지 않는다 — 비우기는 전이표로 따로). 대신 확인 시각(`naver_fetched_at`)을
-      // 비워 화면이 옛 매물 수를 숨기게 한다(2u 세션574). 좌표·이름은 Phase 1 이 읽은 행(`aptIndexBase`)에서 본다
+      // 비워 화면이 옛 매물 수를 숨기게 한다(그집얼마 세션574). 좌표·이름은 Phase 1 이 읽은 행(`aptIndexBase`)에서 본다
       // (재조회 행 `aptsForUnsold` 에는 lat·lng 가 없다).
       /** @type {Map<string, ComplexRow[]>} */
       const sellCandidatesByApt = new Map();
@@ -778,7 +778,7 @@ export async function main(opts = {}) {
         }
 
         // 매물을 마지막으로 확인한 시각 — 이 작업이 돈 시각이 아니다. 매일 새벽 작업 시각을 적던 옛 코드는
-        // 수집이 멈춘 뒤에도 화면에 오늘 날짜를 찍었다(2u 세션574). 고른 단지가 없으면 null = 화면이 매물 수를 숨긴다.
+        // 수집이 멈춘 뒤에도 화면에 오늘 날짜를 찍었다(그집얼마 세션574). 고른 단지가 없으면 null = 화면이 매물 수를 숨긴다.
         const lastSeen = cpx ? counts[cpx.complex_no].lastSeen : null;
         if (seenMs(lastSeen) !== seenMs(apt.naver_fetched_at)) row.naver_fetched_at = lastSeen;
 

@@ -71,7 +71,7 @@ const SEARCH_MAX_PAGES = 3;
 export const FILTER_FIX_AT = "2026-08-07T00:00:00.000Z";
 
 /**
- * 다시 받기(2u 세션553) — 한 번 저장한 단지를 다시 안 봐서, 그 뒤 생긴 역·나들목이 영영 안 들어왔다(기장역 옆 단지 KTX 16.4km).
+ * 다시 받기(그집얼마 세션553) — 한 번 저장한 단지를 다시 안 봐서, 그 뒤 생긴 역·나들목이 영영 안 들어왔다(기장역 옆 단지 KTX 16.4km).
  * 저장한 지 REFRESH_DAYS 일 넘은 행을 오래된 순으로 회차(주 2회)마다 최대 REFRESH_LIMIT 곳. 30일 ≈ 8.6회차 × 500 = 4,300 > 전체 3,605행.
  */
 export const REFRESH_DAYS = 30;
@@ -149,7 +149,7 @@ const BUS_KNOWN_HOLES = ["강원특별자치도 속초시", "강원특별자치�
 
 /**
  * 카카오 받기 — 200 이어도 모양이 깨진 응답(meta·documents 배열 없음)은 「0건」이 아니라 받기 실패로 던진다
- * (_shared assertKakaoShape · 2u 세션552). 정상 0건(`documents: []`)은 그대로 통과.
+ * (_shared assertKakaoShape · 그집얼마 세션552). 정상 0건(`documents: []`)은 그대로 통과.
  * @param {string} url
  * @param {string} what 오류 문구에 넣을 질의(키워드·카테고리 코드)
  * @returns {Promise<KakaoSearchResponse>}
@@ -595,7 +595,7 @@ export function findHighFailureRates(fails, attempted, threshold = 0.5) {
  *
  * ⚠️ **완료 판정에 `updated_at >= FILTER_FIX_AT` 조건이 함께 걸린다**(세션 497). 그 이전에
  *    수집된 행의 `ic_dist`/`ktx_dist` 는 오염된 이름 기반 필터가 만든 값이라(IC 75.3% 오답)
- *    완료로 치지 않고 상한 없이 다시 받는다(완료 행의 30일 다시 받기는 `findStale` — 2u 세션553).
+ *    완료로 치지 않고 상한 없이 다시 받는다(완료 행의 30일 다시 받기는 `findStale` — 그집얼마 세션553).
  *    값을 지우는 방식(`SET bus_routes = NULL`)은 그동안 버스 점수가
  *    통째로 빠지므로 쓰지 않고, 커트라인만 올려 **기존 값을 유지한 채** 며칠에 걸쳐 자연히
  *    덮어쓰게 한다. `orderTargets` 가 신규 우선 정렬을 하므로 예산에 잘려도 다음 회차가 이어받는다.
@@ -703,10 +703,10 @@ export async function fetchTransportRows(sb) {
   return new Map(rows.map((r) => [r.apartment_id, r]));
 }
 
-/** 카카오 연결 실패 단지가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 회차를 멈춘다(2u 세션552 · schools-neis 와 같은 값). */
+/** 카카오 연결 실패 단지가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 회차를 멈춘다(그집얼마 세션552 · schools-neis 와 같은 값). */
 const KAKAO_CONN_FAIL_LIMIT = 5;
 
-// export = 시험이 가짜 Supabase·카카오로 저장·집계를 재기 위해서(2u 세션552). CLI 진입은 아래 isCLI.
+// export = 시험이 가짜 Supabase·카카오로 저장·집계를 재기 위해서(그집얼마 세션552). CLI 진입은 아래 isCLI.
 export async function main() {
   if (!KAKAO_KEY) { logError(PHASE, "KAKAO_KEY 환경변수 필요"); process.exit(1); }
 
@@ -753,7 +753,7 @@ export async function main() {
   if (anyTarget && !busGrid) {
     logError(PHASE, "버스정류장 파일 로드 실패 — 이번 회차는 신규·재시도만 버스 없이(지하철/IC/KTX만) 진행, 다음 회차가 재시도");
   }
-  // 버스 파일이 없으면 다시 받기는 쉰다 — 하면 멀쩡한 bus_routes 를 null 로 지운다(2u 세션553).
+  // 버스 파일이 없으면 다시 받기는 쉰다 — 하면 멀쩡한 bus_routes 를 null 로 지운다(그집얼마 세션553).
   const refresh = busGrid ? stale.slice(0, REFRESH_LIMIT) : [];
   const refreshIds = new Set(refresh.map((a) => a.id));
   targets = [...targets, ...refresh]; // 신규·재시도가 늘 앞
@@ -767,7 +767,7 @@ export async function main() {
   if (doneCount > refresh.length) rpt.skip(doneCount - refresh.length);
 
   // 벽시계 예산 (세션 496): 완료 판정을 bus_routes 기준으로 바꾸면 TAGO 전면 장애 시
-  // 매 회차 전량이 대상이 될 수 있다. 정기 실행(집 PC 러너 kosis-local-runner.mjs 화·금, 2u 세션570)은
+  // 매 회차 전량이 대상이 될 수 있다. 정기 실행(집 PC 러너 kosis-local-runner.mjs 화·금, 그집얼마 세션570)은
   // 러너 한도 2시간 안에서 뒤의 infra-kakao 에 시간을 남기려고 --budget-min=30 을, 손 실행 창구
   // collect-transport.yml(60분)은 50 을 넘긴다 — 예산 안에서 스스로 멈춘다. 이 수집기는 단지마다 즉시 upsert 하므로 budgetExceeded 로
   // 끊어도 그때까지 처리분은 이미 저장돼 있다(collect-trades/collect-maintenance 선례 답습).
@@ -831,7 +831,7 @@ export async function main() {
       let validICs = [];
       /** @type {KakaoDoc[]} */
       let validKTX = [];
-      // 카카오를 못 받았으면 여기 남는다 — 빈 배열은 「진짜 0건」(9999·99)이라 못 받은 것과 섞으면 안 된다(2u 세션552:
+      // 카카오를 못 받았으면 여기 남는다 — 빈 배열은 「진짜 0건」(9999·99)이라 못 받은 것과 섞으면 안 된다(그집얼마 세션552:
       // 2026-12-11 카카오 연결이 안 된 회차가 5곳을 「지하철 없음」으로 저장하고 성공으로 끝났다).
       /** @type {unknown} */
       let kakaoErr = null;
@@ -912,7 +912,7 @@ export async function main() {
   }
 
   // 호출 실패 요약 (세션 496) — 종류별로 몇 번 못 받았나. 카카오 실패는 위에서 그 단지를 실패로 세고 저장하지 않는다
-  // (2u 세션552). 버스 파일 실패는 bus_routes null 로 저장돼 다음 회차가 다시 하므로 여기 로그·경고로만 남긴다.
+  // (그집얼마 세션552). 버스 파일 실패는 bus_routes null 로 저장돼 다음 회차가 다시 하므로 여기 로그·경고로만 남긴다.
   log(PHASE, `호출 실패 요약: 지하철 ${subwayFailCount} · 버스 ${busFailCount} · IC ${icFailCount} · KTX ${ktxFailCount} (총 ${attemptedCount}건 시도)`);
   const highFailures = findHighFailureRates(
     { subway: subwayFailCount, bus: busFailCount, ic: icFailCount, ktx: ktxFailCount },
@@ -924,7 +924,7 @@ export async function main() {
 
   const stopped = breaker.tripped(targets.length - attemptedCount);
   if (stopped) logError(PHASE, stopped);
-  // 멈추지 않고 몇 곳만 실패한 회차 — 알림(감시 ⑬)에 「어느 단지가 왜」가 보이게 남긴다(2u 세션553). ⑬ 은 앞 80자만 보여 줘 오류가 앞이다.
+  // 멈추지 않고 몇 곳만 실패한 회차 — 알림(감시 ⑬)에 「어느 단지가 왜」가 보이게 남긴다(그집얼마 세션553). ⑬ 은 앞 80자만 보여 줘 오류가 앞이다.
   const more = failedNames.length - 3;
   const failNote = failedNames.length > 0
     ? `${lastError.replace(/\s*\n\s*/g, " ").slice(0, 40)} — 실패 단지 ${failedNames.slice(0, 3).join(" · ")}${more > 0 ? ` 외 ${more}곳` : ""}`

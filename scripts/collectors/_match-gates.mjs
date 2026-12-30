@@ -23,7 +23,7 @@
  * - 네이버 관리비·향(`pickNaverComplexForListing`, N1): 500m + 정리한 이름 ≥ 0.75 + 차수·블록 충돌
  *   없음 → 여럿이면 **가장 가까운 단지**. 500m 판정은 `sync-naver-complex.mjs` 의
  *   `withinMatchRange`/`distanceM` 을 **주입받는다**(그 규칙의 정본은 그 파일 — 여기서 다시 쓰지 않는다).
- * - 2u 창(`inSiblingKaptWindow`, R3): 자매 레포가 같은 K-apt 열쇠를 쓰는 시각에는 비켜 간다.
+ * - 그집얼마 창(`inSiblingKaptWindow`, R3): 자매 레포가 같은 K-apt 열쇠를 쓰는 시각에는 비켜 간다.
  *
  * ⚠️ `_` 접두 = 라이브러리. graceful/exit-quota/orphan 감사가 자동 제외한다(`_molit-api.mjs` 선례).
  * ⚠️ 시각은 전부 인자(`now`)로 받는다 — 시험이 실제 시각에 기대지 않게(`flaky-time-check`).
@@ -41,12 +41,12 @@ export const USEDATE_MAX_DIFF_MONTHS = 24;
 export const NAVER_MIN_NAME_SIM = 0.75;
 
 /**
- * R3 — 자매 레포(naver-estate-web, 2u)가 K-apt 를 쓰는 창(KST, 분 단위, 양끝 포함).
+ * R3 — 자매 레포(naver-estate-web, 그집얼마)가 K-apt 를 쓰는 창(KST, 분 단위, 양끝 포함).
  * `dayOfMonth` 가 있으면 매월 그 날(KST)에만 해당한다.
  * 같은 열쇠라 둘이 겹치면 합계가 K-apt 한계(약 0.9콜/초)를 넘어 약 10분간 전부 04 가 된다.
  *
  * 출처·확인일(자매 레포 일정은 우리 코드가 모르는 채 바뀐다 — 인계를 받을 때마다 이 상수를 grep 해 맞춘다):
- *   - 06:20~08:25 · 12:40~15:15 — 2u 인계 2026-10-01(메모리 `handoff_from_2u_2026-10-01_kapt_rate_limit.md`), 확인 2026-10-02
+ *   - 06:20~08:25 · 12:40~15:15 — 그집얼마 인계 2026-10-01(메모리 `handoff_from_2u_2026-10-01_kapt_rate_limit.md`), 확인 2026-10-02
  *   - 21:00~23:30(관리비 세 번째 회차 신설) · 매월 21일 14:50~21:00(21일 매칭) — 같은 인계의 2026-10-02 추가분, 확인 2026-10-02
  */
 export const SIBLING_KAPT_WINDOWS_KST = Object.freeze([
@@ -379,7 +379,7 @@ export function pickNaverComplexForListing(apt, candidates, { withinRange, dista
   return best;
 }
 
-// ── 2u 창 ───────────────────────────────────────────────────
+// ── 그집얼마 창 ───────────────────────────────────────────────────
 
 /** @param {string} hhmm @returns {number} */
 function minutesOf(hhmm) {
@@ -414,7 +414,7 @@ export function inSiblingKaptWindow(now) {
 /**
  * R3 보강(검사 A1·C1) — 창 안이거나 창 시작 `leadMin` 분 전 안인가. 관리비·건물정보가 **시작 때와 단지마다** 본다.
  * 러너는 놓친 날을 같은 실행에 이어 돌고 컴퓨터가 늦게 켜진 날은 늦게 시작하므로, "시작 + N분" 예산만으로는
- * 2u 창을 못 피한다(15일을 놓친 16일 = 관리비 두 회차가 06:10 넘어 이어 돈다).
+ * 그집얼마 창을 못 피한다(15일을 놓친 16일 = 관리비 두 회차가 06:10 넘어 이어 돈다).
  * @param {Date} now
  * @param {number} [leadMin]
  * @returns {boolean}
