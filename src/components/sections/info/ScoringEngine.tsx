@@ -44,7 +44,7 @@ export const ScoringEngine = memo(function ScoringEngine() {
           // 세션539 A-3①: "500m 이내 감점"은 컷오프가 아니다 — scoreLocation.ts:135-139 는
           // 500m(NOXIOUS_DIST_THRESHOLD) 이상이면 감점을 반감(NOXIOUS_REDUCTION)할 뿐, 감점
           // 자체는 거리와 무관하게 계속된다. 수집기(noxious.mjs)는 2km 까지 담는다.
-          desc: `교통접근성(도시등급별 보정: 특별시↔군 지하철·버스·IC·KTX 가중치 자동 조정) + 학군(초등 도보거리) + 생활인프라(병원·마트·편의점·공원·카페·문화·은행·약국) + 환경(조망·소음·채광) + 혐오시설(${NOXIOUS_DIST_THRESHOLD}m 이상이면 감점 ${NOXIOUS_REDUCTION * 100}%로 완화).`,
+          desc: `교통접근성(도시등급별 보정: 특별시↔군 지하철·버스·IC·KTX 가중치 자동 조정) + 학군(초등 도보거리) + 생활인프라(병원·대형마트·편의점·공원·카페·문화·은행·약국) + 환경(조망·소음·채광) + 혐오시설(${NOXIOUS_DIST_THRESHOLD}m 이상이면 감점 ${NOXIOUS_REDUCTION * 100}%로 완화).`,
         },
         {
           title: "상품성 (9개 지표)",

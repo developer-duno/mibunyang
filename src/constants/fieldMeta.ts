@@ -395,7 +395,7 @@ export const FIELD_META: Record<string, FieldMetaEntry> = {
   cultureDist: { label: "문화시설 거리", section: "입지", unit: "m", fmt: (v) => (v != null ? `${v}m` : "—") },
   pharmacyDist: { label: "약국 거리", section: "입지", unit: "m", fmt: (v) => (v != null ? `${v}m` : "—") },
   hospitalDist: { label: "병원 거리", section: "입지", unit: "m", fmt: (v) => (v != null ? `${v}m` : "—") },
-  martDist: { label: "마트 거리", section: "입지", unit: "m", fmt: (v) => (v != null ? `${v}m` : "—") },
+  martDist: { label: "대형마트 거리", section: "입지", unit: "m", fmt: (v) => (v != null ? `${v}m` : "—") },
   convDist: { label: "편의점 거리", section: "입지", unit: "m", fmt: (v) => (v != null ? `${v}m` : "—") },
   parkDist: { label: "공원 거리", section: "입지", unit: "m", fmt: (v) => (v != null ? `${v}m` : "—") },
   view: { label: "조망", section: "입지", fmt: (v) => v ?? "—" },

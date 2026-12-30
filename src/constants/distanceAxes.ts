@@ -67,7 +67,7 @@ export const DISTANCE_AXES: readonly DistanceAxis[] = [
       { field: "hospitalDist", label: "병원", countField: "hospital" },
       { field: "parkDist", label: "공원", countField: "park" },
       { field: "bankDist", label: "은행", countField: "bank" },
-      { field: "martDist", label: "마트", countField: "mart" },
+      { field: "martDist", label: "대형마트", countField: "mart" },
       // 세션591: 학군 카드의 "초·중·고 가장 가까운 학교" 3줄을 이 축으로 옮겼다(목업 — 0~1km 줄).
       { field: "nearbySchools", label: "초등학교", schoolType: "초" },
       { field: "nearbySchools", label: "중학교", schoolType: "중" },

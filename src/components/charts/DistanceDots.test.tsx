@@ -171,7 +171,7 @@ describe("DistanceDots — 렌더", () => {
     fireEvent.click(screen.getByRole("button", { name: /주변 시설까지 거리 풀이 보기/ }));
     const tip = screen.getByRole("tooltip").textContent ?? "";
     expect(tip).toContain("찾아보지 않은 시설은 줄을 빼요");
-    expect(tip).toContain("편의점·카페·약국은 500m, 병원·마트·문화시설·은행·공원은 1km");
+    expect(tip).toContain("편의점·카페·약국은 500m, 병원·대형마트·문화시설·은행·공원은 1km");
     expect(tip).not.toContain("'미수집'으로 둡니다");
   });
 
@@ -341,7 +341,7 @@ describe("DistanceDots — 개수 병기 (세션 505)", () => {
     // 0 은 '한 곳도 없다'인지 '아직 안 모았다'인지 이 값만으로 못 가른다.
     render(<DistanceDots apt={apt({ hospital: 0, mart: null })} />);
     expect(screen.getByText("병원")).toBeInTheDocument();
-    expect(screen.getByText("마트")).toBeInTheDocument();
+    expect(screen.getByText("대형마트")).toBeInTheDocument();
   });
 
   it("지하철역은 개수 필드가 없어 언제나 이름만 나온다", () => {
