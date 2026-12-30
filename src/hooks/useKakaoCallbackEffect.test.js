@@ -245,7 +245,7 @@ describe("useKakaoCallbackEffect", () => {
     expect(onNeedsMarketingConsent).not.toHaveBeenCalled();
   });
 
-  // 회원 탈퇴 (2u 세션571)
+  // 회원 탈퇴 (그집얼마 세션571)
   function setLoggedInStorage() {
     localStorage.setItem("authToken", "acc");
     localStorage.setItem("refreshToken", "ref");

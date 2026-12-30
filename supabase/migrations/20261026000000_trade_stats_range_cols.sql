@@ -14,7 +14,7 @@
 --
 -- 채우는 주체: scripts/collectors/trade-stats.mjs (SCOPE_COLS 18개 중 넷 — 옛 칸 행·새 칸만 행 두 줄기 모두 실린다).
 --
--- ⚠️ 공유 DB: trade_stats 는 이 프로젝트 소유 표, 2u 가 칸을 하나씩 적어 읽는다(supabase/ownership.json).
+-- ⚠️ 공유 DB: trade_stats 는 이 프로젝트 소유 표, 그집얼마가 칸을 하나씩 적어 읽는다(supabase/ownership.json).
 --   칸 추가는 그쪽 조회를 깨지 않는다. 기존 칸·타입·순서를 바꾸지 않는다.
 --   VIEW apartments_flat 은 trade_stats 칸을 이름으로 골라 읽으므로(ts.* 없음) 이 마이그만으로는 VIEW·공개 JSON 에
 --   끼어들지 않는다 — VIEW 노출은 20261026000002_view_add_range_cols.sql 이 따로 한다.

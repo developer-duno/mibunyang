@@ -6,7 +6,7 @@
 --   수집기 쪽 같은 판정 = scripts/collectors/_shared.mjs asOfRespectState(KOSIS 수집기·명단 계획이 같이 씀) · 감시 = monitor ⑫(i).
 --   칸 이름·순서·형식 그대로(187칸) — CREATE OR REPLACE 로 충분, DROP 없음 → 기존 GRANT 유지.
 --   ⚠️ security_invoker 보존: WITH (security_invoker = on) 을 CREATE 에 직접 명시.
---   2u 영향 0 — 2u 가 읽는 칸(complexKey·units·unsold·memberIds) 이름·형식 그대로. unsold 값이 바뀌는 것은 미래 기준일 행이 있는 묶음뿐.
+--   그집얼마 영향 0 — 그집얼마가 읽는 칸(complexKey·units·unsold·memberIds) 이름·형식 그대로. unsold 값이 바뀌는 것은 미래 기준일 행이 있는 묶음뿐.
 --   운영 DB 미래 기준일 행 = govlist 0 · applyhome 0(2026-11-04 17:3x 메인 실측 — 로그 .omc/artifacts/session697/probe-future-asof.log) → 적용 직후 카드 값 변화 0(순수 예방).
 --
 -- 적용 확인:

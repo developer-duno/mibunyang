@@ -6,7 +6,7 @@
 --   칸 수·순서·이름·형식 그대로(184칸) — CREATE OR REPLACE 로 충분(DROP 없음 → 기존 GRANT 유지).
 --   ⚠️ security_invoker 보존: WITH (security_invoker = on) 을 CREATE 에 직접 명시.
 --   👤 결정(.omc/artifacts/session675/decisions.md 「바」): D1 목록에서만(원표·수집기 그대로) · D2 「현대건설 외 2」 + 점수는 대표사 ·
---   D4 끝 낱말·「(우선) 분양전환 후 잔여세대」 떼기 · D5 2u 영향 0(2u 는 이 VIEW 에서 complexKey·units·unsold·memberIds 만 읽음 —
+--   D4 끝 낱말·「(우선) 분양전환 후 잔여세대」 떼기 · D5 그집얼마 영향 0(그집얼마는 이 VIEW 에서 complexKey·units·unsold·memberIds 만 읽음 —
 --   D:/naver-estate-web/backend/db/mb_bundle_units.py:44) · D6 공동 시공이면 화면 「대표사 부채비율」.
 --   이름 사전 VALUES 는 scripts/collectors/_card-builder.mjs builderCanonValuesSql() 가 만든 글자(표시 = brands.ts 쌍둥이 · 연결 = dart-builders 표).
 --

@@ -14,7 +14,7 @@
 | `VITE_KAKAO_JS_KEY` | 카카오 (프론트) | O | 공개 키 |
 | `KAKAO_REDIRECT_URI` | OAuth 콜백 URL | O | `https://미분양아파트.com/oauth/kakao/callback`. **정식 도메인 = `미분양아파트.com`**(xn--hg3bi2ac4o1ig57cnoa.com)만 카카오 콘솔 등록 → **카카오 로그인은 이 도메인에서만**. `mibunyang-peach.vercel.app`(vercel 기본 alias)는 미등록=KOE006(비로그인 검증만). 세션 416 박제 |
 | `VITE_KAKAO_PHONE_SCOPE` | 카카오 전화번호 scope 토글 (프론트) | - | `true` 일 때만 authorize scope 에 `phone_number` 추가. **카카오 비즈앱 심사+동의항목 활성화 후에만 켤 것** — 심사 전 켜면 카카오 에러. 기본 미설정=OFF=기존 동작. 가이드: `docs/kakao-phone-consent-setup.md`. 세션 427 |
-| `KAKAO_PHONE_REQUIRED` | 가입 직후 번호 칸 스위치 (서버) | - | 정확히 `true` 일 때만 켜짐, **기본 미설정=꺼짐**. 켜면 그 뒤 새로 가입했는데 카카오가 번호를 안 준 회원에게만 환영 창에서 번호를 받는다(이미 있던 회원은 안 물음). 다른 값(`1`·`TRUE`)은 꺼짐. 2u 세션571 |
+| `KAKAO_PHONE_REQUIRED` | 가입 직후 번호 칸 스위치 (서버) | - | 정확히 `true` 일 때만 켜짐, **기본 미설정=꺼짐**. 켜면 그 뒤 새로 가입했는데 카카오가 번호를 안 준 회원에게만 환영 창에서 번호를 받는다(이미 있던 회원은 안 물음). 다른 값(`1`·`TRUE`)은 꺼짐. 그집얼마 세션571 |
 | `VITE_USE_SUPABASE` | DB 모드 전환 | - | `true` → Supabase, 아니면 로컬 JSON |
 
 ## data.go.kr (공공데이터포털) — 발급처 1
@@ -61,10 +61,10 @@
 | `NEIS_KEY` | schools-neis | - | 나이스 교육정보 개방포털 |
 | `SCHOOLINFO_KEY` | schools-neis | - | 학교알리미 학생수(학군 밀도 보정 ±5 원점수). ⚠️ **운영 워크플로 2개(`collect-schools.yml`·`collect-naver-listings-incremental.yml`)에만 있고 로컬 `.env.local` 엔 없다** — 없으면 같은 단지 학군 점수가 달라진다(세션567 실측 63 vs 68). 그래서 로컬 **실제 쓰기**는 시작 전에 멈춘다(`--dry-run`·`--rescale-only`·CI 는 그대로). 학교 점수 반영은 `collect-schools.yml`(`ids` 입력)로 |
 | `DART_KEY` | dart-builders | O (DART 활성 시) | OpenDART 시공사 신용 |
-| `SGIS_CONSUMER_KEY` | sgis-map-emd (`_sgis-api.mjs`) | O (SGIS 매핑 활성 시) | SGIS(국가데이터처) 오픈API 서비스 ID — 인증 토큰 발급용. 이름은 2u·상가와 같게 합의(세션614). 키 하나를 세 레포가 공용 · 일일 5만 회(공식 두 페이지 상충 — 미확인) |
+| `SGIS_CONSUMER_KEY` | sgis-map-emd (`_sgis-api.mjs`) | O (SGIS 매핑 활성 시) | SGIS(국가데이터처) 오픈API 서비스 ID — 인증 토큰 발급용. 이름은 그집얼마·그상가얼마와 같게 합의(세션614). 키 하나를 세 레포가 공용 · 일일 5만 회(공식 두 페이지 상충 — 미확인) |
 | `SGIS_CONSUMER_SECRET` | sgis-map-emd (`_sgis-api.mjs`) | O (SGIS 매핑 활성 시) | SGIS 오픈API 보안키 — `SGIS_CONSUMER_KEY` 와 짝. 없으면 수집기가 시작 전에 exit 1 |
 
-## 솔라피 분양 알림 문자 — 맥미니 `.env.local` 에만 (2u 세션585)
+## 솔라피 분양 알림 문자 — 맥미니 `.env.local` 에만 (그집얼마 세션585)
 
 > `scripts/notify-subscribers.mjs` 가 읽는다. 넣는 파일 = 맥미니 `~/services/mibunyang/.env.local`(다른 집 수집이 읽는 그 파일 · 본체 것과 따로다). 값은 사장님이 직접 넣는다. **따옴표 없이** 적는다(`loadEnv` 는 따옴표를 떼지 않는다). 본체와 깃허브에는 넣지 않는다 — 보내는 곳은 한 곳.
 

@@ -5,7 +5,7 @@ import { TOKEN_KEY } from "@/lib/authToken";
  * 마케팅 수신 동의 상태 훅
  * - 카카오 신규 가입(needsMarketingConsent) 직후 모달 open
  * - submit(consent): POST /api/auth/kakao-consent 로 기록 후 모달 닫음
- * - submit(consent, phone): 번호 칸이 있는 환영 창 — 저장됐는지 돌려주고, 실패 안내는 창 안에서 한다 (2u 세션571)
+ * - submit(consent, phone): 번호 칸이 있는 환영 창 — 저장됐는지 돌려주고, 실패 안내는 창 안에서 한다 (그집얼마 세션571)
  * - 정보 탭 토글(D3): 로그인 손님이 언제든 동의/철회. setConsent 로 현재 상태 갱신.
  * 동의/거부 둘 다 서버에 기록(서버 측 null=미선택 상태 해소)
  *

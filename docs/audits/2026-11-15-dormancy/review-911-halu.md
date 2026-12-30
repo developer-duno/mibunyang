@@ -16,7 +16,7 @@
 | A2 | `ubuntu-24.04` 34곳 · `ubuntu-latest` 0 | 맞음 | 출현 34회, `ubuntu-latest` 가 있는 파일 0개 |
 | A3 | dependabot 한도 0 두 묶음 + 주석 | 맞음 | npm·github-actions 둘 다 `open-pull-requests-limit: 0`, 휴면 주석 있음 |
 | A4 | #908=8c85758f · #909=0d7d03f0 · #910=2b613ec0 | 맞음 | 셋 다 MERGED, 해시 일치 |
-| A4 | ㉗㉘㉙ 이름 | 맞음 | `monitor-collectors.mjs` 의 ㉗ DSR 칸 · ㉘ 카카오 첫 사이클 · ㉙ 2u 글 링크 |
+| A4 | ㉗㉘㉙ 이름 | 맞음 | `monitor-collectors.mjs` 의 ㉗ DSR 칸 · ㉘ 카카오 첫 사이클 · ㉙ 그집얼마 글 링크 |
 | A5 | KOSIS 05:30 · 어린이집 04:30(화만 실행) · 네이버 월·목 08:00 | 맞음 | `register-kosis-task.ps1`, `register-childcare-task.ps1`, `register-naver-task.ps1` |
 | A6 | ⑤-b 대기질 3일·네이버 4일 | 맞음 | `air-quality` stale_days 3, `naver-pipeline` stale_days 4 |
 | A7 | ㉘ 창 11/17~12/03, (b) 11/18~ | 맞음 | `KAKAO_CYCLE_DONE_FROM` 11/17 05:00, `KAKAO_DEFERRED_CHECK_UNTIL` 12/03 00:00, `KAKAO_NULL_CHECK_FROM` 11/18 00:00 |

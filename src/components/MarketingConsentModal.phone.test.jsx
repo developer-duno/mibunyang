@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * 환영 창의 번호 칸 (2u 세션571 — 서버 스위치 KAKAO_PHONE_REQUIRED 가 켜져 「번호 필요」가 실린 회원만)
+ * 환영 창의 번호 칸 (그집얼마 세션571 — 서버 스위치 KAKAO_PHONE_REQUIRED 가 켜져 「번호 필요」가 실린 회원만)
  * 번호 칸이 없는 지금 창은 MarketingConsentModal.test.jsx 가 그대로 본다.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";

@@ -1,5 +1,5 @@
 -- 운영 표 4개(collector_runs·api_quota_log·monitor_alert_state·monitor_daily_snapshot)의
--- 공개(anon/authenticated) 읽기를 막는다. 이 DB 의 anon key 는 자매 사이트(2u.pe.kr) 번들에
+-- 공개(anon/authenticated) 읽기를 막는다. 이 DB 의 anon key 는 자매 사이트(그집얼마.com) 번들에
 -- 공개돼 있어, 이 표의 "Public read" 정책이 사실상 인터넷 전체에 열린 읽기다(세션567 보안 점검).
 -- 관리자 화면(api/admin/collector-status.ts)은 이 마이그와 같은 PR 에서 서비스 키
 -- (getMibuyangSupabase)로 먼저 옮겼으므로, anon 읽기를 막아도 그 화면은 계속 동작한다.

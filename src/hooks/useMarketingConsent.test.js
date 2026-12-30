@@ -54,7 +54,7 @@ describe("useMarketingConsent", () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith("마케팅 수신에 동의하셨습니다"));
   });
 
-  // 번호 칸 (2u 세션571)
+  // 번호 칸 (그집얼마 세션571)
   it("번호가 있으면 같이 보내고 성공을 돌려준다", async () => {
     localStorage.setItem("authToken", "tok-1");
     globalThis.fetch = /** @type {any} */ (vi.fn().mockResolvedValue({ json: async () => ({ ok: true }) }));

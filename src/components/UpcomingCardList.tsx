@@ -59,7 +59,7 @@ export const UpcomingCardList = memo(function UpcomingCardList({
 }: UpcomingCardListProps) {
   // 시간축 그룹 (세션 469): "🔥 청약 임박" → "📆 N월 예정" → "🏠 모집 시작한 분양 중" → "📋 일정 미정".
   // 큰 월 그리드 대신 임박 순 아젠다 (벤치마킹 확정안). 카드 자체는 UpcomingCard 재활용.
-  // 칩의 "올해"도 묶음을 나눈 그 today 에서 읽는다(묶음과 칩이 어긋나지 않게 · 2u 세션 551).
+  // 칩의 "올해"도 묶음을 나눈 그 today 에서 읽는다(묶음과 칩이 어긋나지 않게 · 그집얼마 세션 551).
   const { groups, thisYear } = useMemo(() => {
     const today = new Date();
     return { groups: groupUpcoming(items ?? [], today), thisYear: today.getFullYear() };

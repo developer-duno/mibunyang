@@ -1,7 +1,7 @@
 -- trade_stats.complex_area — 같은 단지 전세가율·적정가를 계산한 대표 전용면적(㎡) 칸 (세션650)
 --
--- 배경: 2u(naver-estate-web) 미분양 상세가 같은 단지 전세가율(complex_jeonse_rate)을 "전세율(이 단지 84㎡)" 처럼
---   어느 평수 기준인지 함께 보여 주려 한다(2u 부탁 10/18). 2u 가 면적을 따로 구하면 우리가 계산에 쓴 면적과
+-- 배경: 그집얼마(naver-estate-web) 미분양 상세가 같은 단지 전세가율(complex_jeonse_rate)을 "전세율(이 단지 84㎡)" 처럼
+--   어느 평수 기준인지 함께 보여 주려 한다(그집얼마 부탁 10/18). 그집얼마가 면적을 따로 구하면 우리가 계산에 쓴 면적과
 --   어긋날 수 있다 → 계산 때 그 면적을 같은 행에 같이 저장한다(사장님 결정 "칸 추가").
 --   값 = scripts/collectors/_trade-scope.mjs computeScopeStats 의 대표 면적 A(apartments 대표 가격 면적,
 --   trade-stats.mjs buildLatestPriceMap)를 소수 넷째 자리 반올림(84.9967 은 그대로 — "84㎡/85㎡" 같은 화면 표기는
@@ -9,7 +9,7 @@
 --
 -- 채우는 주체: scripts/collectors/trade-stats.mjs (SCOPE_COLS 14개 중 하나 — 옛 칸 행·새 칸만 행 두 줄기 모두 실린다).
 --
--- ⚠️ 공유 DB: trade_stats 는 이 프로젝트 소유 표, 2u 가 칸을 하나씩 적어 읽는다(supabase/ownership.json).
+-- ⚠️ 공유 DB: trade_stats 는 이 프로젝트 소유 표, 그집얼마가 칸을 하나씩 적어 읽는다(supabase/ownership.json).
 --   칸 추가는 그쪽 조회를 깨지 않는다. 기존 칸·타입·순서를 바꾸지 않는다.
 --   VIEW apartments_flat(20261007000000_view_add_trade_scope.sql)은 trade_stats 칸을 이름으로 골라 읽으므로(ts.* 없음)
 --   이 칸이 VIEW·공개 JSON 에 끼어들지 않는다.

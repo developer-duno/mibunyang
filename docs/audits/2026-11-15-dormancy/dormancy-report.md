@@ -28,7 +28,7 @@
 | B3 만료일 | API_REGISTRY.md 에 만료일·활용기간 없음(grep 0) · 다른 .claude 문서에도 도메인·Vercel 만료 0 · Supabase Spend cap 꺼짐(메모리 09-27) · 열린 보안 알림 2건 medium(uuid runtime → 11.1.1 · minimatch dev) | 중 | 외부 콘솔은 확인 못 함 |
 | B4 dependabot | dependabot.yml: npm·actions 둘 다 매주 월 06:00 KST, 한도 5, minor/patch 는 묶음, eslint major 는 끔 · 지금 열린 PR 0 · 자동 합치기 워크플로 없음(최근 #892·#893 은 developer-duno 가 직접 합침) · 공식 문서: 한도에 닿으면 새 버전 PR 을 멈춤, 보안 PR 은 따로 10개 한도 · automated-security-fixes enabled:true | 하(main 은 안 바뀜) · 보안 패치가 안 들어가는 건 중 | 결정 5 |
 | B5 러너 | runs-on 34곳 전부 ubuntu-latest · annotation 원문 "The ubuntu-latest label will migrate to Ubuntu 26 beginning October 19, 2026"(CI 43598260967 · daily-deploy 11/13 run) · 지금 이미지는 ubuntu-24.04(20261111.370) · node-version 34곳 전부 24로 고정 · checkout@v7·setup-node@v7·cache@v6·upload-artifact@v7(SHA 가 아니라 주 버전 꼬리표) · 운영 워크플로는 node + `npm ci` 뿐(apt-get·python 0) · `playwright install --with-deps` 는 e2e.yml·warm-playwright-cache.yml:50 에만 | 하~중(E2E·캐시만 위험) | ubuntu-24.04 로 고정 |
-| B6 사람이 하던 일 | 목요일 PC 재시작이 네이버 러너를 죽임(메모리 feedback_thursday_restart_kills_runner) · ⑩권한 기준선 재승인(CLAUDE.md — 2u 가 권한을 바꾸면 매주 월요일 알림) · govlist 차단기 다시 재기 12/08(BACKLOG:446) · lhzone 복구 뒤 수동 1회 · 12/31 상수 PR + 2u 알림(BACKLOG:461) · 법령해석 회신(BACKLOG:411 ⑰) · 서치콘솔 4주 측정(BACKLOG:401) | 중 | — |
+| B6 사람이 하던 일 | 목요일 PC 재시작이 네이버 러너를 죽임(메모리 feedback_thursday_restart_kills_runner) · ⑩권한 기준선 재승인(CLAUDE.md — 그집얼마가 권한을 바꾸면 매주 월요일 알림) · govlist 차단기 다시 재기 12/08(BACKLOG:446) · lhzone 복구 뒤 수동 1회 · 12/31 상수 PR + 그집얼마 알림(BACKLOG:461) · 법령해석 회신(BACKLOG:411 ⑰) · 서치콘솔 4주 측정(BACKLOG:401) | 중 | — |
 
 ## 사장님 결정이 필요한 것
 1. 60일 규칙 대비

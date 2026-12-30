@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * auth/kakao-leave.ts 테스트 — 회원 탈퇴 (2u 세션571)
+ * auth/kakao-leave.ts 테스트 — 회원 탈퇴 (그집얼마 세션571)
  * 가입(kakao)·동의(kakao-consent)·재발급(verify)·탈퇴의 진짜 처리기를 같은 가짜 저장소에 물려
  * "지워졌나 / 안 지워졌나"를 저장소에 남은 것으로 본다. 카카오는 전부 가짜 fetch.
  */

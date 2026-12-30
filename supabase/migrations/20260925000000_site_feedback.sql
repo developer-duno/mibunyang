@@ -2,7 +2,7 @@
 --
 -- 무엇: 사이트 오른쪽 아래 "의견" 버튼으로 로그인 손님이 보낸 건의·버그 제보·정보 오류 신고를 담는다.
 --   쓰기는 POST /api/feedback(service key)만, 읽기·처리·삭제는 관리자 API 만 한다.
--- 보안: 이 DB 의 anon key 는 자매 사이트(2u.pe.kr) 번들에 공개돼 있다(supabase/CLAUDE.md "anon key 공개").
+-- 보안: 이 DB 의 anon key 는 자매 사이트(그집얼마.com) 번들에 공개돼 있다(supabase/CLAUDE.md "anon key 공개").
 --   그래서 RLS 를 켜고 정책을 0개로 두며, anon·authenticated 권한을 전부 회수한다 — 공개 열쇠로는 한 줄도 못 읽고 못 쓴다.
 --   service_role 은 BYPASSRLS 라 정책 없이 읽고 쓴다(권한 지문 마이그 20260924000400 :34-47 과 같은 모양).
 -- 보존: 1년 뒤 자동 삭제(scripts/purge-old-consults.mjs purgeOldFeedback, created_at 기준 365일).

@@ -412,7 +412,7 @@ describe("useKakaoAuth", () => {
   });
 });
 
-// 회원 탈퇴 (2u 세션571) — 탈퇴 표시(kakao_oauth_leave)는 state 와 짝이고 1회용이다
+// 회원 탈퇴 (그집얼마 세션571) — 탈퇴 표시(kakao_oauth_leave)는 state 와 짝이고 1회용이다
 describe("useKakaoAuth — 회원 탈퇴", () => {
   function stubLocation() {
     const location = { origin: "https://site.test", pathname: "/", search: "", href: "" };

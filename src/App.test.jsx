@@ -428,7 +428,7 @@ describe("App 통합 테스트", () => {
       expect(screen.getByText(/테스트파크1차/)).toBeInTheDocument();
     });
 
-    // 2u 세션571 — 도움말 창의 "회원 탈퇴" → 확인 창 → 카카오로 (배선)
+    // 그집얼마 세션571 — 도움말 창의 "회원 탈퇴" → 확인 창 → 카카오로 (배선)
     it("로그인 손님이 '회원 탈퇴'를 누르면 확인 창이 도움말 패널 밖에 뜨고, '그대로 이용하기'로 닫힌다", async () => {
       const user = userEvent.setup();
       localStorage.setItem("authToken", "t");
@@ -529,7 +529,7 @@ describe("App 통합 테스트", () => {
       }
     });
 
-    // 2u 세션571 — 가입 직후 번호 칸. 자동 확인(verify) 답의 needsPhone 이 창을 연다
+    // 그집얼마 세션571 — 가입 직후 번호 칸. 자동 확인(verify) 답의 needsPhone 이 창을 연다
     describe("가입 직후 번호 칸", () => {
       const WELCOME = { name: "휴대폰 번호 입력" };
       /** 서버 답 — 시험마다 바꾼다 @type {Record<string, any>} */

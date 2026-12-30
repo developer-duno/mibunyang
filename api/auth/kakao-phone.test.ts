@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * 가입 직후 번호 칸 — 서버 쪽 (2u 세션571)
+ * 가입 직후 번호 칸 — 서버 쪽 (그집얼마 세션571)
  * 로그인(kakao)·자동 확인과 재발급(verify)·동의 저장(kakao-consent)의 진짜 처리기를 같은 가짜 저장소에 물린다.
  * 스위치 KAKAO_PHONE_REQUIRED 가 정확히 "true" 일 때만 동작하고, 꺼져 있으면 응답·저장이 지금과 같아야 한다.
  */

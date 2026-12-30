@@ -21,10 +21,10 @@
 
 ## Global Constraints
 
-- **옛 칸 계산은 글자 하나도 바꾸지 않는다** — `trade-stats.mjs` 의 `nearby_median`·`jeonse_rate`·`pir`·`psr`·`price_by_area`·`rent_by_area`·`jeonse_by_area`·`price_by_floor`·`recent_trades_6m`·`cancel_ratio_6m`·`avg_floor`·`floor_range`·`nearby_build_year`·`dsr40pass` 경로(`:286-566`·`:599-601`·`:683-694`). 2u 가 `trade_stats` 를 읽는다(`supabase/CLAUDE.md:134` — 칸 삭제·이름 변경 금지, 추가는 무해). 허용되는 변경은 ① 조회 추가(`:225` Promise.all 에 새 조회 · `:226` apartments select 에 칸 추가) ② 결과 행에 새 칸 펼치기 ③ "모든 값 null 이면 건너뜀"(`:569-578`)에 "새 칸도 전부 비었으면" 조건 덧붙이기 ④ 요약 로그·`--out` 추가. 검증 = `git diff` 로 위 구간 변경이 ①~④ 뿐인지 + 옛 칸 시험 초록.
+- **옛 칸 계산은 글자 하나도 바꾸지 않는다** — `trade-stats.mjs` 의 `nearby_median`·`jeonse_rate`·`pir`·`psr`·`price_by_area`·`rent_by_area`·`jeonse_by_area`·`price_by_floor`·`recent_trades_6m`·`cancel_ratio_6m`·`avg_floor`·`floor_range`·`nearby_build_year`·`dsr40pass` 경로(`:286-566`·`:599-601`·`:683-694`). 그집얼마가 `trade_stats` 를 읽는다(`supabase/CLAUDE.md:134` — 칸 삭제·이름 변경 금지, 추가는 무해). 허용되는 변경은 ① 조회 추가(`:225` Promise.all 에 새 조회 · `:226` apartments select 에 칸 추가) ② 결과 행에 새 칸 펼치기 ③ "모든 값 null 이면 건너뜀"(`:569-578`)에 "새 칸도 전부 비었으면" 조건 덧붙이기 ④ 요약 로그·`--out` 추가. 검증 = `git diff` 로 위 구간 변경이 ①~④ 뿐인지 + 옛 칸 시험 초록.
 - 새 계산은 **순수 함수 모듈** `scripts/collectors/_trade-scope.mjs` 에 둔다(DB 접근 0) — `trade-stats.mjs` 는 재료를 읽어 넘기고 결과를 펼치기만.
 - 마이그 파일만 만든다 — **적용은 메인**(psql 리허설 ROLLBACK → 적용 → 권한 지문 재승인). 작업반은 운영 DB 에 DDL·쓰기 0.
-- 운영 DB **읽기**는 허용하되 범위를 정한다: ① 시험 픽스처를 뜨는 조회(대조군 단지 ≤ 20행 + 그 단지들의 `trade_deals` 를 `sgg_cd`·`umd_nm` 으로 좁힌 조회) ② 마지막에 `assign-trade-links.mjs` **미리보기 1회**(연결 표가 아직 없으면 "지금 연결 0" 으로 보고 진행 — 아래 Task 3). 그 밖의 전량 조회·반복 실행 금지(공유 DB · 2u 와 같은 인스턴스). 접속값은 `node --env-file=F:/mibunyang/.env.local` 로만, 값 출력 금지.
+- 운영 DB **읽기**는 허용하되 범위를 정한다: ① 시험 픽스처를 뜨는 조회(대조군 단지 ≤ 20행 + 그 단지들의 `trade_deals` 를 `sgg_cd`·`umd_nm` 으로 좁힌 조회) ② 마지막에 `assign-trade-links.mjs` **미리보기 1회**(연결 표가 아직 없으면 "지금 연결 0" 으로 보고 진행 — 아래 Task 3). 그 밖의 전량 조회·반복 실행 금지(공유 DB · 그집얼마와 같은 인스턴스). 접속값은 `node --env-file=F:/mibunyang/.env.local` 로만, 값 출력 금지.
 - 외부 API 호출 **0**. `trade-stats.mjs` 실행 금지(`--dry-run` 포함 — 전량 조회를 두 번 한다. 메인이 운영 반영 때 1회).
 - `process.exit()` 금지(새 코드 — Windows 에서 fetch 뒤 exit 는 127, 세션579). heredoc·여러 줄 Bash 금지, 스크립트는 Write 로. `git stash`·`git checkout --` 금지. node_modules 설치·링크 금지(시험은 `node ../../../node_modules/vitest/vitest.mjs run <파일>`).
 - 커밋·푸시는 메인이 한다(작업반은 `commit-msg-N.txt` + `SendMessage`).
@@ -45,7 +45,7 @@
 |---|---|---|
 | 굽기 | `daily-deploy.yml` → `collect-data.mjs --from-supabase-only` 가 `apartments_flat` 을 **anon 키로 `select("*")`** → `public/data/apartments.json`(전량)·목록·상세 버킷 | `scripts/collect-data.mjs:1100-1105`·`:1050-1076` |
 | VIEW | 최신 정의 = `supabase/migrations/20260922000004_view_add_coord_shared.sql`(`:42` CREATE OR REPLACE · `:222-235` `ts.*` · `:312` LEFT JOIN trade_stats). 이 PR 은 손대지 않음(B1) | 파일 |
-| `trade_stats` | PK `apartment_id` REFERENCES apartments ON DELETE CASCADE · "Public read" + "Service write" 정책 · updated 트리거 · 2u 읽음 | `20260313024159_init_mibunyang.sql:187-195`·`:320`·`:332`·`:378-379` · `supabase/CLAUDE.md:134` |
+| `trade_stats` | PK `apartment_id` REFERENCES apartments ON DELETE CASCADE · "Public read" + "Service write" 정책 · updated 트리거 · 그집얼마 읽음 | `20260313024159_init_mibunyang.sql:187-195`·`:320`·`:332`·`:378-379` · `supabase/CLAUDE.md:134` |
 | `trade-stats` 실행 | GitHub Actions `collect-trade-stats.yml` cron `0 16 7,21 * *`(8·22일 01:00 KST) · timeout 30분 · 최근 4회 소요 6~8분 · 서비스 키 | `collect-trade-stats.yml:9`·`:25` · `gh run list` |
 | `trade-stats` 지금 조회 | `:225-265` 병렬 8개(apartments 는 `id,name,region,gu,naver_jeonse_rate`) · `fetchAll` 고유 키 커서(`:88`) · 결과 upsert `:657-679`(배치 500, onConflict apartment_id) | 파일 |
 | `trade_deals` | 칸 = `20261003000000_trade_deals.sql:30-59`(`apt_seq`·`sgg_cd`·`umd_cd`·`umd_nm`·`jibun`·`jibun_main`·`jibun_sub`(TEXT, 앞 0 뗌, 부번 없으면 '0', 숫자 지번 아니면 NULL)·`apt_name`·`build_year`·`area`·`price`·`contract_type`·`cancel_date`·`batch_id`·`batch_rows`·`recorded_at`) · 운영 1,055,629행(10/03) · 읽기 쪽 "완성 batch" 고르는 **공용 함수는 아직 없다**(감시 ⑯ 안에 지역 함수 `monitor-collectors.mjs:1549` 만) | 파일 · 세션589 |
@@ -214,4 +214,4 @@ computeScopeStats(apt, ctx) → 새 칸 12개(설계서 §4-3)
 3. 묶기 미리보기 `--out`(계획 파일) → 명단 검사(적대 Opus + 맹점 Opus — 일회성 명단 반영 규칙 §5) → **hold 명단 판정은 Fable**(사장님) → 판정을 `trade-link-decisions.json` 에 PR → 미리보기 다시 → `--apply-from=<승인 계획 파일>`(첫 채우기는 차단기 대신 계획 대조).
 4. `trade-stats.mjs --dry-run --out=<파일>`(읽기 전용) → 검수: 범위별 수(시제품 T1 641 근처인지 — 다르면 이유) · 100% 초과 전세가율 0 · `dong_fact.age_gap_years` 10곳 눈 검수 · 범위별 건수를 원문 재집계(같은 단지 3곳 손으로)와 대조 · 소요 시간(20분 넘으면 timeout 45 PR).
 5. 실제 쓰기 = **정기 회차 10/08 01:00**(3이 그 전에 끝나면) — 아니면 10/22. 끝난 뒤 새 칸 채움 수 = 4의 dry-run 수와 같은지 · 옛 칸이 정기 재계산 외로 바뀌지 않았는지(옛 칸은 10/03 재수집분만큼 움직이는 것이 정상 — 시작 블록 §7).
-6. 2u 통지: `trade_stats` 에 칸 12개 추가(이름·뜻 — 2u ORM 은 칸을 명시하므로 영향 0, 쓰려면 다) 이후 의미 확정 뒤) · 연결 표는 미분양 전용.
+6. 그집얼마 통지: `trade_stats` 에 칸 12개 추가(이름·뜻 — 그집얼마 ORM 은 칸을 명시하므로 영향 0, 쓰려면 다) 이후 의미 확정 뒤) · 연결 표는 미분양 전용.

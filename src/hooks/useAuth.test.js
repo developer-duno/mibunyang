@@ -160,7 +160,7 @@ describe("useAuth", () => {
     expect(result.current.authForm.email).toBe("new@email.com");
   });
 
-  // 탈퇴(또는 로그아웃) 전에 보낸 확인의 답이 늦게 와도 알림·상태를 덮지 않는다 (2u 세션571)
+  // 탈퇴(또는 로그아웃) 전에 보낸 확인의 답이 늦게 와도 알림·상태를 덮지 않는다 (그집얼마 세션571)
   it("기다리는 사이 토큰이 지워졌으면 늦게 온 확인 답을 버린다", async () => {
     localStorage.setItem("authToken", "old");
     /** @type {(v: any) => void} */

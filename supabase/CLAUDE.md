@@ -18,7 +18,7 @@
 | prices | 분양가 이력 (시계열) | 청약홈 |
 | unsold_history | 미분양 추이 (시계열) | 청약홈 |
 | trades | 실거래가 (매매/전세) | collect-trades |
-| trade_deals | 실거래 원문 한 건 = 한 행(매매·전세·분양권 · aptSeq·지번·법정동코드·거래일·도로명·해제일 보존). **미분양 소유 · 공개 읽기 없음**(Service write 만) · (sgg_cd, deal_month, trade_type) 열쇠별 batch_id **교체 방식**(0건 응답은 안 지움, 읽을 땐 열쇠마다 **가장 새 완성 batch** = 행 수가 `batch_rows` 와 같은 것) · 2u 영향 0(2u 는 trades 만 읽는다) · 감시 ⑯ · 세션589 | collect-trades(같은 회차·같은 응답으로 trades 와 함께) |
+| trade_deals | 실거래 원문 한 건 = 한 행(매매·전세·분양권 · aptSeq·지번·법정동코드·거래일·도로명·해제일 보존). **미분양 소유 · 공개 읽기 없음**(Service write 만) · (sgg_cd, deal_month, trade_type) 열쇠별 batch_id **교체 방식**(0건 응답은 안 지움, 읽을 땐 열쇠마다 **가장 새 완성 batch** = 행 수가 `batch_rows` 와 같은 것) · 그집얼마 영향 0(그집얼마는 trades 만 읽는다) · 감시 ⑯ · 세션589 | collect-trades(같은 회차·같은 응답으로 trades 와 함께) |
 | apartment_trade_links | 우리 단지 ↔ 실거래 열쇠(`trade_deals.apt_seq` 또는 분양권 열쇠 `sgg_cd\|umd_nm\|jibun\|정리이름`) · status active/hold/rejected · **미분양 소유 · 공개 읽기 없음**(Service write 만) · 월 2회 배치(collect-trade-stats.yml 안, trade-stats 바로 앞) · method jibun+name/name/manual/bundle(같은 묶음 전파) · 사람 판정 = `docs/audits/trade-link-decisions.json` · 감시 ⑰(무성공 20일·형제 명단·hold 45일 명단) · 세션590 | assign-trade-links |
 | trade_stats | 거래 통계 캐시 · 시세 비교 칸 `cmp_*`·`complex_*`·`dong_fact`(세션590·609 — `complex_src` 만 VIEW 미노출) · **범위 4칸(세션661, `20261026000000`, INTEGER 만원)**: `cmp_min`·`cmp_max` = 적정가(cmp_fair_price)와 같은 거래 집합의 최저·최고 · `complex_jeonse_min`·`complex_jeonse_max` = 전세가율과 같은 전세 집합의 최저·최고 · 화면 = 카드 칩·시세 탭 상자 · 면적별 표 `complex_table`·`complex_jeonse_table` = 시세 탭 평형별 표(세션662) · 범위 칸 첫 도입 VIEW `20261026000002_view_add_range_cols.sql`(롤백 `_rollbacks/20261026000003` · 지금 VIEW 정의는 아래 apartments_flat 행) · **`dong_sale_6m`(세션 578, `20261225000000`, JSONB `{n, dong}`)** = 같은 동(bjd_code 10자리 · 읍·면은 앞 8자리로 읍·면 전체) 최근 6개월(한국 날짜로 6개월 전 달 1일부터) 매매 실거래 건수 · 0건 = 시군구 자료는 있는데 이 동만 없음, NULL = 모름 · 화면 = 시세 탭 한 줄(`DongTradeLine`) | trade-stats |
 | infra | 인프라 (병원/마트/어린이집/응급의료/경찰) | infra-kakao, childcare, emergency, police |
@@ -38,14 +38,14 @@
 | **dev_plans** | 개발계획·개발축 원본 (세션511 신설). `source`(naver/vworld) × `kind`(road·rail·station·jigu / industrial_complex·lh_zone). `raw` JSONB 에 원본 보존(V-WORLD 는 폴리곤 포함) | naver-devplan |
 | collector_runs | 수집기 실행 이력 (`collector`·`status`·`ok_count`/`fail_count`/`skip_count`·`finished_at`) — **모니터 전체가 이 표에 의존** | recordCollectorRun() |
 | applyhome_events | 청약홈 경쟁률·접수 이벤트 (알림 발송기의 이벤트 소스) | collect-applyhome |
-| subscribers | 분양 알림 구독자 — 거부하면 행을 **지운다**(2u 세션578 · `opt_out_at` 은 옛 표시로 남김) · 광고 문자는 `consent_source = upcoming-page-ad-v1` 이고 동의 2년 안인 행에만 | api/subscribers |
+| subscribers | 분양 알림 구독자 — 거부하면 행을 **지운다**(그집얼마 세션578 · `opt_out_at` 은 옛 표시로 남김) · 광고 문자는 `consent_source = upcoming-page-ad-v1` 이고 동의 2년 안인 행에만 | api/subscribers |
 | notification_logs | 분양 알림 발송 기록(운영 DB 적용 2026-12-25) — 구독자 행이 지워지면 CASCADE · **서비스 전용**: RLS 켬·정책 0·service_role S/I/U/D + 시퀀스 | notify-subscribers |
 | market_stats_history | 시장 지표 시계열 | collect-market-stats |
 | monitor_alert_state | 모니터 경보 dedup 상태 | monitor-collectors |
 | monitor_daily_snapshot | 모니터 일일 스냅샷 (NULL 추세 비교용) | monitor-collectors |
 | permission_baseline · permission_baseline_item | 권한 지문 기준선(승인 1회 = 1행 + 항목들) — **서비스 전용**: RLS 켬·정책 0·service_role 에 SELECT·INSERT 만 | `accept_permission_baseline()` (세션569) |
-| unsold_gov_list | 지자체 단지별 미분양 명단 원문 한 줄 = 한 행(대구·충남 xlsx · 경기 OpenAPI 면적대 1줄 · `raw` JSONB 원문 보존) · (source, as_of, batch_id) 별 batch 교체(행 수 = `batch_rows` 인 batch 만 완성) · 비공개 = `hidden` + `unsold_units` NULL · **서비스 전용**: RLS 켬·정책 0·service_role S/I/U/D + 시퀀스 · 2u 읽기 없음 · 세션687(마이그 `20261102000000`, 설계서 `docs/superpowers/plans/2026-11-01-govlist-unsold-source.md`) | collect-unsold-govlist(PR-2) |
-| **apartments_flat** (VIEW) | dedup CTE + 7개 JOIN 평탄화 + presale 19컬럼 · **세션635 다)(`20261013000000_view_one_card_bundle.sql`)부터 같은 단지 묶음을 한 장으로** — 대표 D11(id·이름·점수) · 재료 행(나머지 칸·파생표·가격) · 세대수 D7 · 묶음 미분양 · `name` 회차·안내문 떼기(`_card-title.mjs`) · 새 칸 5(`complexKey`·`memberIds`·`materialId`·`noticeName`·`aliasIds`) 맨 끝 · 되돌리기 `_rollbacks/20261013000001` · **가장 새 정의 파일 = `20261225000002_view_add_dong_sale_6m.sql`(세션 578 — 아래 20261104000000 본문 + 맨 끝 새 칸 `dongSale6m` · 187 → 188칸 · 되돌림 `_rollbacks/20261225000003` = DROP VIEW + 20261104000000 본문 + GRANT · 운영 적용 여부는 칸 수로 확인: 188 이면 적용됨)** · 그 전 **`20261104000000_view_unsold_future_asof.sql`(운영 적용 2026-11-06 세션699 — 대시보드 SQL 창 · 리허설 전체 2,546행 같음)(세션697 — 아래 000002 본문 + 존중 조건 7곳에 「기준일 <= 오늘(KST)」 · 미래 기준일 applyhome·govlist 는 만료와 같은 길 · 187칸 그대로 · 되돌림 `_rollbacks/20261104000001` = 000002 본문)** · 그 전 **`20261102000002_view_unsold_govlist.sql`(세션687 PR-1, 184 → 187칸 — 묶음 미분양 순위 0 에 지자체 명단(govlist) 유효 6개월 · 순위 0 안 기준일 새 쪽 · 청약홈 값은 공급 × 2 ≥ 명단 총분양(`unsold_listed_total`)일 때만 명단 비공개를 이김 · 끝 새 칸 `unsoldSource`·`unsoldListedHidden`·`unsoldListedAsOf` · 되돌림 `_rollbacks/20261102000003` = DROP VIEW + 표·칸·CHECK 되돌림 + 20261031000000 본문 + GRANT)** · 그 전 `20261031000000_view_card_builder.sql`(세션676 PR-C, 184칸 그대로, 되돌림 `_rollbacks/20261031000001` = 20261026000002 본문) — `name` 끝 회차·공고 종류 낱말 떼기(`_card-title.mjs cardTitle`) · `builder` = 공고 시공사(`presale_schedule_official.constructor` — 재료 행 공고 → 비오피스텔 구성원 공고, 공동이면 「대표사 외 N」, 없으면 원표 값) · 부채비율 연결 = 대표사 DART 이름(`_card-builder.mjs` 이름 사전 3칸이 VIEW 안 VALUES) · 원표 `apartments.builder`·2u 영향 0 | - |
+| unsold_gov_list | 지자체 단지별 미분양 명단 원문 한 줄 = 한 행(대구·충남 xlsx · 경기 OpenAPI 면적대 1줄 · `raw` JSONB 원문 보존) · (source, as_of, batch_id) 별 batch 교체(행 수 = `batch_rows` 인 batch 만 완성) · 비공개 = `hidden` + `unsold_units` NULL · **서비스 전용**: RLS 켬·정책 0·service_role S/I/U/D + 시퀀스 · 그집얼마 읽기 없음 · 세션687(마이그 `20261102000000`, 설계서 `docs/superpowers/plans/2026-11-01-govlist-unsold-source.md`) | collect-unsold-govlist(PR-2) |
+| **apartments_flat** (VIEW) | dedup CTE + 7개 JOIN 평탄화 + presale 19컬럼 · **세션635 다)(`20261013000000_view_one_card_bundle.sql`)부터 같은 단지 묶음을 한 장으로** — 대표 D11(id·이름·점수) · 재료 행(나머지 칸·파생표·가격) · 세대수 D7 · 묶음 미분양 · `name` 회차·안내문 떼기(`_card-title.mjs`) · 새 칸 5(`complexKey`·`memberIds`·`materialId`·`noticeName`·`aliasIds`) 맨 끝 · 되돌리기 `_rollbacks/20261013000001` · **가장 새 정의 파일 = `20261225000002_view_add_dong_sale_6m.sql`(세션 578 — 아래 20261104000000 본문 + 맨 끝 새 칸 `dongSale6m` · 187 → 188칸 · 되돌림 `_rollbacks/20261225000003` = DROP VIEW + 20261104000000 본문 + GRANT · 운영 적용 여부는 칸 수로 확인: 188 이면 적용됨)** · 그 전 **`20261104000000_view_unsold_future_asof.sql`(운영 적용 2026-11-06 세션699 — 대시보드 SQL 창 · 리허설 전체 2,546행 같음)(세션697 — 아래 000002 본문 + 존중 조건 7곳에 「기준일 <= 오늘(KST)」 · 미래 기준일 applyhome·govlist 는 만료와 같은 길 · 187칸 그대로 · 되돌림 `_rollbacks/20261104000001` = 000002 본문)** · 그 전 **`20261102000002_view_unsold_govlist.sql`(세션687 PR-1, 184 → 187칸 — 묶음 미분양 순위 0 에 지자체 명단(govlist) 유효 6개월 · 순위 0 안 기준일 새 쪽 · 청약홈 값은 공급 × 2 ≥ 명단 총분양(`unsold_listed_total`)일 때만 명단 비공개를 이김 · 끝 새 칸 `unsoldSource`·`unsoldListedHidden`·`unsoldListedAsOf` · 되돌림 `_rollbacks/20261102000003` = DROP VIEW + 표·칸·CHECK 되돌림 + 20261031000000 본문 + GRANT)** · 그 전 `20261031000000_view_card_builder.sql`(세션676 PR-C, 184칸 그대로, 되돌림 `_rollbacks/20261031000001` = 20261026000002 본문) — `name` 끝 회차·공고 종류 낱말 떼기(`_card-title.mjs cardTitle`) · `builder` = 공고 시공사(`presale_schedule_official.constructor` — 재료 행 공고 → 비오피스텔 구성원 공고, 공동이면 「대표사 외 N」, 없으면 원표 값) · 부채비율 연결 = 대표사 DART 이름(`_card-builder.mjs` 이름 사전 3칸이 VIEW 안 VALUES) · 원표 `apartments.builder`·그집얼마 영향 0 | - |
 | **api_quota_daily** (VIEW) | 일별 API 쿼터 합계 | - |
 
 > **원문 보존 표는 원문 칸 목록을 종류별로 전부 적고, 버리는 칸마다 이유를 쓴다**(세션589 검사관 C1) — 옛 표를 베끼면
@@ -79,7 +79,7 @@ psql 로 `ADD COLUMN` 을 적용했으면 supabase-js 로 그 칸을 **한 번 �
 
 - `apartments`·`infra`·`schools`·`transport`·`builders` 등에 `BEFORE UPDATE … EXECUTE FUNCTION update_updated_at()` 가 걸려 있다.
 - ⚠️ **`schools` 는 세션568 부터 `BEFORE UPDATE OF nearby_schools`**(마이그 20260924000300, 2026-09-24 09:39 KST 운영 적용) — 학교 목록을 **쓸 때만** 30일 재수집 시계가 간다. 그 전엔 점수만 다시 매기는 `rescaleOnly`·어린이집 수집기(`nearby_childcare`)가 쓸 때도 시계가 초기화돼 9/23 하루에 2,654행이 몰렸다. 열 지정 트리거는 그 열이 UPDATE 의 **SET 목록에 있을 때** 발화한다(값이 실제로 바뀌었는지 무관 — PostgreSQL CREATE TRIGGER 문서, `INSERT … ON CONFLICT DO UPDATE` 도 같은 기준).
-- ⚠️ 다른 표는 여전히 "어떤 칸을 고쳐도" 갱신이다. `infra` 는 **실측으로 같은 함정이 확인됐다**(2026-10-31: 3,440행 중 3,255행이 `2026-10-18T13:59:24Z` 같은 초 — 남의 일괄 UPDATE · police·childcare·emergency·air-quality·2u 배치가 같은 행을 UPDATE). 그래서 `infra-kakao` 의 30일 재확인이 사실상 꺼져 있었다 → **세션681 부터 infra-kakao 시계 = `kakao_updated_at`**(마이그 20261101000000 · 이 수집기만 씀 · NULL = 잰 적 없음 · `buildFreshIds`·`selectInfraTargets` 가 이 칸을 본다). 공유 표의 `updated_at` 은 "누가 마지막에 건드렸나"일 뿐이다.
+- ⚠️ 다른 표는 여전히 "어떤 칸을 고쳐도" 갱신이다. `infra` 는 **실측으로 같은 함정이 확인됐다**(2026-10-31: 3,440행 중 3,255행이 `2026-10-18T13:59:24Z` 같은 초 — 남의 일괄 UPDATE · police·childcare·emergency·air-quality·그집얼마 배치가 같은 행을 UPDATE). 그래서 `infra-kakao` 의 30일 재확인이 사실상 꺼져 있었다 → **세션681 부터 infra-kakao 시계 = `kakao_updated_at`**(마이그 20261101000000 · 이 수집기만 씀 · NULL = 잰 적 없음 · `buildFreshIds`·`selectInfraTargets` 가 이 칸을 본다). 공유 표의 `updated_at` 은 "누가 마지막에 건드렸나"일 뿐이다.
 
 ---
 
@@ -130,9 +130,9 @@ presale_housing_type TEXT, presale_fetched_at TIMESTAMPTZ
   묶음(`columns.key`(열쇠 — 중립)·`mibunyang`·`2u`·`contested`·`orphan`·`clock`) · `writers` = 파일 → 표 → 지금 쓰는 칸(기준선) ·
   `delete_allowed` · `known_conflicts`(C1~C5 — 알려진 충돌과 해소 트랙).
 - **읽는 법**: `node scripts/audit-shared-db-ownership.mjs --print <표>`(그 표 항목 + 쓰는 파일) 또는
-  `node -e "console.log(require('./supabase/ownership.json').tables['<표>'])"`. 2u 는 raw 주소로 읽는다(약 5분 캐시).
+  `node -e "console.log(require('./supabase/ownership.json').tables['<표>'])"`. 그집얼마는 raw 주소로 읽는다(약 5분 캐시).
 - **바꾸는 법**: 정본을 고치는 PR → CI `shared DB ownership audit` 이 코드·새 마이그와 대조 → 합치면
-  `notify-sister.yml` 이 2u 에 통보 이슈(`cross-repo-notice`)를 자동으로 연다. 2u 가 자기 파일을 등록할 때도 이 레포에 PR.
+  `notify-sister.yml` 이 그집얼마에 통보 이슈(`cross-repo-notice`)를 자동으로 연다. 그집얼마가 자기 파일을 등록할 때도 이 레포에 PR.
 - **읽기도 계약이다.** `readers` 가 있는 표는 쓰기 주체가 우리뿐이어도 칸을 지우거나 이름을 바꾸면 상대가 깨진다 —
   CI 감사 ④ 가 새 마이그의 `DROP COLUMN`·`RENAME`·`DROP TABLE` 을 막는다. 대시보드 손 DDL 은 감시 ⑲(월요일)가 잡는다.
 
@@ -240,7 +240,7 @@ CLI 가 없거나 사용자가 직접 적용할 때:
 
 mibunyang ↔ naver-estate-web 공유 instance `rwdtljipvmqpazrimyns`. 어느 프로젝트
 컨텍스트로 진입해도 동일 적용. 마이그 본문에 RLS/공용 테이블 영향 있으면 위 "공유 DB
-규칙" 절 사전 확인 의무. 공용 테이블(정본 `owner: shared` 중 2u 가 RLS 를 만든 표) 의
+규칙" 절 사전 확인 의무. 공용 테이블(정본 `owner: shared` 중 그집얼마가 RLS 를 만든 표) 의
 RLS·정책은 **naver-estate-web 소유** (`V007`/`V001` 마이그) — mibunyang 에서 정책
 생성 금지.
 
@@ -252,8 +252,8 @@ B2B 모델 유출 봉합. mibunyang 은 공유 테이블을 **service_role(`SUPA
 경로로 이 4테이블을 읽으려 하면 42501 로 막힘 — service_role 경유로 전환할 것. 차단 원본 =
 naver-estate-web `backend/db/migrations/V031__revoke_anon_shared_tables.sql`.
 
-⚠️ **이 DB 의 anon key 는 공개돼 있다 (세션566, 2026-09-23 실측).** 자매 2u.pe.kr 로그인 화면 JS 에
-실려 있다(2u 로그인이 이 DB 의 Supabase Auth 를 쓴다). 그래서 **anon·authenticated 대상 정책은 전부
+⚠️ **이 DB 의 anon key 는 공개돼 있다 (세션566, 2026-09-23 실측).** 자매 그집얼마.com 로그인 화면 JS 에
+실려 있다(그집얼마 로그인이 이 DB 의 Supabase Auth 를 쓴다). 그래서 **anon·authenticated 대상 정책은 전부
 인터넷에 열린 것**으로 본다 — 새 표에 anon 쓰기 정책을 두지 말고, 쓰기는 API(service key) 경유로.
 **새 표 마이그는 RLS 만으로 두지 않는다**: Supabase 는 public 새 표에 anon·authenticated 전권한을 기본으로 준다 →
 `site_feedback`(`20260925000000`)·`trade_deals`(`20261003000000`) 꼴로 표·시퀀스 권한을 PUBLIC·anon·authenticated·service_role 에서
@@ -266,10 +266,10 @@ anon 키로 `select("*")` 해 `public/data/*.json` 에 쓴다. 화면·점수가
 `idx_apartments_name_trgm` 은 그대로 동작 — 자매는 ILIKE 만 쓴다). 마이그 = `20260923000000~03`.
 
 - **RLS 는 행만 막는다 — 칸은 GRANT 로.** "자기 행 수정" 정책이 있는 표에 권한 칸(role·status·결제·email)이 있으면
-  칸 권한을 거둔다(2u `user_profiles` 실사고 → 2u V062). 정적 가드 = `scripts/_rls-anon-write-policy.test.mjs` —
+  칸 권한을 거둔다(그집얼마 `user_profiles` 실사고 → 그집얼마 V062). 정적 가드 = `scripts/_rls-anon-write-policy.test.mjs` —
   항상 참 쓰기 정책(로그인만 하면 참인 조건 포함)을 막고, **로그인 사용자·익명 쓰기 정책은 칸 권한을 확인한 뒤
   `CLIENT_WRITE_ALLOWLIST` 에 적어야 통과**한다(지금 0건).
-- **SQL 함수에 `SET search_path` 를 붙이면 인라인이 꺼진다** — 행마다 불리는 헬퍼는 느려진다(상가 실측: 층대 가격
+- **SQL 함수에 `SET search_path` 를 붙이면 인라인이 꺼진다** — 행마다 불리는 헬퍼는 느려진다(그상가얼마 실측: 층대 가격
   함수 약 2배 · 검색 키 함수는 측정 잡음 ±25% 안에서 느려짐 → 둘 다 되돌림).
   보안 고문 경고를 없애기 전에 그 함수가 쓰이는 쿼리의 **전후 속도**를 잰다(결과 동일 검사만으로는 못 잡는다).
 - **운영 표 4개(`collector_runs`·`api_quota_log`·`monitor_alert_state`·`monitor_daily_snapshot`)는 공개 열쇠로 못 읽는다**
