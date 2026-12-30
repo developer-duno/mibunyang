@@ -59,7 +59,7 @@ const LINKS = [
 const LOAN_FILTER_POST = {
   href: "https://xn--2i0b17tjtjo6d.com/blog/illegal-loan-filter",
   label: "대출이 급할 때 불법·고금리 대출 걸러 내는 법",
-  source: "2u 블로그 글 · 새 탭",
+  source: "그집얼마 블로그 글 · 새 탭",
 } as const;
 
 /**
