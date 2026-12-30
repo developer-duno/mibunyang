@@ -172,7 +172,7 @@ export function writeUnmatchedLog(entries, dir = DEFAULT_UNMATCHED_LOG_DIR, date
 // ── 메인 ─────────────────────────────────────────────────────
 /**
  * `opts.now` — 입주 여부 판정 시각(시험 주입용, 기본 지금).
- * `opts.clock` — 2u 창 판정에 쓰는 "지금"(시작 때와 시도 목록마다 다시 부른다 · 시험 주입용). 없으면 `opts.now` 고정, 그것도 없으면 실제 시각.
+ * `opts.clock` — 그집얼마 창 판정에 쓰는 "지금"(시작 때와 시도 목록마다 다시 부른다 · 시험 주입용). 없으면 `opts.now` 고정, 그것도 없으면 실제 시각.
  * `opts.unmatchedLogDir` — 미매칭 목록 파일 폴더(시험 주입용).
  * @param {{ now?: Date; clock?: () => Date; unmatchedLogDir?: string }} [opts]
  */
@@ -194,12 +194,12 @@ export async function main(opts = {}) {
     return;
   }
 
-  // 1-b. 2u 창이거나 창 시작 5분 전이면 이번 회차를 건너뛴다(세션589 R3 · 재검사 🟡4 — 관리비·건물정보와 같은
-  //      `nearSiblingKaptWindow`). 월·목 네이버 러너 4단계는 실행 시각이 10~15시로 흔들려 2u 의 12:40~15:15
+  // 1-b. 그집얼마 창이거나 창 시작 5분 전이면 이번 회차를 건너뛴다(세션589 R3 · 재검사 🟡4 — 관리비·건물정보와 같은
+  //      `nearSiblingKaptWindow`). 월·목 네이버 러너 4단계는 실행 시각이 10~15시로 흔들려 그집얼마의 12:40~15:15
   //      K-apt 회차와 겹칠 수 있다 — 같은 열쇠라 합계가 K-apt 한계를 넘는다. 12:36~12:39 에 시작하면 창 안으로
   //      넘어가므로 5분 앞에서 본다. 대상은 그대로 남아 다음 회차(목요일·매월 6일 05:30)가 처리한다.
   if (nearSiblingKaptWindow(clock())) {
-    const msg = `SIBLING_KAPT_WINDOW 2u K-apt 창(KST ${siblingKaptWindowText()}) 또는 시작 ${SIBLING_KAPT_LEAD_MIN}분 전이라 건너뜀 — 대상 ${targets.length}건 다음 회차로`;
+    const msg = `SIBLING_KAPT_WINDOW 그집얼마 K-apt 창(KST ${siblingKaptWindowText()}) 또는 시작 ${SIBLING_KAPT_LEAD_MIN}분 전이라 건너뜀 — 대상 ${targets.length}건 다음 회차로`;
     log(PHASE, msg);
     await recordCollectorRun(PHASE, { ok: 0, skip: targets.length, fail: 0, errorMessage: msg });
     return;
@@ -228,7 +228,7 @@ export async function main(opts = {}) {
   const unmatchedList = [];
   /** @type {string | null} 회차 중단 사유 — K-apt 결과 코드·연속 실패(세션589 R2·보완 B3·B4). error_message 로 남는다 */
   let abortMessage = null;
-  /** @type {string | null} 2u 창 때문에 시도 목록 차례에 멈춘 사유(SIBLING_KAPT_WINDOW …) — 재검사 🟡4 */
+  /** @type {string | null} 그집얼마 창 때문에 시도 목록 차례에 멈춘 사유(SIBLING_KAPT_WINDOW …) — 재검사 🟡4 */
   let windowStop = null;
   const gate = createKaptFailureGate();
   /** 회차 시작 때의 일시 재시도 누적 호출 수 — 끝에서 차이를 쿼터 기록에 더한다(재검사 🟡2) */
@@ -238,10 +238,10 @@ export async function main(opts = {}) {
   regionLoop: for (let gi = 0; gi < groupList.length; gi++) {
     const [region, group] = groupList[gi];
     if (isInterrupted()) break;  // 세션 344: graceful shutdown (외부 region loop)
-    // 시도 목록마다 2u 창 앞당김을 다시 본다(재검사 🟡4) — 앞 시도가 길어 창 5분 전으로 넘어가면 남은 시도는 다음 회차
+    // 시도 목록마다 그집얼마 창 앞당김을 다시 본다(재검사 🟡4) — 앞 시도가 길어 창 5분 전으로 넘어가면 남은 시도는 다음 회차
     if (nearSiblingKaptWindow(clock())) {
       const left = groupList.slice(gi).reduce((n, [, g]) => n + g.targets.length, 0);
-      windowStop = `SIBLING_KAPT_WINDOW 2u K-apt 창(KST ${siblingKaptWindowText()}) 또는 시작 ${SIBLING_KAPT_LEAD_MIN}분 전이라 멈춤 — 남은 ${left}곳 다음 회차`;
+      windowStop = `SIBLING_KAPT_WINDOW 그집얼마 K-apt 창(KST ${siblingKaptWindowText()}) 또는 시작 ${SIBLING_KAPT_LEAD_MIN}분 전이라 멈춤 — 남은 ${left}곳 다음 회차`;
       skipped += left;
       break;
     }
@@ -360,7 +360,7 @@ export async function main(opts = {}) {
   // 합산 전에는 미매칭이 어느 칸에도 안 들어가 ok=0·skip=0 인 실행이 monitor ② 에 "성공인데
   // 처리 0건" 으로 잡히거나, 반대로 수백 건이 조용히 증발해도 기록만 보면 멀쩡해 보였다 (세션 495).
   // 회차 중단은 error_message 머리말 KAPT_RESULT_<코드> · KAPT_FETCH_FAIL 로 남긴다(세션589 R2·보완 B4).
-  // 2u 창 때문에 시도 차례에 멈추면 SIBLING_KAPT_WINDOW 로 남긴다(감시 ⑮ 가 읽는다 — 재검사 🟡4).
+  // 그집얼마 창 때문에 시도 차례에 멈추면 SIBLING_KAPT_WINDOW 로 남긴다(감시 ⑮ 가 읽는다 — 재검사 🟡4).
   await recordCollectorRun(PHASE, { ok: corrected, skip: skipped + unmatched, fail: failed, errorMessage: abortMessage ?? windowStop });
   if (failed > 0) process.exit(1);   // 진짜 장애만 — 미매칭은 정상 종료
 }

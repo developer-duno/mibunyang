@@ -90,7 +90,7 @@ describe("장 모양 — 출처 1줄 · S3 블록 자리 · 꼬리 줄", () => {
       expect(iNav).toBeLessThan(root.indexOf(SOURCE_TEXT));
     }
   });
-  it("꼬리 두 줄 = 단지 장 0 · JavaScript 안내는 홈·분양 예정·허브 장도 0(2u 세션 550) · 분양 예정의 목록 링크는 그대로", () => {
+  it("꼬리 두 줄 = 단지 장 0 · JavaScript 안내는 홈·분양 예정·허브 장도 0(그집얼마 세션 550) · 분양 예정의 목록 링크는 그대로", () => {
     for (const p of pages) {
       expect(p.html).not.toContain(TAIL_HOME);
       expect(p.html).not.toContain(TAIL_JS);

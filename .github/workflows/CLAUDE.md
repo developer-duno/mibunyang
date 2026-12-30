@@ -26,8 +26,8 @@
 
 | 워크플로우 | 설명 |
 |-----------|------|
-| `collect-naver-listings.yml` | 네이버 후처리 Core (sync + 전용률 계산, UTC 19:00 · 빈 좌표 받기·주소 채우기는 2u 세션585 부터 맥미니 러너 `kosis-local-runner.mjs` 매일 05:30). 2026-12-26~ 네이버 매물 수집 꺼짐 — sync 는 매물 수만 건너뛰고 나머지는 계속(스위치 = `scripts/collectors/_naver-land.mjs`) |
-| `collect-naver-listings-incremental.yml` | ⚠️ **세션612·615: 매일 → 주 2회(화·금) — 월·목 러너가 만든 새 단지 다음 날**(05:30 KST = UTC 월·목 20:30). 새 단지는 월·목 네이버 러너와 월요일 청약홈 seed 가 만들고, 10/06·10/07 transport·infra 가 ok 0·skip 3,273 이었다. 금요일 회차가 없으면 목요일 단지 교통 칸이 다음 화요일까지 비어 점수가 9999(지하철 없음)로 틀린다. 아래 원래 설명의 "매일"은 그 전 이야기다. **2u 세션570(2026-12-22) 부터 `schools-neis` 하나만 돈다** — `transport-tago`·`infra-kakao` 는 집 PC 러너(`scripts/kosis-local-runner.mjs` 화·금 05:30)로 옮겼다(GitHub 러너에서 카카오·버스 파일 연결이 자주 끊김 · 학교는 집 PC 에 `SCHOOLINFO_KEY` 가 없어 남음 · 두 곳을 맞대는 가드 = `scripts/_naver-bat-guard.test.mjs`). 네이버 후처리 Incremental (UTC 20:30 = KST 05:30) — 옮기기 전엔 `transport-tago` → `infra-kakao` → `schools-neis` 를 순차 실행했다. **세션 491 문서 추가** (그동안 표에 없었다). 이 세 스텝이 같은 이름의 월간 워크플로를 대체하므로 그쪽 schedule 을 지웠다. **세션568**: 학교 단계만 `--limit 1200` — 신선한 행을 걷어낸 **뒤** 오래된 순(옛 `--limit` 은 걷어내기 전에 잘라 id 뒤쪽이 영영 처리되지 않았다). 9/23 하루에 2,654행이 몰려 10/23~24 동시 만료 대비, 평소 하루 약 100곳이라 영향 없음 |
+| `collect-naver-listings.yml` | 네이버 후처리 Core (sync + 전용률 계산, UTC 19:00 · 빈 좌표 받기·주소 채우기는 그집얼마 세션585 부터 맥미니 러너 `kosis-local-runner.mjs` 매일 05:30). 2026-12-26~ 네이버 매물 수집 꺼짐 — sync 는 매물 수만 건너뛰고 나머지는 계속(스위치 = `scripts/collectors/_naver-land.mjs`) |
+| `collect-naver-listings-incremental.yml` | ⚠️ **세션612·615: 매일 → 주 2회(화·금) — 월·목 러너가 만든 새 단지 다음 날**(05:30 KST = UTC 월·목 20:30). 새 단지는 월·목 네이버 러너와 월요일 청약홈 seed 가 만들고, 10/06·10/07 transport·infra 가 ok 0·skip 3,273 이었다. 금요일 회차가 없으면 목요일 단지 교통 칸이 다음 화요일까지 비어 점수가 9999(지하철 없음)로 틀린다. 아래 원래 설명의 "매일"은 그 전 이야기다. **그집얼마 세션570(2026-12-22) 부터 `schools-neis` 하나만 돈다** — `transport-tago`·`infra-kakao` 는 집 PC 러너(`scripts/kosis-local-runner.mjs` 화·금 05:30)로 옮겼다(GitHub 러너에서 카카오·버스 파일 연결이 자주 끊김 · 학교는 집 PC 에 `SCHOOLINFO_KEY` 가 없어 남음 · 두 곳을 맞대는 가드 = `scripts/_naver-bat-guard.test.mjs`). 네이버 후처리 Incremental (UTC 20:30 = KST 05:30) — 옮기기 전엔 `transport-tago` → `infra-kakao` → `schools-neis` 를 순차 실행했다. **세션 491 문서 추가** (그동안 표에 없었다). 이 세 스텝이 같은 이름의 월간 워크플로를 대체하므로 그쪽 schedule 을 지웠다. **세션568**: 학교 단계만 `--limit 1200` — 신선한 행을 걷어낸 **뒤** 오래된 순(옛 `--limit` 은 걷어내기 전에 잘라 id 뒤쪽이 영영 처리되지 않았다). 9/23 하루에 2,654행이 몰려 10/23~24 동시 만료 대비, 평소 하루 약 100곳이라 영향 없음 |
 | `daily-deploy.yml` | Vercel 자동 배포 (KST 03:00). **세션 491**: `compute-scores` + `refresh-data` 두 잡을 `scoring-and-refresh` 하나로 합침 — `needs` 로 어차피 순차였는데 checkout·setup-node·npm ci 를 두 번 태우고 분 올림도 두 번 물었다. 스텝 순서(scores → collect-data → commit/push)는 그대로. **세션589**: 그 앞에 `Assign complex keys` 단계(묶음 열쇠 칸 — `continue-on-error` · 한도 5분, 실패해도 굽기는 어제 열쇠로 계속). **세션624**: 그 바로 뒤 `Assign completion` 단계(재공고 준공월 되돌리기 — `if: steps.keys.outcome == 'success'` 로 열쇠 단계가 성공한 날만 · `continue-on-error` · 한도 5분 · 매일 10행/10% 차단기, 첫 회차는 승인 파일로 사람이). ⚠️ 실행 조회는 `gh run list --workflow daily-deploy.yml`(파일 이름)로 — 표시 이름 "Daily Data Refresh" 로 찾으면 같은 이름의 옛 워크플로(3월) 실행이 나온다(세션586) |
 
 > 세션 399: `collect-childcare-detail.yml` 삭제 → 집서버 로컬 러너 이전 (아래 KOSIS 절 옆 childcare 절 참조).
@@ -39,7 +39,7 @@
 | `ci.yml` | CI 파이프라인 (lint → format:check → typecheck×3 → **audit×13**(세션617 실측 — 개수는 늘어난다, 세는 명령은 루트 `CLAUDE.md` "명령" 절 · 세션617 에 공유 DB 소유권 감사 추가 · checkout `fetch-depth: 2` 는 그 감사 ④ 가 HEAD~1 과 비교하려고) → test → build, push[main]/PR 트리거). **세션 491**: `concurrency` 로 PR 연속 푸시 시 낡은 실행 자동 취소. ⚠️ `pull_request` 에 `paths-ignore` 를 넣지 않은 것은 **의도** — 경로 필터로 건너뛴 체크를 브랜치 보호의 required status check 로 걸면 PR 이 "Waiting for status" 로 영구히 막힌다 |
 | `e2e.yml` | Playwright E2E 테스트 (PR 트리거). **세션 491**: `paths-ignore`(docs·md·.claude·scripts·supabase) + `concurrency` + 브라우저 캐시. ⚠️ `paths-ignore` 에 `.github/workflows/**` 를 넣으면 이 파일 자신을 고칠 때 검증이 사라진다 — 절대 금지. **세션663**: 브라우저 설치 단계 = 시도당 5분 + 1회 재시도(러너 apt 서버가 느린 날 대비 · 단계 14분 · 잡 15→20분) — 두 번 다 실패면 `::error::` 뒤 이 잡만 다시 실행 |
 | `warm-playwright-cache.yml` | **세션 491 신설** — 매주 화 KST 02:00, `main` 에서 브라우저 캐시를 미리 채운다. Actions 캐시는 "만든 브랜치 + 기본 브랜치"에서만 읽히는데 `e2e.yml` 은 PR 전용이라 이 예열이 없으면 캐시가 매번 미스된다. **캐시 키를 `e2e.yml` 과 동일하게 유지할 것** — 어긋나면 `scripts/audit-playwright-cache.mjs` 가 CI 에서 차단 |
-| `notify-sister.yml` | **세션617 신설** — main push 마다 공유 DB(2u 와 같이 쓰는 표·2u 가 읽는 표)를 건드렸으면 이 레포에 `cross-repo-notice` 라벨 이슈를 연다(2u 세션 시작 훅이 읽음 · 닫음 = 읽음 · 14일 지나면 `stale-unread` 로 자동 닫힘). 판정 = `scripts/notify-sister.mjs`(정본 `supabase/ownership.json`) · `permissions: issues: write` · `github.event.before` 와 비교. ⚠️ `concurrency` 를 넣지 말 것 — 같은 그룹 대기 실행은 최대 1개라 연달아 합치면 통보가 빠진다 |
+| `notify-sister.yml` | **세션617 신설** — main push 마다 공유 DB(그집얼마와 같이 쓰는 표·그집얼마가 읽는 표)를 건드렸으면 이 레포에 `cross-repo-notice` 라벨 이슈를 연다(그집얼마 세션 시작 훅이 읽음 · 닫음 = 읽음 · 14일 지나면 `stale-unread` 로 자동 닫힘). 판정 = `scripts/notify-sister.mjs`(정본 `supabase/ownership.json`) · `permissions: issues: write` · `github.event.before` 와 비교. ⚠️ `concurrency` 를 넣지 말 것 — 같은 그룹 대기 실행은 최대 1개라 연달아 합치면 통보가 빠진다 |
 
 ### 매주 (3개) + 격주 (2개)
 
@@ -52,7 +52,7 @@
 | `collect-trade-stats-regions.yml` | 시군구 거래 통계 (**격주 7·21일** 16:30 UTC, trade-stats 직후) |
 | `calc-layout.yml` | 평면구조 추정 (일요일 23:00 UTC, 세션273: calc-collection 그룹 분리). **세션 491**: 세 조회가 전부 max_rows=1000 에 걸려 3주 연속 갱신 0건이던 것을 매칭 선행 + `.in()` 분할로 복구 (dry-run 실측 **갱신 490건**) |
 | `collect-nearby-childcare.yml` | 세션615: 주 1회(수 05:30 KST) 유지 — 외부 호출 0(DB 가공만), 입력 `regions.childcare.facilities` 를 화요일 로컬 어린이집 러너가 채운 다음 날. 단지 1km 내 어린이집 근접 계산 (**세션 491: 매일 → 주 1회 화** — 입력이 82일째 정지 + 재계산 결과 677건 × 8필드 전부 동일). **세션 491 문서 추가** (그동안 표에 없었다) |
-| `collect-applyhome-detail.yml` | 청약홈 분양일정·평형 (매일 12:30 KST · 2u 세션576 매일화 — 세션 467 매월 13일→주간: 월간이면 신규 공고의 미래 접수일이 못 들어와 알림 이벤트 소스가 죽음) · 세션630: 쌓인 틀린 행 정리가 차단기(지움 30행/10%)를 넘거나 `--apply-from` 이 어긋나면 **기존 쌍만** 다시 받고 지우기·새 쌍·분양가는 멈춘 채 failure(`NTC_BREAKER`/`NTC_PLAN_MISMATCH`) — 빨강이면 미리보기 `--dry-run --out` 명단을 승인받아 `--apply-from` 으로 · 세션632: 초록 회차에도 남는 표식(`NTC_SKIP`·`NTC_UNRESOLVED`·`NTC_NO_EVIDENCE`·`NTC_MANUAL_MISSING`)은 매일 09:00 감시 ㉑ 가 최신 회차에서 읽어 알린다 |
+| `collect-applyhome-detail.yml` | 청약홈 분양일정·평형 (매일 12:30 KST · 그집얼마 세션576 매일화 — 세션 467 매월 13일→주간: 월간이면 신규 공고의 미래 접수일이 못 들어와 알림 이벤트 소스가 죽음) · 세션630: 쌓인 틀린 행 정리가 차단기(지움 30행/10%)를 넘거나 `--apply-from` 이 어긋나면 **기존 쌍만** 다시 받고 지우기·새 쌍·분양가는 멈춘 채 failure(`NTC_BREAKER`/`NTC_PLAN_MISMATCH`) — 빨강이면 미리보기 `--dry-run --out` 명단을 승인받아 `--apply-from` 으로 · 세션632: 초록 회차에도 남는 표식(`NTC_SKIP`·`NTC_UNRESOLVED`·`NTC_NO_EVIDENCE`·`NTC_MANUAL_MISSING`)은 매일 09:00 감시 ㉑ 가 최신 회차에서 읽어 알린다 |
 | `collect-applyhome-remndr.yml` | 청약홈 잔여세대 평형 + 취소후재공급 경쟁률 (월 13:30 KST, 세션 496 PR #330). **세션 548 문서 추가** (그동안 표에 없었다) |
 
 ### 매월 (8개) + 수동 전용 (5개)
@@ -125,18 +125,18 @@
 
 | 워크플로우 | 일자 | 설명 |
 |-----------|------|------|
-| `collect-infra.yml` | **수동만** | Kakao Places 인프라 — 세션 491 schedule 삭제. 화·금 경로(집 PC 러너 `kosis-local-runner.mjs` — 2u 세션570, 그 전엔 `collect-naver-listings-incremental.yml`)가 같은 `infra-kakao.mjs` 를 무인자로 실행한다. **세션681: 무인자 = 한 회차 상한 800곳(`kakao_updated_at` 오래된 순 · 넘긴 수는 `collector_runs.error_message` `INFRA_DEFERRED=N`)** — 수동 실행도 800곳·약 7,200콜이 나간다(`max_apts` 입력 없음) |
-| `collect-transport.yml` | **수동만** | Kakao Places 교통 — 세션 491 schedule 삭제(동일 사유, `transport-tago.mjs` — 정기 실행은 집 PC 러너 화·금, 2u 세션570). dispatch 는 `--force` 전체 재수집 창구 |
+| `collect-infra.yml` | **수동만** | Kakao Places 인프라 — 세션 491 schedule 삭제. 화·금 경로(집 PC 러너 `kosis-local-runner.mjs` — 그집얼마 세션570, 그 전엔 `collect-naver-listings-incremental.yml`)가 같은 `infra-kakao.mjs` 를 무인자로 실행한다. **세션681: 무인자 = 한 회차 상한 800곳(`kakao_updated_at` 오래된 순 · 넘긴 수는 `collector_runs.error_message` `INFRA_DEFERRED=N`)** — 수동 실행도 800곳·약 7,200콜이 나간다(`max_apts` 입력 없음) |
+| `collect-transport.yml` | **수동만** | Kakao Places 교통 — 세션 491 schedule 삭제(동일 사유, `transport-tago.mjs` — 정기 실행은 집 PC 러너 화·금, 그집얼마 세션570). dispatch 는 `--force` 전체 재수집 창구 |
 | `collect-schools.yml` | **수동만** | NEIS 학교 — 세션 491 schedule 삭제(동일 사유, `schools-neis.mjs`). dispatch 는 limit/force 보충 창구 + **`ids` 입력(세션567)** = 지정 단지만 다시 계산(30일 건너뛰기 무시, env 경유·정규식 검사). 학교 점수를 손으로 반영할 땐 **이 창구로만** — 로컬엔 `SCHOOLINFO_KEY` 가 없어 점수가 달라지고, 로컬 실제 쓰기는 시작 전에 멈춘다. 먼저 `-f dry_run=true -f ids=<id,id>` 로 미리보기. **세션568**: `limit` 입력의 뜻 = "30일 안 신선한 행을 걷어낸 뒤 오래된 것부터 처리할 단지 수"(`selectProcessList`). ⚠️ `limit` 은 아직 셸에 직접 끼워진다(`ids` 처럼 env 경유로 — BACKLOG A-6 🟢) |
 | `calc-exclusive-ratio.yml` | **수동만** | 전용률 계산 — 세션 491 주간 schedule 삭제. `collect-naver-listings.yml`(Core) 마지막 스텝이 같은 스크립트를 **매일** 실행해 중복이었다(주간보다 오히려 잦다) |
-| `notify-subscribers.yml` | **수동만** | 분양 알림 대상 점검(예약 없음 · 늘 `--dry-run` = 문자 0·DB 쓰기 0, 2u 세션585). 실제 발송 = 맥미니 예약 `com.dduno.mibunyang-notify`(매주 월 14:00 — `scripts/CLAUDE.md` 의 `notify-subscribers.mjs` 줄). 솔라피가 국외 IP 의 문자를 막아 옮겼다. 여기에 예약·솔라피 열쇠·스위치를 되살리지 않는다 — 두 곳에서 같은 문자가 나간다(지키는 시험 `notify-subscribers.workflow.test.mjs`) |
+| `notify-subscribers.yml` | **수동만** | 분양 알림 대상 점검(예약 없음 · 늘 `--dry-run` = 문자 0·DB 쓰기 0, 그집얼마 세션585). 실제 발송 = 맥미니 예약 `com.dduno.mibunyang-notify`(매주 월 14:00 — `scripts/CLAUDE.md` 의 `notify-subscribers.mjs` 줄). 솔라피가 국외 IP 의 문자를 막아 옮겼다. 여기에 예약·솔라피 열쇠·스위치를 되살리지 않는다 — 두 곳에서 같은 문자가 나간다(지키는 시험 `notify-subscribers.workflow.test.mjs`) |
 | `collect-noise.yml` | 1일 | 소음 추정 |
 | `collect-environment.yml` | 1일 | 환경/혐오시설 |
 | `collect-noxious.yml` | 3일 | 혐오시설 거리 (세션260: 1일→3일 분산, 60분 장시간 작업) |
 | `collect-industry.yml` | 7일 | 산업단지 매칭 (세션260: 1일→7일 분산) |
 | `collect-childcare.yml` | 1일 | Kakao 어린이집/유치원 (info step 은 세션 399 로컬 이전) |
 | `collect-police.yml` | 1일 | Kakao 경찰관서 밀도 |
-| `collect-applyhome.yml` | 매일 11:30 KST (2u 세션576 — 옛 주간 월) | 청약홈 잔여세대 경쟁률 — 앞 단계였던 신규 ah-* seeding 은 2u 세션585 부터 맥미니 러너(`kosis-local-runner.mjs` 매일 05:30 맨 앞) |
+| `collect-applyhome.yml` | 매일 11:30 KST (그집얼마 세션576 — 옛 주간 월) | 청약홈 잔여세대 경쟁률 — 앞 단계였던 신규 ah-* seeding 은 그집얼마 세션585 부터 맥미니 러너(`kosis-local-runner.mjs` 매일 05:30 맨 앞) |
 | `collect-dart-builders.yml` | 분기별 | DART 시공사 재무 |
 
 ### 모니터링 (2개)
@@ -151,9 +151,9 @@
 | 워크플로우 | 설명 |
 |-----------|------|
 | `seed-data.yml` | 초기 데이터 시딩 |
-| `backfill-new-apartments.yml` | **Phase 2 만 잔존** (세션 453: `fill-missing-data.yml` 에서 개명 — 동작이 backfill 로 좁혀짐) — 옛 Phase 1 좌표·주소 backfill(geocode-missing+reverse-geocode)은 2u 세션585 부터 맥미니 러너 매일 · 남은 것 = Phase 2 matrix **4 일꾼** (calc-floors+regulation-seed — 세션 491: `sync-naver-complex` 제거, `collect-naver-listings.yml`(Naver Core)이 매일 같은 스크립트를 실행하는 중복이었다 / **세션 511**: transit-match+calc-school-walk 추가 — `audit-orphan-collectors.mjs` 신규 감사가 두 수집기 모두 실행 워크플로 0건임을 잡음, 둘 다 외부 cron 이 없어 위 "외부 cron 제외" 금지에 안 걸림 · 외부 API 는 calc-school-walk 재탐색의 카카오 호출뿐 — 2u 세션554 정정). **2u 세션553**: calc-school-walk 는 1km 안에 초등학교가 없는 약 230곳만 카카오로 다시 찾는다(세션566) — 카카오 연결 실패가 5곳 연속 + 60초 이상이면 재탐색만 멈추고 직접 계산은 저장, 기록은 failure + `KAKAO_CONN_BREAKER`(감시 ⑬) · 재탐색이 30분을 넘어도 그 자리에서 멈추고 직접 계산·찾은 곳은 저장, 기록은 failure(오류 0곳이어도 · exit 1 → 감시 ①)(2u 세션554) · 사고 = 12/13 회차가 잡 한도 60분에 잘려 저장 0. **세션 308 (PR #11)**: Phase 3+4+5 일괄 폐기 — 외부 cron 가진 11 일꾼 (transport-tago/infra-kakao/environment/noise-estimate/noxious/dart-builders/molit-building-info/population/migration/collect-trades/trade-stats) 제외 + `audit-fill-matrix.mjs` CI 가드 신규. 5/31 발화 6번째 누적 cancelled 차단. 직전: 세션 273 calc 그룹 분리, 세션 291 phase2-calc 6→3, 세션 298 phase3 timeout 60→120, 세션 306 schools-neis 제거 |
-| `geocode-missing.yml` | 좌표 누락 지오코딩 (손 실행만 — 예약은 맥미니 러너 매일 05:30, 2u 세션585) |
-| `reverse-geocode.yml` | 좌표 → 주소 역지오코딩 (손 실행만 — 예약은 맥미니 러너 매일 05:30, 2u 세션585) |
+| `backfill-new-apartments.yml` | **Phase 2 만 잔존** (세션 453: `fill-missing-data.yml` 에서 개명 — 동작이 backfill 로 좁혀짐) — 옛 Phase 1 좌표·주소 backfill(geocode-missing+reverse-geocode)은 그집얼마 세션585 부터 맥미니 러너 매일 · 남은 것 = Phase 2 matrix **4 일꾼** (calc-floors+regulation-seed — 세션 491: `sync-naver-complex` 제거, `collect-naver-listings.yml`(Naver Core)이 매일 같은 스크립트를 실행하는 중복이었다 / **세션 511**: transit-match+calc-school-walk 추가 — `audit-orphan-collectors.mjs` 신규 감사가 두 수집기 모두 실행 워크플로 0건임을 잡음, 둘 다 외부 cron 이 없어 위 "외부 cron 제외" 금지에 안 걸림 · 외부 API 는 calc-school-walk 재탐색의 카카오 호출뿐 — 그집얼마 세션554 정정). **그집얼마 세션553**: calc-school-walk 는 1km 안에 초등학교가 없는 약 230곳만 카카오로 다시 찾는다(세션566) — 카카오 연결 실패가 5곳 연속 + 60초 이상이면 재탐색만 멈추고 직접 계산은 저장, 기록은 failure + `KAKAO_CONN_BREAKER`(감시 ⑬) · 재탐색이 30분을 넘어도 그 자리에서 멈추고 직접 계산·찾은 곳은 저장, 기록은 failure(오류 0곳이어도 · exit 1 → 감시 ①)(그집얼마 세션554) · 사고 = 12/13 회차가 잡 한도 60분에 잘려 저장 0. **세션 308 (PR #11)**: Phase 3+4+5 일괄 폐기 — 외부 cron 가진 11 일꾼 (transport-tago/infra-kakao/environment/noise-estimate/noxious/dart-builders/molit-building-info/population/migration/collect-trades/trade-stats) 제외 + `audit-fill-matrix.mjs` CI 가드 신규. 5/31 발화 6번째 누적 cancelled 차단. 직전: 세션 273 calc 그룹 분리, 세션 291 phase2-calc 6→3, 세션 298 phase3 timeout 60→120, 세션 306 schools-neis 제거 |
+| `geocode-missing.yml` | 좌표 누락 지오코딩 (손 실행만 — 예약은 맥미니 러너 매일 05:30, 그집얼마 세션585) |
+| `reverse-geocode.yml` | 좌표 → 주소 역지오코딩 (손 실행만 — 예약은 맥미니 러너 매일 05:30, 그집얼마 세션585) |
 | `purge-consults.yml` | 보존기간(365일) 경과 상담 자동 파기 (매일 KST 04:00, PIPA §21 — 세션 443 D4). `collect-*` 패턴 밖이라 monitor/audit 무관, 실패 시 `collector_runs` status=failure 기록 |
 
 > 세션 248: `apply-migration.yml` 폐기 (실제 SQL 실행 0건 사고). DDL 적용 = 사용자 Dashboard SQL Editor 직접 실행 표준 (supabase/CLAUDE.md "Dashboard SQL Editor 수동 실행" 절 참조).
@@ -178,7 +178,7 @@
 | `AIRKOREA_KEY` | 에어코리아 대기질 — 세션 519 로컬 러너 이전으로 GH 워크플로 사용 0 (집서버 `.env` 만, 시크릿 잔존은 무해) | - |
 | `CHILDCARE_API_KEY` | info.childcare.go.kr cpmsapi021 어린이집 목록 (세션 252) — 세션 399 로컬 러너(`childcare-local-runner.mjs`) 이전으로 GH 워크플로 사용 0 (로컬 `.env` 만, 시크릿 잔존은 무해) | - |
 | `CHILDCARE_BASIC_API_KEY` | info.childcare.go.kr cpmsapi030 어린이집 70 필드 상세 (세션 256) — 세션 399 로컬 러너 이전으로 GH 워크플로 사용 0 (로컬 `.env` 만, 시크릿 잔존은 무해) | - |
-| `SUBSCRIBERS_OPT_OUT_SECRET` | 분양 알림 거부 주소(`/stop/<신청 번호>-<서명>`) HMAC (Vercel 과 동일 값 유지 의무 — 드리프트 시 문자 속 거부 주소 전부 401, 세션 467) — 2u 세션585 부터 GH 워크플로 사용 0(맥미니 `.env.local` · Vercel) | - |
+| `SUBSCRIBERS_OPT_OUT_SECRET` | 분양 알림 거부 주소(`/stop/<신청 번호>-<서명>`) HMAC (Vercel 과 동일 값 유지 의무 — 드리프트 시 문자 속 거부 주소 전부 401, 세션 467) — 그집얼마 세션585 부터 GH 워크플로 사용 0(맥미니 `.env.local` · Vercel) | - |
 
 ---
 

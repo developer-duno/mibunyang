@@ -371,7 +371,7 @@ describe("geocodeAddr", () => {
   });
 });
 
-// ── 카카오 주소검색 받기 (기본 search = kakaoSearch · 2u 세션570) ──
+// ── 카카오 주소검색 받기 (기본 search = kakaoSearch · 그집얼마 세션570) ──
 // 2026-12-21 회차: 두 시도 모두 후보 195건의 첫 호출부터 10초를 넘겨 씨앗이 exit 1 → 경쟁률 단계까지 건너뛰었다.
 describe("geocodeAddr 기본 받기 — 한 번 튕김은 버티고, 끝내 안 되면 던진다", () => {
   const ADDR = "부산광역시 해운대구 중동 1615번지";
@@ -477,7 +477,7 @@ describe("geocodeAddr 기본 받기 — 한 번 튕김은 버티고, 끝내 안 
   });
 });
 
-// ── 워크플로 — 씨앗이 실패해도 경쟁률은 돈다 (2u 세션570 → 세션585 에 씨앗을 맥미니 러너로 옮겨 아예 갈라짐) ──
+// ── 워크플로 — 씨앗이 실패해도 경쟁률은 돈다 (그집얼마 세션570 → 세션585 에 씨앗을 맥미니 러너로 옮겨 아예 갈라짐) ──
 //   씨앗의 시간 한도 7분은 러너 표의 timeoutMin 으로 옮겨 갔다(kosis-local-runner.test.mjs 「강제 시간 상한 칸」).
 describe("collect-applyhome.yml 단계 조건", () => {
   const YML = readFileSync(fileURLToPath(new URL("../../.github/workflows/collect-applyhome.yml", import.meta.url)), "utf8")
@@ -574,9 +574,9 @@ describe("지오코딩 배선 — 주소는 주소검색, 키워드는 게이트
     expect(SRC).toMatch(/geocodeApartmentByName\(\s*\{ name: cand\.name, sido: cand\.region, gu: cand\.gu \}/);
   });
 
-  // 세션548 에는 `?? []` 로 접어 옛 동작(실패 = 못 찾음, 좌표 없이 등록)을 지켰다. 2u 세션570 에 뒤집었다 —
+  // 세션548 에는 `?? []` 로 접어 옛 동작(실패 = 못 찾음, 좌표 없이 등록)을 지켰다. 그집얼마 세션570 에 뒤집었다 —
   // 이름검색만 막힌 날 전부 좌표 없이 등록되고 success 였다. 동작 시험은 collect-applyhome-seed-main.test.mjs.
-  it("★ 이름검색 받기 실패를 `?? []` 로 접지 않는다 (2u 세션570)", () => {
+  it("★ 이름검색 받기 실패를 `?? []` 로 접지 않는다 (그집얼마 세션570)", () => {
     expect(SRC).toContain("{ fetchDocs: kakaoNameDocs }");
     expect(SRC).not.toMatch(/await fetchKakaoKeywordDocs\([^\n]*\?\? \[\]/);
   });

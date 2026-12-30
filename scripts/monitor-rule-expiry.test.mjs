@@ -138,7 +138,7 @@ describe("세션696 B7 — 소유권 정본 infra 칸 · ⑬ 조치 문구", () 
     const is = checkLocalFailures([{ collector: "infra", status: "failure", ok_count: 0, fail_count: 3, error_message: "x", finished_at: "2026-11-03T20:00:00Z" }], { now });
     const act = (is[0].lines ?? []).find((l) => l.startsWith("[조치]")) ?? "";
     expect(act).toContain("schools → collect-naver-listings-incremental.yml");
-    expect(act).toContain("infra → kosis-local.log"); // 2u 세션570: infra = 집 PC 러너
+    expect(act).toContain("infra → kosis-local.log"); // 그집얼마 세션570: infra = 집 PC 러너
     expect(act).not.toContain("collect-infra.yml");
   });
 });

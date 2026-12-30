@@ -38,7 +38,7 @@ export const REQUEST_DELAY = 400; // ms — API 레이트리밋 방지 (건축HU
 /**
  * K-apt 호출 간격(ms) — 세션589 R1. K-apt 서비스 3종(`AptListService4` · `AptBasisInfoServiceV5` ·
  * `AptIndvdlzManageCostServiceV3`)이 **함께** 지킨다(모듈 안 마지막 K-apt 호출 시각 기준).
- * 2u 인계(2026-10-01, 서버 밖 측정): 0.3초 간격이면 33번째 콜부터 약 10분간 K-apt 전체가 04,
+ * 그집얼마 인계(2026-10-01, 서버 밖 측정): 0.3초 간격이면 33번째 콜부터 약 10분간 K-apt 전체가 04,
  * 1.5초는 400콜·10분 동안 04 0건. ⚠️ 한 프로세스 안에서만 지켜진다 — 자매 레포가 같은 열쇠로
  * 같은 시각에 부르면 합쳐서 넘는다(그래서 `_match-gates.mjs inSiblingKaptWindow` 가 따로 있다).
  */
@@ -48,9 +48,9 @@ export const KAPT_LIST_PAGE_SIZE = 6000;
 /** K-apt 서비스 판별 — `/1613000/Apt…Service…` (목록·기본정보·관리비). 건축HUB 등은 해당 없음. */
 const KAPT_BASE_RE = /\/1613000\/Apt[A-Za-z]*Service/;
 /**
- * 결과 코드 분류 — 출처 = 2u `backend/crawler/kapt_api.py:150-156`(재시도 = {01,02,04,05,99}, 대기 3·10·30초;
+ * 결과 코드 분류 — 출처 = 그집얼마 `backend/crawler/kapt_api.py:150-156`(재시도 = {01,02,04,05,99}, 대기 3·10·30초;
  * 10·11·12·20·21·22·30·31·32·33 은 재시도 안 함).
- * - 일시(transient) 01·02·04·05·99 — 기다리면 풀릴 수 있다. 04 = 속도 제한 벌칙 중에 오는 코드(2u 09-25 실측
+ * - 일시(transient) 01·02·04·05·99 — 기다리면 풀릴 수 있다. 04 = 속도 제한 벌칙 중에 오는 코드(그집얼마 09-25 실측
  *   "간헐 오류"). `molitApiCall` 이 `KAPT_TRANSIENT_RETRY_DELAYS_MS` 만큼 쉬고 다시 부르고, 그래도 같으면 던진다
  *   → 수집기는 회차를 멈춘다(벌칙 중 계속 부르면 길어진다).
  * - 매개변수(param) 10·11 — 그 단지 요청만의 문제일 수 있다 → 수집기는 그 단지만 실패로 세고 계속(연속 5건이면 중단).
@@ -58,7 +58,7 @@ const KAPT_BASE_RE = /\/1613000\/Apt[A-Za-z]*Service/;
  */
 export const KAPT_TRANSIENT_CODES = Object.freeze(["01", "02", "04", "05", "99"]);
 export const KAPT_PARAM_CODES = Object.freeze(["10", "11"]);
-/** 일시 코드 재시도 대기(ms) — 2u 는 3·10·30초, 우리는 앞의 둘(그 뒤에도 같으면 회차를 멈춘다). */
+/** 일시 코드 재시도 대기(ms) — 그집얼마는 3·10·30초, 우리는 앞의 둘(그 뒤에도 같으면 회차를 멈춘다). */
 export const KAPT_TRANSIENT_RETRY_DELAYS_MS = Object.freeze([3000, 10000]);
 /**
  * 결과 코드가 일시(transient) 코드인가 — `KAPT_TRANSIENT_CODES` 와 같은 기준(세션548 검사 🟡 — 실거래·응급실 수집기가
@@ -221,7 +221,7 @@ class NonRetryableError extends Error {
  * @returns {Promise<MolitApiResponse>}
  */
 export async function molitApiCall(phase, baseUrl, endpoint, params, apiKey, opts = {}) {
-  // 일시 결과 코드(01·02·04·05·99)는 3초·10초 쉬고 다시 부른다(세션589 보완 B3 — 2u kapt_api.py:150-156).
+  // 일시 결과 코드(01·02·04·05·99)는 3초·10초 쉬고 다시 부른다(세션589 보완 B3 — 그집얼마 kapt_api.py:150-156).
   // HTTP 재시도(opts.maxRetries)와 따로 센다 — 관리비는 maxRetries=1 이어도 04 재시도는 한다.
   // 다시 부를 때도 1.5초 간격(waitForKaptSlot)을 탄다. 그래도 같으면 던진다 → 수집기가 회차를 멈춘다.
   for (let i = 0; ; i++) {
@@ -296,7 +296,7 @@ async function molitApiCallOnce(phase, baseUrl, endpoint, params, apiKey, opts) 
         if (text.includes("SERVICE_KEY_IS_NOT_REGISTERED")) {
           throw new NonRetryableError("API 키 미등록 — data.go.kr에서 서비스 신청 필요");
         }
-        // 오류 봉투가 XML 로 오는 엔드포인트가 있다(2u 실측) — 사유 코드가 있으면 결과 코드 실패로.
+        // 오류 봉투가 XML 로 오는 엔드포인트가 있다(그집얼마 실측) — 사유 코드가 있으면 결과 코드 실패로.
         const xmlCode = normCode(/<returnReasonCode>\s*(\d+)\s*<\/returnReasonCode>/.exec(text)?.[1] ?? /<resultCode>\s*(\d+)\s*<\/resultCode>/.exec(text)?.[1]);
         if (xmlCode && xmlCode !== "00") {
           if (xmlCode === KAPT_NODATA_CODE) return {};
@@ -370,7 +370,7 @@ export async function fetchSidoAptList(phase, sidoCode, apiKey) {
  * collect-maintenance 가 함께 쓴다. `kaptdaCnt` 와 `hoCnt` 가 **둘 다 1보다 크면 작은 쪽**, 하나만 1보다 크면 그것,
  * 아니면 null.
  * 왜: `kaptdaCnt` 는 겹치는 면적 구간의 합으로 와서 부풀 때가 있다(2026-12-23 실측: 송도글로벌파크베르디움
- * 2306.0 · `hoCnt` 1153 · 실제 1153 / 부푼 단지 36곳 중 35곳이 `hoCnt` = 2u DB 세대수,
+ * 2306.0 · `hoCnt` 1153 · 실제 1153 / 부푼 단지 36곳 중 35곳이 `hoCnt` = 그집얼마 DB 세대수,
  * `kaptdaCnt` 가 맞던 76곳 중 `hoCnt` 가 작게 온 곳 0). 특수 물량은 거꾸로 `kaptdaCnt` 가 0 이다.
  * @param {Record<string, unknown> | null | undefined} item
  * @returns {number | null}

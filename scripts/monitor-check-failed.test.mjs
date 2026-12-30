@@ -28,7 +28,7 @@ const LABELS = {
   fetchUnsourcedZero: "⑫(g) 출처 없는 0 근거 명단 점검",
   fetchFailureRuns: "⑬ 로컬 수집기 실패 점검",
   fetchKeyHealth: "⑭ 묶음 열쇠 칸 점검",
-  fetchKaptWindowRuns: "⑮ 2u 창 건너뜀 점검",
+  fetchKaptWindowRuns: "⑮ 그집얼마 창 건너뜀 점검",
   fetchTradeDeals: "⑯ trade_deals 점검",
   fetchTradeLinks: "⑰ 연결 표 점검",
   fetchSgisMapRun: "⑱ SGIS 매핑 표시 점검",
@@ -126,7 +126,7 @@ describe("runDailyGuardedChecks — 점검 실행 실패는 알림 1건(세션56
     expect(failed(issues).map((i) => i.detail.split(" 실행 실패")[0])).toEqual([
       "⑦ 시군구 짝 점검", "⑨ 좌표 부정확 점검", "⑧ 지역×월 거래 점검", "⑪ 시도 이름 못 맞춤 점검", "⑫ 청약홈 미분양 값 점검",
       "⑫(g) 출처 없는 0 근거 명단 점검",
-      "⑬ 로컬 수집기 실패 점검", "⑭ 묶음 열쇠 칸 점검", "⑮ 2u 창 건너뜀 점검", "⑯ trade_deals 점검", "⑰ 연결 표 점검",
+      "⑬ 로컬 수집기 실패 점검", "⑭ 묶음 열쇠 칸 점검", "⑮ 그집얼마 창 건너뜀 점검", "⑯ trade_deals 점검", "⑰ 연결 표 점검",
       "⑱ SGIS 매핑 표시 점검", "㉑ 청약홈 공고 정리 표식 점검", "㉒ 시세 이력 바닥 점검", "㉓ 검색 제외 안전선", "㉔ 지자체 명단 점검",
       "㉔-d 지자체 명단 비공개 수 대조", // 세션696 B4 — ㉔ 재료가 없으면 ㉔-d 도 실행 실패(침묵 아님)
     ]);

@@ -7,7 +7,7 @@
  * 세션574: 손님 의견(site_feedback.created_at)도 같은 1년 보존으로 함께 파기 — 폼 동의 문구 "1년 뒤 자동 삭제".
  *   같은 PHASE(purge-consults) 한 행에 두 표의 삭제 수를 합산한다(감시 ② 멱등 집합 그대로, yml 변경 0).
  *
- * 2u 세션570: 분양 알림(subscribers)은 기간이 아니라 **수신거부한 행**(opt_out_at)을 다음 회차에 바로 지운다 —
+ * 그집얼마 세션570: 분양 알림(subscribers)은 기간이 아니라 **수신거부한 행**(opt_out_at)을 다음 회차에 바로 지운다 —
  *   privacy.html 3항 "거부하거나 요청하면 지체 없이 삭제". 발송 기록(notification_logs)은 FK CASCADE 로 같이 지워진다.
  *
  * - 보존기간: RETENTION_DAYS = 365 (1년). 부동산 상담은 시세·분양 일정에 민감해

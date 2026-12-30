@@ -44,7 +44,7 @@ const ORIGIN = "https://xn--hg3bi2ac4o1ig57cnoa.com";
 // 봇이 읽을 홈 화면 정적 골격. 사용자 화면엔 React 가 교체하므로 미노출.
 // aria-hidden 불필요(React 가 즉시 비움). 화면에 실제 노출되는 정보만 담아 cloaking 회피.
 const SKELETON_HEAD = `<div id="root" class="notranslate"><main style="max-width:960px;margin:0 auto;padding:24px;font-family:sans-serif"><h1>전국 미분양 비교 엔진</h1><p>전국 미분양·분양 예정 아파트를 6개 카테고리 41개 지표로 AHP 점수화하고, 실거주·투자·신혼·교육·은퇴 5가지 사용자 프로필 가중치를 적용해 개인 맞춤 추천을 제공하는 다기준 의사결정 엔진입니다.</p><h2>주요 기능</h2><ul><li>전국 미분양 아파트 비교 분석</li><li>분양 예정 단지 정보</li><li>실거주·투자·신혼·교육·은퇴 프로필별 맞춤 점수</li><li>입지·가격·안전도·미래가치·환경 등 다기준 평가</li></ul>`;
-// 꼬리 「JavaScript 를 활성화해 주세요」 안내는 홈·허브·/upcoming 에서도 뺐다(2u 세션 550 — 단지 장 세션672 ③9 와 같은 처리).
+// 꼬리 「JavaScript 를 활성화해 주세요」 안내는 홈·허브·/upcoming 에서도 뺐다(그집얼마 세션 550 — 단지 장 세션672 ③9 와 같은 처리).
 const SKELETON_TAIL = `</main></div>`;
 
 /** 홈 골격에서 지역마다 보여 줄 단지 링크 수 (홈 화면 목록에 실제 보이는 단지 앞쪽) */
@@ -497,7 +497,7 @@ function ldStringify(obj) {
   return JSON.stringify(obj).replace(/[<>&\u2028\u2029]/g, (c) => ESCAPES[c]);
 }
 
-// ── /upcoming 정적 단지 목록 (2u 세션 550) ────────────────────
+// ── /upcoming 정적 단지 목록 (그집얼마 세션 550) ────────────────────
 // 화면(UpcomingPage 첫 진입 = 탭 「전체」·지역 「전국」)이 /api/upcoming 으로 그리는 목록을 빌드 자료로 굽는다 — 이름·시도 구·단계·모집일 + 단지 장 링크.
 // 고르는 규칙 = api/upcoming.ts(단계 셋 · 분양계획은 recruitDateIsPast 로 지난 공고 뺌 · 단계마다 id 오름차순 · 분양계획→청약중→분양중),
 // 묶음·순서 = src/lib/upcomingGroups.ts groupUpcoming(임박 7일 → 월 예정(이번 달 이후) → 모집 시작한 분양 중(지난 모집 · 최근 먼저) → 일정 미정) — 같음 시험 = src/utils/upcomingStatic.test.jsx.
@@ -693,7 +693,7 @@ export function buildUpcomingListHtml(items, today) {
 /**
  * 분양 예정(/upcoming) 페이지 HTML 생성.
  * 홈 index.html 을 틀로 삼아 head (canonical, og, twitter, title, desc) + #root 를 바꾼다.
- * 본문에 화면 첫 진입 목록(2u 세션 550 — buildUpcomingListHtml)을 싣는다.
+ * 본문에 화면 첫 진입 목록(그집얼마 세션 550 — buildUpcomingListHtml)을 싣는다.
  *
  * @param {string} template dist/index.html 원본 (프리렌더 주입 전)
  * @param {Array<Record<string, any>>} [list] apartments-list.json 행 — 안 주면 빈 목록 안내
@@ -733,7 +733,7 @@ export function buildUpcomingHtml(template, list = [], today = kstToday()) {
   return html;
 }
 
-// ── 사이트맵 = 묶음 색인 + 세 묶음 (2u 세션 550) ────────────────────
+// ── 사이트맵 = 묶음 색인 + 세 묶음 (그집얼마 세션 550) ────────────────────
 // `/sitemap.xml` 은 묶음 색인(sitemapindex)이고 세 묶음 파일을 가리킨다 — 주소가 그대로라 robots·서치콘솔 재제출이 필요 없다.
 // 나눈 까닭 = 서치콘솔이 사이트맵마다 색인 수를 따로 보여 줘서 허브·단지 색인 상태를 따로 볼 수 있다(진단 세션549 ⑩).
 // 구글 공식 「대규모 사이트맵 관리」: 묶음 파일은 색인 파일과 같은 사이트·같은 폴더 또는 그 아래 · 색인 안 lastmod 는 선택 · 중첩 색인 안 됨.
@@ -918,7 +918,7 @@ const hubTitle = (place, n, m) => `${place} 분양·미분양 아파트 ${n}곳 
 /**
  * 허브 장 HTML — 틀(index.html 원본)의 head 를 단지 장과 같은 치환 꼴로 바꾼다.
  * @param {string} template
- * 구조화 정보 = BreadcrumbList(경로 줄) + CollectionPage·ItemList(2u 세션 550 — 본문 목록 링크와 같은 줄·같은 순서 · 이름·주소만,
+ * 구조화 정보 = BreadcrumbList(경로 줄) + CollectionPage·ItemList(그집얼마 세션 550 — 본문 목록 링크와 같은 줄·같은 순서 · 이름·주소만,
  * 화면에 없는 평점·가격은 싣지 않는다 · 구글 「구조화 데이터 일반 지침」: 보이는 내용만·페이지 내용 그대로).
  * @param {{ url: string, title: string, heading: string, desc: string, body: string, crumbs: Array<{ name: string, url: string }>, items: Array<{ name: string, url: string }>, noindex: boolean }} o
  *   heading = 본문 h1 글자 · items = 본문 목록(`<ul>`)의 링크 줄 그대로(구 허브 = 단지 · 시도 허브 = 시군구 허브 → 구 빈 단지)
@@ -1221,7 +1221,7 @@ export function main(dist = DIST) {
   // ── /upcoming 정적 페이지 ──
   const upcomingDir = join(dist, "upcoming");
   mkdirSync(upcomingDir, { recursive: true });
-  // 본문 목록 = 빌드 자료(list) + KST 오늘로 화면 첫 진입 목록을 굽는다(2u 세션 550)
+  // 본문 목록 = 빌드 자료(list) + KST 오늘로 화면 첫 진입 목록을 굽는다(그집얼마 세션 550)
   const today = kstToday();
   writeFileSync(join(upcomingDir, "index.html"), buildUpcomingHtml(template, list, today), "utf-8");
   console.log(`[postbuild-prerender] dist/upcoming/index.html 프리렌더 주입 완료 (목록 ${upcomingItems(list, today).length}곳 · 기준일 ${today})`);
@@ -1270,7 +1270,7 @@ export function main(dist = DIST) {
     `[postbuild-prerender] 지역 허브 ${region.pages.length}장 (시도 ${region.pages.filter((p) => p.segments.length === 1).length} · 구 ${region.pages.filter((p) => p.segments.length === 2).length} · noindex ${hubNoindex}) · 건너뜀: 시도 밖 ${region.skipped.notSido} · 구 허브 못 만든 구 이름 ${region.skipped.badName}(그 단지는 시도 허브에)`,
   );
 
-  // 사이트맵 = 세 묶음을 먼저 쓰고 색인(sitemap.xml)을 마지막에(2u 세션 550 — 색인이 없는 묶음을 가리키지 않게)
+  // 사이트맵 = 세 묶음을 먼저 쓰고 색인(sitemap.xml)을 마지막에(그집얼마 세션 550 — 색인이 없는 묶음을 가리키지 않게)
   const sitemaps = buildSitemaps(sitemapIds, region.sitemapEntries);
   for (const s of sitemaps) writeFileSync(join(dist, s.file), s.xml, "utf-8");
   writeFileSync(DIST_SITEMAP, buildSitemapIndex(sitemaps.map((s) => s.file)), "utf-8");

@@ -264,7 +264,7 @@ describe("checkEmptyRuns — ② 데이터 0건", () => {
     expect(issues.map((i) => i.collector)).toEqual(["school-walk", "calc-floors"]);
   });
 
-  // 2u 세션552: run 길(다른 워크플로가 끝나면 도는 점검)만 멱등 집합을 안 넘겨, 남의 실패 날 purge-consults 0건(정상)이 같이 울렸다.
+  // 그집얼마 세션552: run 길(다른 워크플로가 끝나면 도는 점검)만 멱등 집합을 안 넘겨, 남의 실패 날 purge-consults 0건(정상)이 같이 울렸다.
   it("run 길 옵션 — purge-consults 0건은 조용 · 다른 수집기 0건은 발화 · 소스도 그 옵션을 넘긴다", () => {
     const finished_at = new Date().toISOString();
     const issues = checkEmptyRuns(
@@ -1316,7 +1316,7 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
     expect(issues[0].detail).toMatch(/40일/);
   });
 
-  it("notify-subscribers 미발화 — 월요일 14시 회차를 놓치면 다음 날 09시에 울리고, 그 전 아침에는 조용하다 (세션 467 · 2u 세션585)", () => {
+  it("notify-subscribers 미발화 — 월요일 14시 회차를 놓치면 다음 날 09시에 울리고, 그 전 아침에는 조용하다 (세션 467 · 그집얼마 세션585)", () => {
     const target = EXTERNAL_API_COLLECTORS.filter((c) => c.collector === "notify-subscribers"); // 진짜 등재 값
     const runs = {
       "notify-subscribers": [
@@ -1389,7 +1389,7 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
   });
 
   // 세션681: 카카오 시계 칸(infra.kakao_updated_at)과 한 쌍 — 수집기가 멈추면 ⑤-b 가 14일 안에 잡는다.
-  it("infra(infra-kakao) 는 stale 14 로 등재돼 있다 — 주 2회(화·금) 집 PC 러너 (세션681 · 2u 세션570)", () => {
+  it("infra(infra-kakao) 는 stale 14 로 등재돼 있다 — 주 2회(화·금) 집 PC 러너 (세션681 · 그집얼마 세션570)", () => {
     const entry = EXTERNAL_API_COLLECTORS.find((c) => c.collector === "infra");
     expect(entry, "infra 미등재 — 카카오 수집기가 멈춰도 ⑤ 가 못 본다").toBeTruthy();
     expect(entry?.stale_days).toBe(14);
@@ -1402,8 +1402,8 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
     expect(entry?.stale_days).toBe(3);
   });
 
-  // 2u 세션585: 맥이 옛 코드로 돌면 다른 일은 정상이라 이 셋의 기한만이 알린다 — 14 면 두 주 동안 조용하다.
-  it("새 단지 등록·좌표 받기·주소 채우기는 stale 3 — 매일 도는 동안(할 일 0건 포함)은 침묵, 나흘째 안 돌면 셋 다 ⑤-b (2u 세션585)", () => {
+  // 그집얼마 세션585: 맥이 옛 코드로 돌면 다른 일은 정상이라 이 셋의 기한만이 알린다 — 14 면 두 주 동안 조용하다.
+  it("새 단지 등록·좌표 받기·주소 채우기는 stale 3 — 매일 도는 동안(할 일 0건 포함)은 침묵, 나흘째 안 돌면 셋 다 ⑤-b (그집얼마 세션585)", () => {
     const names = ["applyhome-seed", "geocode", "reverse-geocode"];
     const targets = EXTERNAL_API_COLLECTORS.filter((c) => names.includes(c.collector));
     expect(targets.map((c) => [c.collector, c.stale_days])).toEqual(names.map((n) => [n, 3]));
@@ -1466,7 +1466,7 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
     expect(issues).toHaveLength(0);
   });
 
-  it("EXTERNAL_API_COLLECTORS 배열 = 42 후보 박힘 (geocode·reverse-geocode, 2u 세션 585 + lh-sale-watch, 세션 576 + unsold-govlist, 세션 693 + infra, 세션 681 + sgis-map-emd, 세션 614 +기존 5 + KOSIS 로컬 10, 세션 289 + childcare 로컬 3, 세션 399 + maintenance, 세션 447 + applyhome-seed, 세션 466 + notify-subscribers, 세션 467 + naver-presale, 세션 470 + naver-collect, 세션 495 + applyhome-remndr, 세션 496 + housing-price, 세션 504 + MOLIT 로컬 3, 세션 515 + naver-devplan, 세션 517 + air-quality, 세션 519 + crime-safety, 세션 521 + lhzone-status, 세션 522 + emergency, 세션 525 + population·population-sex-age, 세션 550 + naver-pipeline, 세션 570)", () => {
+  it("EXTERNAL_API_COLLECTORS 배열 = 42 후보 박힘 (geocode·reverse-geocode, 그집얼마 세션 585 + lh-sale-watch, 세션 576 + unsold-govlist, 세션 693 + infra, 세션 681 + sgis-map-emd, 세션 614 +기존 5 + KOSIS 로컬 10, 세션 289 + childcare 로컬 3, 세션 399 + maintenance, 세션 447 + applyhome-seed, 세션 466 + notify-subscribers, 세션 467 + naver-presale, 세션 470 + naver-collect, 세션 495 + applyhome-remndr, 세션 496 + housing-price, 세션 504 + MOLIT 로컬 3, 세션 515 + naver-devplan, 세션 517 + air-quality, 세션 519 + crime-safety, 세션 521 + lhzone-status, 세션 522 + emergency, 세션 525 + population·population-sex-age, 세션 550 + naver-pipeline, 세션 570)", () => {
     const names = EXTERNAL_API_COLLECTORS.map((c) => c.collector).sort();
     expect(names).toEqual([
       "air-quality",
@@ -1478,7 +1478,7 @@ describe("checkExternalApiStale — ⑤ 외부 API 장기 중단", () => {
       // 세션 525: apis.data.go.kr/B552657(응급의료기관)도 해외 IP 차단 → GH yml 삭제 +
       // 로컬 러너 매월 3일. GH run 이 없어 ①③ 대상 밖이므로 ⑤ 가 유일한 "안 돌면 알림".
       "emergency",
-      // 2u 세션 585: 좌표 받기(와 아래 reverse-geocode = 주소 채우기)를 GitHub 두 yml 에서 맥미니 러너(매일)로 — GH run 이 없어 ⑤ 신선도 등재와 한 쌍.
+      // 그집얼마 세션 585: 좌표 받기(와 아래 reverse-geocode = 주소 채우기)를 GitHub 두 yml 에서 맥미니 러너(매일)로 — GH run 이 없어 ⑤ 신선도 등재와 한 쌍.
       "geocode",
       "housing-permits", "housing-price",
       // 세션 681: infra-kakao(PHASE "infra") — 카카오 전용 시계 칸과 한 쌍. ⑤-b(14일 미발화)만 유효.

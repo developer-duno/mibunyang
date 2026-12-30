@@ -69,10 +69,10 @@ const WALK_SPEED = 70; // m/분 (어린이 도보 속도)
 const KAKAO_KEY = process.env.KAKAO_KEY;
 const LOOKUP_RADIUS_M = 5000; // schools-neis.mjs 의 1,000m 보다 넓게 — 진짜 최근접을 찾기 위함
 const LOOKUP_SLEEP_MS = 100;
-/** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 재탐색만 멈춘다(2u 세션553 · schools·transport 와 같은 값). */
+/** 카카오 연결 실패가 이만큼 연속(+ 60초 이상 — _shared KAKAO_CONN_MIN_MS)이면 재탐색만 멈춘다(그집얼마 세션553 · schools·transport 와 같은 값). */
 const KAKAO_CONN_FAIL_LIMIT = 5;
 /**
- * 재탐색 고리 전체 시간 상한(2u 세션554). 429·5xx 만 계속 오면 연결 실패가 아니라 차단기가 안 걸리는데,
+ * 재탐색 고리 전체 시간 상한(그집얼마 세션554). 429·5xx 만 계속 오면 연결 실패가 아니라 차단기가 안 걸리는데,
  * 231곳이면 약 55분이라 잡 한도 60분(backfill-new-apartments.yml phase2-calc)에 저장까지 잘릴 수 있다.
  * 넘으면 재탐색만 멈추고 직접 계산은 저장 — 차단기로 멈춘 회차와 같이 실패로 센다.
  */
@@ -240,7 +240,7 @@ function bonusLabel(min) {
   return `${SCHOOL_WALK_FAR_ADJ_MIRROR}`;
 }
 
-// export = 시험이 가짜 DB·카카오로 저장·집계를 재기 위해서(2u 세션553). CLI 진입은 아래 isCLI.
+// export = 시험이 가짜 DB·카카오로 저장·집계를 재기 위해서(그집얼마 세션553). CLI 진입은 아래 isCLI.
 export async function main() {
   const dryRun = process.argv.includes("--dry-run");
   if (dryRun) log(PHASE, "=== DRY-RUN 모드 ===");
@@ -301,7 +301,7 @@ export async function main() {
   if (stopped) logError(PHASE, stopped);
   // 오류가 시도의 절반 이상이면 실패로 센다(→ status failure · 감시 ①). 그 아래는 로그만(세션598).
   // 차단기·시간 상한으로 멈춘 회차는 비율과 상관없이 실패 — 안 한 단지는 fail·skip 에 넣지 않고 사유 글에만 적는다(infra-kakao 와 같음).
-  // 오류 없이 느리기만 해 상한에 걸려도 최소 1 — 0 이면 성공으로 남아 어느 감시도 안 운다(2u 세션554 · #931 검사 🟡1).
+  // 오류 없이 느리기만 해 상한에 걸려도 최소 1 — 0 이면 성공으로 남아 어느 감시도 안 운다(그집얼마 세션554 · #931 검사 🟡1).
   const lookupFailN = stopped ? Math.max(lookupErr, 1) : lookupErrorFailCount({ found: lookupFound, none: lookupNone, err: lookupErr });
   if (lookupFailN > 0) rpt.fail(lookupFailN);
 

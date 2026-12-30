@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * 청약홈 전수 목록 받기 — 덜 받은 채 success 로 끝나지 않는지(2u 세션570).
+ * 청약홈 전수 목록 받기 — 덜 받은 채 success 로 끝나지 않는지(그집얼마 세션570).
  * 씨앗·상세·경쟁률·잔여세대 네 수집기의 진짜 받기 함수를 가짜 fetch 로 돌린다(외부 호출 0).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

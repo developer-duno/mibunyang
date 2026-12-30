@@ -105,7 +105,7 @@ describe("checkLocalFailures — 판정", () => {
     expect(checkLocalFailures([{ collector: "x", status: "failure", ok_count: 0, fail_count: 1, finished_at: null }], { now: NOW })).toHaveLength(0);
   });
 
-  it("카카오 연결 차단기로 멈춘 회차는 실패 비율이 낮아도 알린다 · 표식 없는 같은 수는 침묵 (2u 세션552)", () => {
+  it("카카오 연결 차단기로 멈춘 회차는 실패 비율이 낮아도 알린다 · 표식 없는 같은 수는 침묵 (그집얼마 세션552)", () => {
     vi.useFakeTimers();
     const b = createConnectionBreaker(1);
     b.failure(new TypeError("fetch failed"));
@@ -125,7 +125,7 @@ describe("checkLocalFailures — 판정", () => {
     }
   });
 
-  it("학교 도보거리(school-walk)가 차단기로 멈춘 회차 — 실패 5/3,391(0.1%)이어도 한 번 울리고, ②·이튿날 창은 안 울린다 (2u 세션553)", () => {
+  it("학교 도보거리(school-walk)가 차단기로 멈춘 회차 — 실패 5/3,391(0.1%)이어도 한 번 울리고, ②·이튿날 창은 안 울린다 (그집얼마 세션553)", () => {
     const row = {
       collector: "school-walk", status: "failure", ok_count: 3386, fail_count: 5, skip_count: 0, finished_at: at(1),
       error_message: "KAKAO_CONN_BREAKER 카카오 연결 실패 연속 5곳 — 남은 226곳 안 함 (fetch failed)", // calc-school-walk.test 의 글과 같은 꼴
@@ -139,7 +139,7 @@ describe("checkLocalFailures — 판정", () => {
     expect(isAlwaysDedup(next) && dedupKey(next) === dedupKey(issues[0])).toBe(true);
   });
 
-  it("교통 다시 받기가 저장을 막은 회차(21/500 = 4%)도 비율과 상관없이 알린다 · 표식 없는 같은 수는 침묵 (2u 세션553)", () => {
+  it("교통 다시 받기가 저장을 막은 회차(21/500 = 4%)도 비율과 상관없이 알린다 · 표식 없는 같은 수는 침묵 (그집얼마 세션553)", () => {
     const row = { collector: "transport-tago", status: "failure", ok_count: 479, fail_count: 21, finished_at: at(1) };
     const msg = `${TRANSPORT_GONE_BLOCKED} 있던 역·정류장이 없음으로 바뀐 단지 21곳 — 저장 안 함(카카오·버스 자료 모양이 바뀐 듯)`;
     const issues = checkLocalFailures([{ ...row, error_message: msg }], { now: NOW });
@@ -150,7 +150,7 @@ describe("checkLocalFailures — 판정", () => {
     expect(checkLocalFailures([{ ...row, error_message: "fetch failed — 실패 단지 단지1" }], { now: NOW })).toEqual([]);
   });
 
-  it("버스 파일 때문에 다시 받기를 쉰 성공 회차는 아침 브리핑 경고 줄에만 뜬다 — ⑬·② 는 안 울린다 (2u 세션553 · 2026-12-27 브리핑에 띄움)", () => {
+  it("버스 파일 때문에 다시 받기를 쉰 성공 회차는 아침 브리핑 경고 줄에만 뜬다 — ⑬·② 는 안 울린다 (그집얼마 세션553 · 2026-12-27 브리핑에 띄움)", () => {
     const row = {
       collector: "transport-tago", status: "success", ok_count: 0, fail_count: 0, skip_count: 3605, finished_at: at(1),
       error_message: "WARN_STEPS: 버스 정류장 파일을 못 받아 다시 받기 500곳을 쉼(fetch failed)", // transport-tago.test 의 글과 같은 꼴
@@ -185,7 +185,7 @@ describe("⑬ 알림 형태·dedup", () => {
     const text = formatIssue(issue);
     expect(text).toContain("🛑 <b>수집기 실패(로컬·Actions)</b>");
     // 세션696 맹점 🟠: Actions 수집기(schools 등) 실패에도 맞는 안내 — 로컬 러너 로그만 가리키면 빨강
-    //   2u 세션570: infra 는 집 PC 러너로 옮겨 kosis-local.log 를 가리킨다 — 옛 collect-infra.yml 안내면 빨강
+    //   그집얼마 세션570: infra 는 집 PC 러너로 옮겨 kosis-local.log 를 가리킨다 — 옛 collect-infra.yml 안내면 빨강
     //   (상세 줄에도 「GitHub Actions 수집기」가 있어 그 낱말로는 못 지킨다 — 안내 문구에만 있는 글자로)
     expect(text).toContain("schools → collect-naver-listings-incremental.yml 실행 로그");
     expect(text).toContain("infra → kosis-local.log");

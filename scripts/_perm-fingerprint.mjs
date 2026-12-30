@@ -42,7 +42,7 @@ export function capRuleItems(lines) {
   return [...shown, `  · … 외 ${omitted}건`];
 }
 
-/** 2u 민감 표 — 첫 기준선 주의 항목 A7 에 정책·권한 전부를 항상 싣는다. */
+/** 그집얼마 민감 표 — 첫 기준선 주의 항목 A7 에 정책·권한 전부를 항상 싣는다. */
 export const SENSITIVE_TABLES = ["user_profiles", "payments", "billing_keys"];
 
 /** 지문 항목 종류 → 사람 말. */
@@ -723,7 +723,7 @@ export function extractAttentionItems(current, opts = {}) {
     { code: "A4", title: "SECURITY DEFINER 함수(실행 역할 포함)", lines: a4 },
     { code: "A5", title: "anon·authenticated·PUBLIC 대상 기본 권한", lines: a5 },
     { code: "A6", title: "anon·authenticated·authenticator 소속 역할·BYPASSRLS", lines: a6 },
-    { code: "A7", title: "2u 민감 표의 정책·권한 전부", lines: a7 },
+    { code: "A7", title: "그집얼마 민감 표의 정책·권한 전부", lines: a7 },
     { code: "A8", title: "공개 버킷 · anon/authenticated/public 대상 storage 정책", lines: a8 },
     { code: "A9", title: "anon·authenticated 쓰기가 실제로 도달 가능한 표", lines: a9 },
   ];

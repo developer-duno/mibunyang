@@ -510,11 +510,11 @@ describe("resolveMaxApts — --force 는 --max-apts 와 함께만 (세션681 B6)
   });
 });
 
-// ── 2u 세션552: 카카오 연결 차단기 — main 을 가짜 DB·가짜 카카오로 끝까지 돌린다 ──────────
+// ── 그집얼마 세션552: 카카오 연결 차단기 — main 을 가짜 DB·가짜 카카오로 끝까지 돌린다 ──────────
 // 사건 2026-12-11: 카카오에 연결이 안 되는 날 800곳 전부 36초씩 헛기다렸다(96분).
 const { main } = await import("./infra-kakao.mjs");
 
-describe("카카오 연결 차단기 — main (2u 세션552)", () => {
+describe("카카오 연결 차단기 — main (그집얼마 세션552)", () => {
   const rec = /** @type {import('vitest').Mock} */ (/** @type {unknown} */ (shared.recordCollectorRun));
   const originalArgv = process.argv;
   /** @type {import('vitest').MockInstance} */ let exitSpy;

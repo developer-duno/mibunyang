@@ -455,7 +455,7 @@ export function isPreciseGeocode(doc, query) {
  * 세션548: 옛 코드는 실패도 `[]` 로 줘서 카카오 장애·429 소진이 "게이트 통과 후보 없음 = 미확정"
  * 으로 보였고, 전량 장애여도 geocode-missing 이 failed 0·exit 0 으로 끝났다
  * (`unordered-pagination-loses-rows.md` §3 조용한 폴백 금지). 부르는 쪽에서 `?? []` 로 접지 않는다 —
- * 마지막으로 접던 collect-applyhome-seed 도 2u 세션570 에 실패를 가르게 바꿨다.
+ * 마지막으로 접던 collect-applyhome-seed 도 그집얼마 세션570 에 실패를 가르게 바꿨다.
  *
  * `size` 기본 15 인 이유: 1위만 받으면 구청 같은 대표 장소가 그대로 채택된다(이 모듈이 막으려는
  * 바로 그 사고). 여러 개를 받아 게이트로 거른다. 카카오 `size` 허용 범위는 1~15 라 그 밖의
@@ -469,7 +469,7 @@ export function isPreciseGeocode(doc, query) {
  * @param {string} query
  * @param {string | undefined} kakaoKey
  * @param {{ size?: number, retries?: number, onFail?: (err: unknown) => void }} [opts] `retries` 는 `fetchWithRetry` 에 그대로(기본 3)
- *   `onFail` = null 을 돌려주기 전에 그 실패 오류를 넘겨받는다(선택 · 2u 세션556 — geocode-missing 이 열쇠·권한
+ *   `onFail` = null 을 돌려주기 전에 그 실패 오류를 넘겨받는다(선택 · 그집얼마 세션556 — geocode-missing 이 열쇠·권한
  *   오류(`HTTP 401`·`HTTP 403`)를 연결 실패와 가르려고). 반환값·로그는 그대로다.
  * @returns {Promise<any[] | null>} null = 받기 실패 · [] = 정상 0건
  */

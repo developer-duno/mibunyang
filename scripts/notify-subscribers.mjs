@@ -2,7 +2,7 @@
 /**
  * 분양 알림 발송기 (세션 467 — "분양 시작 시 알려드립니다" 약속 이행 PR1)
  * 도는 곳 = 맥미니 예약 com.dduno.mibunyang-notify(매주 월 14:00 · 실행 껍데기는 레포 밖 — scripts/CLAUDE.md). 솔라피가 국외 IP 의 문자를
- *   막아(https://solapi.com/notices/post-a5fh2t) 깃허브에서는 보내지 않는다 — 거기는 손으로 돌리는 --dry-run 점검만(2u 세션585)
+ *   막아(https://solapi.com/notices/post-a5fh2t) 깃허브에서는 보내지 않는다 — 거기는 손으로 돌리는 --dry-run 점검만(그집얼마 세션585)
  *
  * 이벤트 = presale_schedule_official 의 접수 시작일(특별공급 우선, 없으면 1순위)이
  *   [KST 내일, 오늘+7일] 인 공고 — 미래만. 매주 월요일 한 번이라 빠지거나 겹치는 날이 없다(오늘 시작한 공고는
@@ -26,7 +26,7 @@
  * 모드 (돈 나가는 코드 = 수집기와 반대 기본값):
  *   기본                  → dry-run (notification_logs 에 status='dry_run' 적재 + 텔레그램 요약만)
  *   --live + 스위치 NOTIFY_LIVE_ON=true + 솔라피 3종 + 거부 서명 비밀값 → 실발송(하나라도 없으면 dry_run 으로 강등).
- *     열쇠를 넣는 것만으로는 나가지 않는다(2u 세션578)
+ *     열쇠를 넣는 것만으로는 나가지 않는다(그집얼마 세션578)
  *   --test                → NOTIFY_TEST_PHONE 으로 견본 문자 한 통만. DB 를 읽지도 쓰지도 않고, 스위치 없이도 된다
  *   --dry-run             → DB 쓰기 0 (판정 로그만, collector_runs 기록도 _shared 가 skip)
  *
@@ -44,7 +44,7 @@
  *   - 솔라피 응답이 끊기거나 늦거나 5xx 면 failed 로 적고 다시 보내지 않는다(두 번 가는 것이 더 나쁘다)
  *   - 솔라피가 080 거부 번호라고 답하면 그 번호의 신청을 지운다 · 잔액 부족·열쇠 거절이면 그 회차를 멈추고 텔레그램
  *
- * 알려진 한계(2u 세션578 에 고치지 않기로 함):
+ * 알려진 한계(그집얼마 세션578 에 고치지 않기로 함):
  *   - 화요일 14시(월요일 회차 + 144시간 앞) 뒤에 다시 돌려 받은 사람은 다음 월요일 회차를 건너뛴다 — 그 주 공고는 못 받는다
  *   - 080 으로 거부한 뒤 다시 신청하면 화면은 「마쳤습니다」인데 솔라피가 계속 막고, 다음 회차에 그 신청이 지워진다
  *   - 080 번호는 솔라피 공용이라 문자를 받은 날부터 14일 안에 건 전화만 거부가 된다(전용 번호는 쓰지 않는다)
@@ -94,7 +94,7 @@ const NOT_ACCEPTED = "접수 안 됨: ";
 /** 야간 전송 금지 (정보통신망법 §50): KST [8, 21) 밖이면 발송 보류. */
 const SEND_HOUR_MIN = 8;
 const SEND_HOUR_MAX = 21;
-/** 거부 주소 도메인 — 문자에 보이는 글자라 한글 주소를 쓴다(www 로 넘어갈 때 뒤 경로가 그대로 붙는 것 확인, 2u 세션578). */
+/** 거부 주소 도메인 — 문자에 보이는 글자라 한글 주소를 쓴다(www 로 넘어갈 때 뒤 경로가 그대로 붙는 것 확인, 그집얼마 세션578). */
 const SITE_BASE = process.env.NOTIFY_SITE_BASE || "https://미분양아파트.com";
 /** 광고성 정보 수신 동의를 따로 받은 신청 — `api/subscribers.ts` 와 같은 값. */
 export const AD_CONSENT_SOURCE = "upcoming-page-ad-v1";
@@ -445,7 +445,7 @@ function messageTail(optOutUrl) {
 }
 
 /**
- * 단지가 한 곳일 때의 글 — 사장님이 확인하신 견본 그대로(2u 세션578).
+ * 단지가 한 곳일 때의 글 — 사장님이 확인하신 견본 그대로(그집얼마 세션578).
  * @param {{ receiptDate: string, url: string|null }} ev
  * @param {{ name: string }} apt
  * @param {string} optOutUrl
@@ -461,7 +461,7 @@ export function buildMessage(ev, apt, optOutUrl) {
 }
 
 /**
- * 단지가 두 곳 이상일 때의 글 — 사장님이 확인하신 견본 그대로(2u 세션578). 한 통 길이를 넘으면 단지를 정해 신청한 곳을 앞에 세우고
+ * 단지가 두 곳 이상일 때의 글 — 사장님이 확인하신 견본 그대로(그집얼마 세션578). 한 통 길이를 넘으면 단지를 정해 신청한 곳을 앞에 세우고
  * 뒤쪽 단지부터 줄여 「외 N곳」으로 적는다.
  * @param {ReturnType<typeof listComplexes>} all 날짜 차례로 선 것
  * @param {string} optOutUrl
@@ -490,7 +490,7 @@ export function buildBundleMessage(all, optOutUrl, isPicked = () => false) {
 
 // ── 채널 어댑터 ─────────────────────────────────────────────
 
-/** 보내기 함수가 준비됐나 — 2u 세션578 에 솔라피로 구현하며 true. 실제로 보낼지는 아래 `isLiveOn` 이 정한다. */
+/** 보내기 함수가 준비됐나 — 그집얼마 세션578 에 솔라피로 구현하며 true. 실제로 보낼지는 아래 `isLiveOn` 이 정한다. */
 export const SMS_ADAPTER_READY = true;
 
 /** 열쇠가 다 있나 — SOLAPI 3종 + 거부 주소 서명 비밀값. */

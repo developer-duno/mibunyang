@@ -429,7 +429,7 @@ describe("infra 행 없음 한 줄 (세션605 — INFRA_ROW_MISSING 마커)", ()
       idempotentCollectors: IDEM,
       infraMissingRuns: extractInfraMissingRuns(runs24h),
     });
-    // 2u 세션570 정정: infra 행은 화·금 교통·편의시설 회차가 만든다 — 옛 「다음 날 회차가 다시 채움」은 사실과 달랐다
+    // 그집얼마 세션570 정정: infra 행은 화·금 교통·편의시설 회차가 만든다 — 옛 「다음 날 회차가 다시 채움」은 사실과 달랐다
     expect(msg).toContain("ℹ️ infra 행 없음(0행 갱신, 화·금 교통·편의시설 회차가 행을 만든 다음 날 채움): air-quality 2건");
     expect(msg).not.toContain("다음 날 회차가 다시 채움");
   });

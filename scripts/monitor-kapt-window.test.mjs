@@ -13,11 +13,11 @@ import {
 } from "./monitor-collectors.mjs";
 import { formatIssue } from "./notify-telegram.mjs";
 
-// 감시 ⑮ 2u K-apt 창 건너뜀(세션589 보완 B2 — 검사 C3). 창 때문에 건너뛴 회차는 status=success · skip=N 이라
+// 감시 ⑮ 그집얼마 K-apt 창 건너뜀(세션589 보완 B2 — 검사 C3). 창 때문에 건너뛴 회차는 status=success · skip=N 이라
 // ②·⑤-a·⑤-b 가 모두 침묵했다(data-changing-run-approval.md §4 가 경고한 꼴). 수집기가 남기는 머리말
 // SIBLING_KAPT_WINDOW 를 읽는다 — molit-units 는 최근 2회가 모두 건너뜀, 관리비·건물정보는 최근 회차가 멈췄으면.
 
-const WIN = "SIBLING_KAPT_WINDOW 2u K-apt 창(KST 06:20~08:25·12:40~15:15·21:00~23:30·매월 21일 14:50~21:00)이라 건너뜀 — 대상 31건 다음 회차로";
+const WIN = "SIBLING_KAPT_WINDOW 그집얼마 K-apt 창(KST 06:20~08:25·12:40~15:15·21:00~23:30·매월 21일 14:50~21:00)이라 건너뜀 — 대상 31건 다음 회차로";
 /** @param {string | null} msg @param {string} at */
 const run = (msg, at, status = "success") => ({ status, error_message: msg, finished_at: at });
 
@@ -39,7 +39,7 @@ describe("KAPT_WINDOW_COLLECTORS — 수집기 이름은 각 파일의 PHASE 상
     expect(KAPT_WINDOW_MARKER).toBe("SIBLING_KAPT_WINDOW");
     for (const f of ["molit-units.mjs", "molit-building-info.mjs", "collect-maintenance.mjs"]) {
       const src = readFileSync(fileURLToPath(new URL(`./collectors/${f}`, import.meta.url)), "utf8");
-      expect(src).toContain("`SIBLING_KAPT_WINDOW 2u K-apt 창(KST ${siblingKaptWindowText()})");
+      expect(src).toContain("`SIBLING_KAPT_WINDOW 그집얼마 K-apt 창(KST ${siblingKaptWindowText()})");
     }
   });
 });
@@ -62,7 +62,7 @@ describe("checkKaptWindowSkips — 판정", () => {
   });
 
   it("관리비·건물정보는 최근 회차가 창 때문에 멈췄으면 1건씩", () => {
-    const stop = "SIBLING_KAPT_WINDOW 2u K-apt 창(KST …) 또는 시작 5분 전이라 멈춤 — 남은 120곳 다음 회차";
+    const stop = "SIBLING_KAPT_WINDOW 그집얼마 K-apt 창(KST …) 또는 시작 5분 전이라 멈춤 — 남은 120곳 다음 회차";
     const issues = checkKaptWindowSkips({
       maintenance: [run(stop, "2026-10-16T21:16:00Z")],
       "molit-building": [run(stop, "2026-10-10T21:40:00Z", "failure")],
@@ -92,7 +92,7 @@ describe("checkKaptWindowSkips — 판정", () => {
 
   it("텔레그램 문구 — 제목·조치가 있고 undefined 가 없다", () => {
     const text = formatIssue(checkKaptWindowSkips({ maintenance: [run(WIN, "2026-10-16T00:00:00Z")] })[0]);
-    expect(text).toContain("⏸️ <b>2u K-apt 창 때문에 건너뜀</b>");
+    expect(text).toContain("⏸️ <b>그집얼마 K-apt 창 때문에 건너뜀</b>");
     expect(text).toContain("[조치]");
     expect(text).not.toContain("undefined");
   });
@@ -130,10 +130,10 @@ describe("runDailyGuardedChecks — ⑮ 가 매일 점검 묶음에 연결돼 �
     expect(issues.filter((i) => i.kind === "kapt-window")).toHaveLength(1);
   });
 
-  it("조회가 던지면 '⑮ 2u 창 건너뜀 점검 실행 실패' 1건(다른 점검은 계속)", async () => {
+  it("조회가 던지면 '⑮ 그집얼마 창 건너뜀 점검 실행 실패' 1건(다른 점검은 계속)", async () => {
     const issues = await runDailyGuardedChecks(/** @type {any} */ ({ ...quiet, fetchKaptWindowRuns: async () => { throw new Error("boom"); } }));
     const failed = issues.filter((i) => i.kind === "check-failed");
     expect(failed).toHaveLength(1);
-    expect(failed[0].detail).toBe("⑮ 2u 창 건너뜀 점검 실행 실패 — boom");
+    expect(failed[0].detail).toBe("⑮ 그집얼마 창 건너뜀 점검 실행 실패 — boom");
   });
 });

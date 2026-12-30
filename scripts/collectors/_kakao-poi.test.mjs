@@ -418,7 +418,7 @@ describe("fetchKakaoKeywordDocs", () => {
     expect(await fetchKakaoKeywordDocs("아무거나", "k", { retries: 1 })).toBeNull();
   });
 
-  it("★ onFail 이 실패 오류를 그대로 받는다 — 401·403 은 「HTTP 401」 꼴, 연결 실패는 그 오류(반환은 여전히 null · 2u 세션556)", async () => {
+  it("★ onFail 이 실패 오류를 그대로 받는다 — 401·403 은 「HTTP 401」 꼴, 연결 실패는 그 오류(반환은 여전히 null · 그집얼마 세션556)", async () => {
     /** @type {string[]} */
     const got = [];
     const onFail = (/** @type {unknown} */ e) => { got.push(e instanceof Error ? e.message : String(e)); };

@@ -30,8 +30,8 @@
  *   17일 sale-price(1·4·7·10월만) / 18일 jeonse
  * 세션 517 추가: 20일 naver-devplan(--kinds=road,rail,station,jigu) — 옛 cron 이 아니라 신규 편입.
  *   네이버 개발계획 API 도 한국 IP 가 필요해 같은 러너에 실었다(data.go.kr 쿼터는 0 소모).
- * 2u 세션570 추가: 매주 화·금 transport-tago → infra-kakao(GitHub 러너의 카카오 연결 끊김 · 학교는 GitHub 에 남김).
- * 2u 세션585 추가: 매일 맨 앞에 collect-applyhome-seed(청약홈 새 단지) → geocode-missing(빈 좌표)
+ * 그집얼마 세션570 추가: 매주 화·금 transport-tago → infra-kakao(GitHub 러너의 카카오 연결 끊김 · 학교는 GitHub 에 남김).
+ * 그집얼마 세션585 추가: 매일 맨 앞에 collect-applyhome-seed(청약홈 새 단지) → geocode-missing(빈 좌표)
  *   → reverse-geocode(빈 주소) — 같은 까닭(GitHub 러너의 카카오 연결 끊김).
  *   이 러너는 2026-12 부터 맥미니에서 돈다(아래 「집 PC」는 옮기기 전 이름).
  *
@@ -50,7 +50,7 @@
  * ⚠️ **한 번에 하루치만** 메운다(`MAX_CATCHUP_PER_RUN`). 5일치를 한꺼번에 돌리면 maintenance
  * 같은 대용량 수집기가 data.go.kr 일일 10,000 한도를 그 자리에서 넘긴다. 이틀 이상 놓치면 **가장 오래된 하루 + 오늘**만
  * 돌고 처리일을 오늘로 적으므로 **가운데 날은 버려진다**(다음 날 이어서 메우지 않는다 — `--date=` 로 손 보충).
- * 예외 = 교통·편의시설(`catchupAnyMissed`): 놓친 날에 화·금이 끼어 있으면 그 회차에 한 번 돌린다(`planRun` · 2u 세션570).
+ * 예외 = 교통·편의시설(`catchupAnyMissed`): 놓친 날에 화·금이 끼어 있으면 그 회차에 한 번 돌린다(`planRun` · 그집얼마 세션570).
  *
  * 실패 처리: 하나라도 exit!=0 이면 텔레그램 best-effort 알림 + exit 1 (silent fail 금지).
  * 수집기 자체가 collector_runs 를 기록하므로 모니터의 데이터0건·외부API stale 감시 유지.
@@ -182,7 +182,7 @@ export function writeLastProcessed(/** @type {string} */ dateStr, statePath = ST
   }
 }
 
-/** 카카오 수집기(새 단지 등록·좌표 받기·주소 채우기·교통·편의시설)의 러너 `--dry-run` 건너뜀 사유 — 수집기 `--dry-run` 도 카카오를 실제로 부른다(2u 세션570). */
+/** 카카오 수집기(새 단지 등록·좌표 받기·주소 채우기·교통·편의시설)의 러너 `--dry-run` 건너뜀 사유 — 수집기 `--dry-run` 도 카카오를 실제로 부른다(그집얼마 세션570). */
 const KAKAO_DRY_RUN_WHY = "수집기 --dry-run 도 카카오를 실제로 부름 — 건너뜀(미리보기는 수집기 단독 --dry-run · 카카오 호출 수 주의)";
 
 /**
@@ -193,11 +193,11 @@ const KAKAO_DRY_RUN_WHY = "수집기 --dry-run 도 카카오를 실제로 부름
  *   months           있으면 해당 월에만 (분기 cron 이식)
  *   args             수집기에 넘길 고정 인자 (GH yml 이 넘기던 것 보존)
  *   noDryRun         true 면 러너 `--dry-run` 때 이 항목을 건너뛴다(로그 한 줄 · 실패로 안 셈 — `planEntryRun`, 세션696)
- *   noDryRunWhy      건너뜀 로그의 사유 글(없으면 govlist 사유 — 「수집기가 --dry-run 미지원」 · 2u 세션570)
- *   timeoutMin       있으면 수집기를 이 분이 지나면 강제로 끊고 **실패**로 센다(`spawnOptionsFor`·`judgeSpawnResult` · 2u 세션570).
+ *   noDryRunWhy      건너뜀 로그의 사유 글(없으면 govlist 사유 — 「수집기가 --dry-run 미지원」 · 그집얼마 세션570)
+ *   timeoutMin       있으면 수집기를 이 분이 지나면 강제로 끊고 **실패**로 센다(`spawnOptionsFor`·`judgeSpawnResult` · 그집얼마 세션570).
  *                    없으면 옛 동작 그대로(상한 없음)
  *   catchupAnyMissed true 면 놓친 날이 며칠이든 그 사이에 이 항목의 날이 있었으면 이번 회차에 **한 번** 돌린다
- *                    (`planRun` · 2u 세션570). 없으면 「가장 오래된 하루」만 메우는 규칙 그대로 — data.go.kr 일일 한도를 쓰는 항목엔 달지 않는다
+ *                    (`planRun` · 그집얼마 세션570). 없으면 「가장 오래된 하루」만 메우는 규칙 그대로 — data.go.kr 일일 한도를 쓰는 항목엔 달지 않는다
  *   needsNaverLand   true 면 네이버 매물 창구 수집이 꺼져 있는 동안(`collectors/_naver-land.mjs`) 건너뛴다(로그 한 줄 · 실패로 안 셈 — `planEntryRun`)
  *   (세션603: 쓰는 항목이 없어진 요일 게이트 skipIfDow·onlyIfPrevDayDow 는 코드째 삭제)
  *
@@ -208,7 +208,7 @@ const KAKAO_DRY_RUN_WHY = "수집기 --dry-run 도 카카오를 실제로 부름
  * @type {Array<{ day?: number, dow?: number, daily?: boolean, script: string, months?: number[], args?: string[], noDryRun?: boolean, noDryRunWhy?: string, timeoutMin?: number, catchupAnyMissed?: boolean, needsNaverLand?: boolean }>}
  */
 export const DAY_TABLE = [
-  // 2u 세션585(사장님 결정 2026-12-29 「카카오를 쓰는 수집을 맥미니로」): 청약홈 새 단지 등록(collect-applyhome.yml 의 앞 단계 · 매일 11:30)과
+  // 그집얼마 세션585(사장님 결정 2026-12-29 「카카오를 쓰는 수집을 맥미니로」): 청약홈 새 단지 등록(collect-applyhome.yml 의 앞 단계 · 매일 11:30)과
   //   좌표 받기·주소 채우기(collect-naver-listings.yml 04:00 + backfill-new-apartments.yml 일요일)를 이 러너로 옮겼다 — GitHub 러너에서 카카오
   //   연결이 끊기는 날 새 단지가 안 들어오고 좌표가 안 채워졌다(12-29 두 단계 모두). **이 세 줄이 유일한 예약 실행**이다 — 지우면 아무 데서도 안 돈다
   //   (가드 = `_naver-bat-guard.test.mjs` 가 예약 워크플로 전부와 이 표를 맞댄다). 손 실행 = `geocode-missing.yml`·`reverse-geocode.yml`(예약 없음)은 그대로.
@@ -272,9 +272,9 @@ export const DAY_TABLE = [
   { day: 8, script: "collect-unsold-govlist.mjs", args: ["--apply", "--source=daegu"], noDryRun: true },
   { day: 9, script: "collect-unsold-kosis.mjs" },
   { day: 10, script: "collect-fertility-rate.mjs" },
-  // 세션603: 옛 "10일 토요일 → 11일 보충"(세션515 이식)을 지웠다. 전제("토요일 2u 실거래가와
-  // 같은 일일 한도")가 틀렸다 — data.go.kr 한도는 서비스(창구)별이고 2u 토요일 수집은 RTMS 창구,
-  // 이 수집기는 K-apt 단지 창구(AptListService4·AptBasisInfoServiceV5)다(2u 인계 09-27). 9/10 회차 실측 366회.
+  // 세션603: 옛 "10일 토요일 → 11일 보충"(세션515 이식)을 지웠다. 전제("토요일 그집얼마 실거래가와
+  // 같은 일일 한도")가 틀렸다 — data.go.kr 한도는 서비스(창구)별이고 그집얼마 토요일 수집은 RTMS 창구,
+  // 이 수집기는 K-apt 단지 창구(AptListService4·AptBasisInfoServiceV5)다(그집얼마 인계 09-27). 9/10 회차 실측 366회.
   { day: 10, script: "molit-building-info.mjs" },
   { day: 11, script: "housing-permits.mjs" }, // 세션 501: MOLIT 폐기 → KOSIS DT_MLTM_666 이전
 
@@ -285,9 +285,9 @@ export const DAY_TABLE = [
   // --limit=600(단지당 ~6회 호출 = 회차당 ~3,600회) 배치로 나눠 채우는 의도된 설계라
   // 일수·인자를 그대로 옮긴다 — 인자를 빼면 전 대상이 한 회차에 몰려 일일 쿼터를 넘긴다.
   // 세션589 R3: --limit=600 → 300 + --budget-min=40. K-apt 간격이 1.5초가 되어 단지당 ~6콜 ≈ 9초 —
-  // 05:30 시작이면 06:10 전에 스스로 끝나 2u 의 06:20 K-apt 회차와 겹치지 않는다(같은 열쇠 — 겹치면 약 10분간 전부 04).
-  // 2u 세션585: 맨 앞에 매일 세 항목(평소 2~3분 · 상한 14분)이 생겨 시작이 그만큼 밀린다 — 겹침은 바로 아래 창 검사가 막는다.
-  // 예산은 시작 시각 기준이라 놓친 날 보충·늦게 켜진 날에는 06:10 이 아니라 시작+40분에 끝난다 — 그래서 2u 창은
+  // 05:30 시작이면 06:10 전에 스스로 끝나 그집얼마의 06:20 K-apt 회차와 겹치지 않는다(같은 열쇠 — 겹치면 약 10분간 전부 04).
+  // 그집얼마 세션585: 맨 앞에 매일 세 항목(평소 2~3분 · 상한 14분)이 생겨 시작이 그만큼 밀린다 — 겹침은 바로 아래 창 검사가 막는다.
+  // 예산은 시작 시각 기준이라 놓친 날 보충·늦게 켜진 날에는 06:10 이 아니라 시작+40분에 끝난다 — 그래서 그집얼마 창은
   // 수집기 안의 창 검사(시작 때·단지마다, 창 시작 5분 전부터 멈춤)가 막는다(세션589 보완 B1). 예산은 그대로 둔다.
   { day: 15, script: "collect-maintenance.mjs", args: ["--limit=300", "--budget-min=40"] },
   { day: 15, script: "collect-building-hub.mjs", months: [1, 4, 7, 10] },
@@ -313,7 +313,7 @@ export const DAY_TABLE = [
   { day: 21, script: "lhzone-status.mjs" },
   // 세션614(SGIS 1단계, 사장님 결정 2026-10-08 "실행 위치 = 집 PC 로컬 러너 매주 화요일"): 단지 좌표 →
   //   SGIS 행정동 코드 8자리(`apartments.sgis_emd_cd`, 빈칸만 채움). 화요일마다 그때까지 들어온
-  //   새 단지를 매핑한다(청약홈 등록은 매일 — 2u 세션585 부터 이 표 맨 앞이라 그날 넣은 단지도 같은 회차에 든다). 첫 회차(≈2,6xx콜)는 사람이 `--dry-run --impact-out=<절대경로>`
+  //   새 단지를 매핑한다(청약홈 등록은 매일 — 그집얼마 세션585 부터 이 표 맨 앞이라 그날 넣은 단지도 같은 회차에 든다). 첫 회차(≈2,6xx콜)는 사람이 `--dry-run --impact-out=<절대경로>`
   //   전이표를 승인한 뒤 `--first-run --expect-ok=N` 으로 손으로 돌린다 — 그 전까지 이 항목은 관문에 걸려 아무것도 안 쓰고
   //   (FIRST_RUN_PENDING 기록 · 감시 ⑱), 첫 회차 뒤에는 주당 새 단지 몇십 곳만 채운다.
   //   설계서 `.omc/artifacts/session614/plan-sgis-map-emd.md` §5 · 감시 = monitor ⑤ `sgis-map-emd`(14일).
@@ -336,7 +336,7 @@ export const DAY_TABLE = [
   //    세션561 적대검증 🔴 적발: 이게 없으면 유실을 되돌릴 사람이 아무도 없었다.
   //    세션605: 위 항목과 같이 매일 — 새로 배정된 단지에 3년 평균을 바로 다음 줄에서 붙인다.
   { daily: true, script: "air-annual-attach.mjs", args: ["--apply"] },
-  // 2u 세션570(👤 12-20 「집 PC 로 옮김」): 교통(transport-tago)·편의시설(infra-kakao)을 GitHub 회차
+  // 그집얼마 세션570(👤 12-20 「집 PC 로 옮김」): 교통(transport-tago)·편의시설(infra-kakao)을 GitHub 회차
   //   `collect-naver-listings-incremental.yml`(KST 화·금 05:30)에서 이 러너로. GitHub 러너에서 카카오·버스 정류장 파일 연결이
   //   자주 끊겨 회차가 빈다(12-18 세 단계 모두 실패인데 워크플로는 초록 · 12-11·12-04·11-24 는 4시간 뒤 취소).
   //   요일 = 옛 cron `30 20 * * 1,4`(UTC 월·목 20:30) = **KST 화·금** 05:30. 순서 = yml 단계 순서(교통 → 편의시설).
@@ -351,8 +351,8 @@ export const DAY_TABLE = [
   //   나머지(신규 우선)는 다음 회차가 잇는다(transport-tago.mjs budgetHit).
   //   `timeoutMin` = 러너가 끊는 강제 상한 — 수집기 예산은 단지 사이에서만 보고, 편의시설은 예산이 없어 카카오가 HTTP 오류를
   //   오래 내는 날 수 시간 걸린다(검사 rv1 p2: 503 지연 277분 · 429 480분). 끊긴 수집기는 실패로 세어 알림·마지막 처리일까지 간다.
-  //   실거래 날(매월 6일)과 분기 건축물대장 날(1·4·7·10월 15일)을 **뺀** 날의 최악 합 = 새 단지 등록 7 + 좌표 5 + 주소 2(셋 다 상한 · 2u 세션585) + 관리비 40(예산) + 대기질 2종 ≈5(추정) + SGIS ≈5(화 · 추정)
-  //   + 교통 35(예산 30 + 마무리 5) + 편의시설 20(800곳 정상 7~10분 × 2) = 119분(러너 한도 120분). 관리비는 2u 창 검사로 늦어도 06:15 에
+  //   실거래 날(매월 6일)과 분기 건축물대장 날(1·4·7·10월 15일)을 **뺀** 날의 최악 합 = 새 단지 등록 7 + 좌표 5 + 주소 2(셋 다 상한 · 그집얼마 세션585) + 관리비 40(예산) + 대기질 2종 ≈5(추정) + SGIS ≈5(화 · 추정)
+  //   + 교통 35(예산 30 + 마무리 5) + 편의시설 20(800곳 정상 7~10분 × 2) = 119분(러너 한도 120분). 관리비는 그집얼마 창 검사로 늦어도 06:15 에
   //   멈추므로 앞 셋이 상한까지 간 날은 실제로 이보다 짧다. 놓친 날 보충으로 두 날을 같이 도는 회차는 이 합을 넘을 수 있다(원래 구조).
   //   ⚠️ 뺀 그 두 날은 한도 120분을 **넘을 수 있다** — 실거래는 본체 기록 20~130분·자체 예산 150분, 건축물대장은 상한 없이 53~60분 기록(그날은 관리비도 돈다).
   //   넘으면 맥 껍데기가 러너를 통째로 끊어 실패 알림·마지막 처리일이 안 남는다(맥 한도 올리기는 이 레포 밖에서 따로).
@@ -392,7 +392,7 @@ export function collectorsDueOn(date) {
 }
 
 /**
- * 이번 회차에 무엇을 돌릴지 — 날짜별 항목(오래된 날부터 · 마지막이 오늘). 순수 함수(날짜·상태를 밖에서 넣는다 · 2u 세션570).
+ * 이번 회차에 무엇을 돌릴지 — 날짜별 항목(오래된 날부터 · 마지막이 오늘). 순수 함수(날짜·상태를 밖에서 넣는다 · 그집얼마 세션570).
  *
  * 날짜는 `datesToProcess` 그대로(가장 오래된 놓친 하루 + 오늘)이고, `catchupAnyMissed` 항목만 다르다:
  *   ① 버려지는 가운데 날에 그 항목의 날이 있었으면 **오늘 항목 맨 뒤**에 한 번 붙인다(`makeup` = 붙인 것과 그 놓친 날).
@@ -466,7 +466,7 @@ export function planEntryRun(entry, scriptPath, dryRun, naverLandOn = NAVER_LAND
 }
 
 /**
- * 수집기 spawnSync 옵션 — `timeoutMin` 이 있는 항목만 시간 상한을 단다(없는 항목은 옛 옵션 그대로 · 2u 세션570).
+ * 수집기 spawnSync 옵션 — `timeoutMin` 이 있는 항목만 시간 상한을 단다(없는 항목은 옛 옵션 그대로 · 그집얼마 세션570).
  * killSignal SIGKILL = Node 문서: 자식이 SIGTERM 을 잡고 안 끝나면 부모가 끝까지 기다린다(수집기는 createReporter 가 SIGTERM 을 잡는다).
  * 윈도에선 둘 다 강제 종료다(2026-12-20 이 PC 실측 — 0.37초에 돌아옴).
  * @param {(typeof DAY_TABLE)[number]} entry

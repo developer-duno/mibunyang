@@ -416,7 +416,7 @@ describe("fetchTradeRows · collectRegion — trade_deals (세션589)", () => {
     const r = await fetchTradeRows("12300", ["202605"], "presale", { region: "광주", gu: "북구" }, new Set(), false);
     expect(r.skippedOwnership).toBe(4);
     expect(r.deals).toHaveLength(26);
-    // trades 행은 '입' 도 그대로(2u 가 읽는 표의 내용 불변) — 접힘이 없으면 원문 30 그대로
+    // trades 행은 '입' 도 그대로(그집얼마가 읽는 표의 내용 불변) — 접힘이 없으면 원문 30 그대로
     const ipKeys = src.filter((i) => i.ownershipGbn === "입")
       .map((i) => `${Math.round(parseFloat(i.excluUseAr) * 100) / 100}|${parseInt(i.dealAmount.replace(/,/g, ""))}|${i.floor}`);
     const rowKeys = new Set(r.rows.map((x) => `${x.area}|${x.price}|${x.floor}`));

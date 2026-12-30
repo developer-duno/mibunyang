@@ -60,7 +60,7 @@ export function childcareCityArcode(region, gu) {
 export function isExpectedZero(region, gu) {
   if (region === "제주") return true; // 전용 수집기(cpmsapi017)가 채운다
   if (own(RETIRED_GU, region) && RETIRED_GU[region].has(gu)) return true; // 없어진 구
-  // 증평·계룡 = 창구에 자료 없음(2u 2026-12-07 실측) · 고양시 = 구 번호로만 준다
+  // 증평·계룡 = 창구에 자료 없음(그집얼마 2026-12-07 실측) · 고양시 = 구 번호로만 준다
   return ["충북|증평군", "충남|계룡시", "경기|고양시"].includes(`${region}|${gu}`);
 }
 

@@ -328,12 +328,12 @@ describe("E2E 시나리오", () => {
   });
 });
 
-// ── main() 실전 경로 — 짝 짓기 게이트·사용승인일·결과 코드·2u 창 (세션589 T3) ─────────
+// ── main() 실전 경로 — 짝 짓기 게이트·사용승인일·결과 코드·그집얼마 창 (세션589 T3) ─────────
 // 옛 동작: findBestMatch(시도 전체에서 이름 0.5) 짝이면 무조건 units·unit_source=molit 를 썼다.
 // 이제: pickKaptMatch(입주 후·같은 시군구·차수·이름 0.6) → 기본정보 사용승인일 ±24개월 → 씀.
-// 04 같은 결과 코드는 "상세 조회 실패"로 넘기지 않고 회차를 멈춘다. 2u 창이면 아예 안 부른다.
+// 04 같은 결과 코드는 "상세 조회 실패"로 넘기지 않고 회차를 멈춘다. 그집얼마 창이면 아예 안 부른다.
 describe("main() — 세션589 게이트 실전 경로", () => {
-  /** 2026-10-05(월) 05:30 KST — 2u 창 밖 */
+  /** 2026-10-05(월) 05:30 KST — 그집얼마 창 밖 */
   const NOW = new Date("2026-10-04T20:30:00Z");
   /** @type {string} */
   let dir;
@@ -457,7 +457,7 @@ describe("main() — 세션589 게이트 실전 경로", () => {
     expect(recordCollectorRun.mock.calls.at(-1)[1].errorMessage).toMatch(/^KAPT_RESULT_04/);
   });
 
-  it("R3 — 2u 창(13:00 KST)이면 K-apt 를 부르지 않고 skip 으로 흔적을 남긴다", async () => {
+  it("R3 — 그집얼마 창(13:00 KST)이면 K-apt 를 부르지 않고 skip 으로 흔적을 남긴다", async () => {
     const { sb, updates } = makeMainSb([target("a", "신동탄롯데캐슬", "201806", "4159510500", "화성시")]);
     getSupabase.mockReturnValue(sb);
     mockFetchSidoAptList.mockResolvedValue(LIST);
@@ -468,7 +468,7 @@ describe("main() — 세션589 게이트 실전 경로", () => {
     expect(recordCollectorRun).toHaveBeenCalledWith("molit-units", expect.objectContaining({ ok: 0, skip: 1, fail: 0, errorMessage: expect.stringMatching(/^SIBLING_KAPT_WINDOW/) }));
   });
 
-  it("R3 — 매월 21일 16:00 KST(2u 21일 매칭 창)도 건너뛴다(세션589 보완 B9)", async () => {
+  it("R3 — 매월 21일 16:00 KST(그집얼마 21일 매칭 창)도 건너뛴다(세션589 보완 B9)", async () => {
     const { sb } = makeMainSb([target("a", "신동탄롯데캐슬", "201806", "4159510500", "화성시")]);
     getSupabase.mockReturnValue(sb);
     mockFetchSidoAptList.mockResolvedValue(LIST);
@@ -485,7 +485,7 @@ describe("main() — 세션589 게이트 실전 경로", () => {
     await main({ now: new Date("2026-10-12T03:36:00Z"), unmatchedLogDir: dir }); // 12:36 KST
     expect(mockFetchSidoAptList).not.toHaveBeenCalled();
     // 시작 때 판정(시도 차례 판정이 아니라) — 옛 기록 형식 "…이라 건너뜀 — 대상 N건 다음 회차로" 그대로
-    expect(recordCollectorRun.mock.calls.at(-1)[1]).toMatchObject({ ok: 0, skip: 1, fail: 0, errorMessage: expect.stringMatching(/^SIBLING_KAPT_WINDOW 2u K-apt 창.*건너뜀 — 대상 1건 다음 회차로$/) });
+    expect(recordCollectorRun.mock.calls.at(-1)[1]).toMatchObject({ ok: 0, skip: 1, fail: 0, errorMessage: expect.stringMatching(/^SIBLING_KAPT_WINDOW 그집얼마 K-apt 창.*건너뜀 — 대상 1건 다음 회차로$/) });
 
     await main({ now: new Date("2026-10-12T03:34:00Z"), unmatchedLogDir: dir }); // 12:34 KST
     expect(mockFetchSidoAptList).toHaveBeenCalledTimes(1);
@@ -509,7 +509,7 @@ describe("main() — 세션589 게이트 실전 경로", () => {
     expect(updates.map((u) => u.id)).toEqual(["a"]);
     const rec = recordCollectorRun.mock.calls.at(-1)[1];
     expect(rec).toMatchObject({ ok: 1, skip: 2, fail: 0 });
-    expect(rec.errorMessage).toMatch(/^SIBLING_KAPT_WINDOW 2u K-apt 창.*남은 2곳/);
+    expect(rec.errorMessage).toMatch(/^SIBLING_KAPT_WINDOW 그집얼마 K-apt 창.*남은 2곳/);
   });
 
   /** @param {(n: number) => Error | null} failAt n = 몇 번째 기본정보 호출(1부터) */

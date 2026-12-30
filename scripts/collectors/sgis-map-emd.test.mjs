@@ -257,7 +257,7 @@ describe("runMapping — 대조군 · 판정 · 쓰기", () => {
     expect(calls.length).toBe(0);
   });
 
-  // 2u 세션585: 2026-12-29 회차가 SGIS 의 errCd=-1 한 번에 통째로 멈췄다. 응답 글은 그 회차 로그 원문.
+  // 그집얼마 세션585: 2026-12-29 회차가 SGIS 의 errCd=-1 한 번에 통째로 멈췄다. 응답 글은 그 회차 로그 원문.
   const CTRL = `${CONTROL.lat},${CONTROL.lng}`;
   const SERVER_ERR = () => res(200, { errCd: -1, errMsg: "서버에서 처리 중 에러가 발생하였습니다." });
   /** 대조군 응답을 차례로 준다(끝나면 마지막 것 되풀이) + 쉰 시간 기록. @param {Array<() => any>} answers */

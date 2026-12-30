@@ -23,7 +23,7 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
     logError: vi.fn(),
     fetchWithRetry: vi.fn(),
     sleep: vi.fn(),
-    recordCollectorRun: vi.fn(), // 2u 세션552: main 을 돌리는 시험용(실제 DB 기록 0)
+    recordCollectorRun: vi.fn(), // 그집얼마 세션552: main 을 돌리는 시험용(실제 DB 기록 0)
     recordApiQuota: vi.fn(),
   };
 });
@@ -1044,7 +1044,7 @@ describe("searchKakao — SC4 + is_end 까지 최대 3쪽 (세션569)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("meta 가 없는 응답이면 던지고 다음 쪽을 부르지 않는다(호출 1회 · 2u 세션553)", async () => {
+  it("meta 가 없는 응답이면 던지고 다음 쪽을 부르지 않는다(호출 1회 · 그집얼마 세션553)", async () => {
     fetchMock.mockReset();
     fetchMock
       .mockResolvedValueOnce(/** @type {any} */ ({ json: async () => ({ documents: [{ id: "1", place_name: "학교1", distance: "100" }] }) }))
@@ -1323,8 +1323,8 @@ describe("main 실패 집계 배선 (세션548)", () => {
   });
 });
 
-// ── 2u 세션552: 카카오 연결 차단기 — main 을 가짜 DB·가짜 카카오·가짜 NEIS 로 끝까지 돌린다 ──────────
-describe("handleMainFailure — 예외로 죽어도 실패 1행 기록 뒤 exit 1 (2u 세션570)", () => {
+// ── 그집얼마 세션552: 카카오 연결 차단기 — main 을 가짜 DB·가짜 카카오·가짜 NEIS 로 끝까지 돌린다 ──────────
+describe("handleMainFailure — 예외로 죽어도 실패 1행 기록 뒤 exit 1 (그집얼마 세션570)", () => {
   /** @type {import('vitest').MockInstance} */ let exitSpy;
   const rec = /** @type {import('vitest').Mock} */ (/** @type {unknown} */ (sharedMock.recordCollectorRun));
   const argv = process.argv;
@@ -1359,7 +1359,7 @@ describe("handleMainFailure — 예외로 죽어도 실패 1행 기록 뒤 exit 
   });
 });
 
-describe("카카오 연결 차단기 — main (2u 세션552)", () => {
+describe("카카오 연결 차단기 — main (그집얼마 세션552)", () => {
   const originalArgv = process.argv;
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); process.argv = originalArgv; });
 
@@ -1482,7 +1482,7 @@ describe("카카오 연결 차단기 — main (2u 세션552)", () => {
     expect(result.errorMessage).toBeNull();
   });
 
-  // 2u 세션553: 200 인데 모양이 깨진 응답을 「학교 0곳」으로 저장하던 구멍 — 교통·시설과 같은 검사를 쪽마다 지난다.
+  // 그집얼마 세션553: 200 인데 모양이 깨진 응답을 「학교 0곳」으로 저장하던 구멍 — 교통·시설과 같은 검사를 쪽마다 지난다.
   for (const [what, st, brokenBody] of /** @type {Array<[string, "broken" | "broken2", unknown]>} */ ([
     ["오류 봉투(meta·documents 없음)", "broken", { errorType: "RequestThrottled", message: "API limit has been exceeded." }],
     ["meta 없음", "broken", { documents: [] }],

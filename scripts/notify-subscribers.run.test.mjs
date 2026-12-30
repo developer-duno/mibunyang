@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * 분양 알림 발송기의 한 회차를 통째로 돌려 본다(2u 세션578) — 가짜 DB + 가짜 통신. 솔라피·텔레그램·DB 는 부르지 않는다.
+ * 분양 알림 발송기의 한 회차를 통째로 돌려 본다(그집얼마 세션578) — 가짜 DB + 가짜 통신. 솔라피·텔레그램·DB 는 부르지 않는다.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { makeFakeSupabase } from "./_fake-supabase.mjs";

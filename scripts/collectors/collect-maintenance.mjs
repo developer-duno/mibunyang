@@ -84,7 +84,7 @@ export async function fetchBassInfo(kaptCode) {
 /**
  * 세션589: 직접 `fetch` → `molitApiCall` 경유. K-apt 간격(1.5초)과 **결과 코드 검사**를 탄다 —
  * 옛 코드는 `!res.ok`·`!item`·`catch{}` 를 전부 `continue` 로 넘겨 04(속도 제한 벌칙)가 "자료 없음"으로
- * 사라졌다(조사반 G — 2u 회차와 겹친 날 관리비가 통째로 비었다). `KaptResultError` 는 던지고,
+ * 사라졌다(조사반 G — 그집얼마 회차와 겹친 날 관리비가 통째로 비었다). `KaptResultError` 는 던지고,
  * 그 밖의 호출 실패(HTTP·시간 초과)는 그 항목만 null — 단 **다섯 항목이 전부** 그렇게 실패하면 마지막 오류를
  * 던진다(검사 A5: 게이트웨이 장애가 "관리비 없음 = 건너뜀"으로 사라져 장애 회차가 성공으로 남았다).
  * @param {string} kaptCode
@@ -180,7 +180,7 @@ export function sortByUpdatedAtAsc(rows) {
 // ── 메인 ─────────────────────────────────────────────────────
 /**
  * `opts.now` — 조회 월·입주 여부 판정 시각(시험 주입용, 기본 지금).
- * `opts.clock` — 2u 창 판정에 쓰는 "지금"(단지마다 다시 부른다 · 시험 주입용). 없으면 `opts.now` 고정, 그것도 없으면 실제 시각.
+ * `opts.clock` — 그집얼마 창 판정에 쓰는 "지금"(단지마다 다시 부른다 · 시험 주입용). 없으면 `opts.now` 고정, 그것도 없으면 실제 시각.
  * @param {{ now?: Date; clock?: () => Date }} [opts]
  */
 export async function main(opts = {}) {
@@ -200,12 +200,12 @@ export async function main(opts = {}) {
   let budgetHit = false;
   /** @type {string | null} 회차 중단 사유 — K-apt 결과 코드·연속 실패(세션589 R2·보완 B3·B4). error_message 로 남는다 */
   let abortMessage = null;
-  /** @type {string | null} 2u 창 때문에 멈춘 사유(SIBLING_KAPT_WINDOW …) — 보완 B1 */
+  /** @type {string | null} 그집얼마 창 때문에 멈춘 사유(SIBLING_KAPT_WINDOW …) — 보완 B1 */
   let windowStop = null;
 
   // 조회 월 (2개월 전 — 관리비 데이터 지연 반영)
   const now = opts.now ?? new Date();
-  /** 2u 창 판정용 지금 시각 — 단지마다 다시 읽는다(시험은 opts.clock 으로 흐르는 시각을 넣는다) */
+  /** 그집얼마 창 판정용 지금 시각 — 단지마다 다시 읽는다(시험은 opts.clock 으로 흐르는 시각을 넣는다) */
   const clock = opts.clock ?? (opts.now ? () => /** @type {Date} */ (opts.now) : () => new Date());
   const target = new Date(now.getFullYear(), now.getMonth() - 2, 1);
   const searchDate = `${target.getFullYear()}${String(target.getMonth() + 1).padStart(2, "0")}`;
@@ -241,14 +241,14 @@ export async function main(opts = {}) {
   if (!targets.length) { log(PHASE, "대상 없음, 종료"); return; }
 
   const gate = createKaptFailureGate();
-  /** 이번 회차 몫 — 2u 창 때문에 시작도 못 하면 이만큼 skip 으로 남긴다 */
+  /** 이번 회차 몫 — 그집얼마 창 때문에 시작도 못 하면 이만큼 skip 으로 남긴다 */
   const share = limit > 0 ? Math.min(limit, targets.length) : targets.length;
   /** @param {number} left */
-  const windowMessage = (left) => `SIBLING_KAPT_WINDOW 2u K-apt 창(KST ${siblingKaptWindowText()}) 또는 시작 ${SIBLING_KAPT_LEAD_MIN}분 전이라 멈춤 — 남은 ${left}곳 다음 회차`;
+  const windowMessage = (left) => `SIBLING_KAPT_WINDOW 그집얼마 K-apt 창(KST ${siblingKaptWindowText()}) 또는 시작 ${SIBLING_KAPT_LEAD_MIN}분 전이라 멈춤 — 남은 ${left}곳 다음 회차`;
 
   // 2. 시도 목록 — 대상 단지가 있는 시도만, 시도 코드마다 한 번(광주·전남 = "12" 공유).
-  //    2u 창 검사는 **시작 때와 단지마다**(검사 A1·C1 — 러너는 놓친 날을 같은 실행에 이어 돌고 늦게 켜진 날은
-  //    늦게 시작해, 시작 + 40분 예산만으로는 2u 06:20 회차를 못 피한다).
+  //    그집얼마 창 검사는 **시작 때와 단지마다**(검사 A1·C1 — 러너는 놓친 날을 같은 실행에 이어 돌고 늦게 켜진 날은
+  //    늦게 시작해, 시작 + 40분 예산만으로는 그집얼마 06:20 회차를 못 피한다).
   /** @type {Map<string, import("./_molit-api.mjs").MolitAptItem[] | null>} 시도 코드 → 목록(조회 실패면 null) */
   const lists = new Map();
   for (const region of new Set(targets.map((t) => t.region || "기타"))) {
@@ -384,7 +384,7 @@ export async function main(opts = {}) {
 
   log(PHASE, "\n=== 완료 ===");
   // 회차 중단은 error_message 머리말 KAPT_RESULT_<코드> · KAPT_FETCH_FAIL 로(세션589 R2·보완 B4),
-  // 2u 창 때문에 멈춘 회차는 SIBLING_KAPT_WINDOW 로 남긴다(감시 ⑮ 가 읽는다 — 보완 B2).
+  // 그집얼마 창 때문에 멈춘 회차는 SIBLING_KAPT_WINDOW 로 남긴다(감시 ⑮ 가 읽는다 — 보완 B2).
   if (abortMessage) await recordCollectorRun(PHASE, { ...result, status: "failure", errorMessage: abortMessage });
   else await recordCollectorRun(PHASE, windowStop ? { ...result, errorMessage: windowStop } : result);
   if (result.fail > 0) process.exit(1);

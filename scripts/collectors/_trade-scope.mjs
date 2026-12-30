@@ -249,7 +249,7 @@ export function computeScopeStats(apt, ctx) {
     complex_jeonse_rate: null, complex_jeonse_n: null, complex_sale_n: null,
     complex_jeonse_min: null, complex_jeonse_max: null,
     // complex_area = 모든 범위 계산의 기준인 대표 면적 A(소수 넷째 반올림 — 84/85 표기는 읽는 쪽이 정함) — 전세가율 값 유무와 무관
-    // (세션650 · 2u 라벨 평수). 칸이 NUMERIC(8,4)(상한 9999.9999)라 10000 이상은 null(넘치면 upsert 전체가 실패한다)
+    // (세션650 · 그집얼마 라벨 평수). 칸이 NUMERIC(8,4)(상한 9999.9999)라 10000 이상은 null(넘치면 upsert 전체가 실패한다)
     complex_area: A != null && A < 10000 ? Math.round(A * 10000) / 10000 : null,
     // complex_table 은 T1 이 안 돼도 연결만 있으면 채운다(사실 표시용 · 판정은 cmp_scope) — 그 표의 종류를 complex_src 에 적는다
     // (보완 F8 · 계획서 B6: 입주 전 T2 면 cmp_src 는 sale(동네 매매)인데 표는 분양권이라 cmp_src 로는 표 종류를 알 수 없다)

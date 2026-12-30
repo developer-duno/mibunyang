@@ -375,7 +375,7 @@ describe("main() — 세션589 게이트 실전 경로", () => {
   /** @param {string} hhmm KST 2026-10-11 의 시각 */
   const kst = (hhmm) => new Date(`2026-10-11T${hhmm}:00+09:00`);
 
-  it("B1 — 시작이 2u 창 5분 전 안(06:16)이면 K-apt 를 안 부르고 SIBLING_KAPT_WINDOW 로 남긴다", async () => {
+  it("B1 — 시작이 그집얼마 창 5분 전 안(06:16)이면 K-apt 를 안 부르고 SIBLING_KAPT_WINDOW 로 남긴다", async () => {
     const { sb, updates } = makeMainSb([target("a", "201806"), target("b", "201806")]);
     getSupabase.mockReturnValue(sb);
     mockFetchSidoAptList.mockResolvedValue(LIST);
