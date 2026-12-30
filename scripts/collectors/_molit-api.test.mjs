@@ -336,7 +336,7 @@ describe("SIDO_CODE — 강원 51 · 전북 52 (세션589)", () => {
 });
 
 // ── K-apt 호출 간격 1.5초 (세션589 R1) ───────────────────────────
-// 2u 인계(2026-10-01): 0.3초 간격이면 33번째 콜부터 약 10분간 K-apt 전체가 04. 1.5초는 400콜·10분 통과.
+// 그집얼마 인계(2026-10-01): 0.3초 간격이면 33번째 콜부터 약 10분간 K-apt 전체가 04. 1.5초는 400콜·10분 통과.
 // 간격은 모듈 안 "마지막 K-apt 호출 시각" 기준이라 세 서비스(목록·기본정보·관리비)가 함께 지킨다.
 describe("K-apt 호출 간격 (KAPT_MIN_INTERVAL_MS)", () => {
   beforeEach(() => { mockFetch.mockReset(); sleep.mockClear(); });
@@ -397,11 +397,11 @@ describe("K-apt 호출 간격 (KAPT_MIN_INTERVAL_MS)", () => {
 // ── 결과 코드 검사 (세션589 R2) ──────────────────────────────────
 // 옛 동작: HTTP 200 + JSON 이면 그대로 돌려줘 04(속도 제한)가 "목록 0건·건너뛰기"로 사라졌다.
 // 코드 위치 = 정상 모양 response.header.resultCode · 오류 봉투 cmmMsgHeader.returnReasonCode(JSON/XML).
-// 코드 뜻 = 2u backend/crawler/kapt_api.py (03 = 자료 없음만 빈 결과).
+// 코드 뜻 = 그집얼마 backend/crawler/kapt_api.py (03 = 자료 없음만 빈 결과).
 describe("molitApiCall — 결과 코드", () => {
   beforeEach(() => { mockFetch.mockReset(); });
 
-  // 세션589 보완(검사 C2·A6): 옛 시험은 "재시도 없이 즉시(fetch 1회)"였다. 2u 는 04 를 간헐 오류로 보고
+  // 세션589 보완(검사 C2·A6): 옛 시험은 "재시도 없이 즉시(fetch 1회)"였다. 그집얼마는 04 를 간헐 오류로 보고
   // 3·10·30초 재시도한다(kapt_api.py:150-156) — 우리는 3초·10초 뒤 두 번 다시 부르고 그래도 같으면 던진다.
   it("resultCode 04 가 계속 오면 3초·10초 뒤 두 번 다시 부른 뒤 KaptResultError(코드 04 · 일시 오류)", async () => {
     mockFetch.mockResolvedValue(jsonRes({ response: { header: { resultCode: "04", resultMsg: "HTTP_ERROR" }, body: {} } }));
@@ -460,7 +460,7 @@ describe("molitApiCall — 결과 코드", () => {
 });
 
 // ── 결과 코드 나누기 (세션589 보완 B3 · 검사 C2·A6) ───────────────────
-// 출처 = 2u backend/crawler/kapt_api.py:150-156 — 재시도 = {01,02,04,05,99}(대기 3·10·30초),
+// 출처 = 그집얼마 backend/crawler/kapt_api.py:150-156 — 재시도 = {01,02,04,05,99}(대기 3·10·30초),
 // 10·11·12·20·21·22·30·31·32·33 은 재시도 안 함. 우리는 일시 코드만 3초·10초 뒤 두 번 다시 부른다.
 describe("molitApiCall — 일시 코드 재시도 · 코드 종류", () => {
   beforeEach(() => { mockFetch.mockReset(); sleep.mockClear(); });

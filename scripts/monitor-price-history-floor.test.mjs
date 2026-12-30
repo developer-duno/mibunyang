@@ -2,8 +2,8 @@
 /**
  * 감시 ㉒ checkPriceHistoryFloors 시험 — complex_price_history 의 "지우면 안 되는 줄" 바닥(세션648).
  *
- * 왜: 2u 정부 줄 정리(#741)는 `A1 AND area_no='' AND base_month 6글자` 줄만 지운다. 그 밖의 줄(A 8글자 옛 줄 ·
- *   B 6글자 A1 area_no 있음)은 미분양 쪽이 더하기만 해 줄어들 일이 없다 — 줄면 오삭제. 2u 의 매주·매일 삭제는
+ * 왜: 그집얼마 정부 줄 정리(#741)는 `A1 AND area_no='' AND base_month 6글자` 줄만 지운다. 그 밖의 줄(A 8글자 옛 줄 ·
+ *   B 6글자 A1 area_no 있음)은 미분양 쪽이 더하기만 해 줄어들 일이 없다 — 줄면 오삭제. 그집얼마의 매주·매일 삭제는
  *   collector_runs 에 안 남아 다른 점검이 못 본다.
  */
 import { describe, it, expect } from "vitest";
@@ -61,12 +61,12 @@ describe("㉒ checkPriceHistoryFloors — 조각 B · 조회 오류", () => {
 });
 
 describe("㉒ 경보 글 · dedup", () => {
-  it("텔레그램 글 — 제목·지금 값·바닥·차이·조치(2u 창·덤프 경로)", () => {
+  it("텔레그램 글 — 제목·지금 값·바닥·차이·조치(그집얼마 창·덤프 경로)", () => {
     const [issue] = checkPriceHistoryFloors({ A: { count: 163100 }, B: B_OK });
     const text = formatIssue(issue);
     expect(text).toContain("<b>시세 이력 지우면 안 되는 줄이 줄어듦</b>");
     expect(text).toContain("A 네이버 옛 줄 163,100 &lt; 바닥 163,140 (−40)");
-    expect(text).toContain("2u 정부 줄 정리(#741)가 조건 밖 줄을 지웠을 수 있음 — 2u(naver-estate-web) 창에 알리고, 2u 삭제 직전 덤프(D:\\db-backups\\naver-estate\\) 확인");
+    expect(text).toContain("그집얼마 정부 줄 정리(#741)가 조건 밖 줄을 지웠을 수 있음 — 그집얼마(naver-estate-web) 창에 알리고, 그집얼마 삭제 직전 덤프(D:\\db-backups\\naver-estate\\) 확인");
     expect(text).not.toContain("undefined");
   });
   it("daily 에서 dedup 하지 않는다 — 고칠 때까지 매일 알린다", () => {

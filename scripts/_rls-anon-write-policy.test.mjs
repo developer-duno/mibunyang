@@ -3,7 +3,7 @@
  * RLS "Always True" 쓰기 정책 정적 가드 (세션566 PR-F) — Supabase 보안 고문 lint 0024
  * "RLS Policy Always True" 의 저장소 레벨 쌍둥이.
  *
- * 왜: 이 DB 의 anon key 는 자매 사이트 2u.pe.kr 의 JS 번들에 공개로 실려 있다. 그래서
+ * 왜: 이 DB 의 anon key 는 자매 사이트 그집얼마.com 의 JS 번들에 공개로 실려 있다. 그래서
  * anon/authenticated 대상 쓰기(INSERT/UPDATE/DELETE/ALL) 정책의 조건이 사실상 "항상 참"
  * (USING/WITH CHECK 가 true·(true)·1=1 또는 아예 없음)이면, 누구나 REST API 로 그 표에
  * 직접 쓸 수 있다 — 우리 API 의 검증·레이트리밋·동의 절차를 건너뛴다.
@@ -43,7 +43,7 @@ const RISKY_ROLES = new Set(["anon", "authenticated", "public"]);
 const ALWAYS_TRUE = new Set(["true", "(true)", "1=1", "(1=1)"]);
 
 /**
- * 로그인만 하면 참이 되는 조건 — 가입이 열려 있으면(2u 실측) authenticated·public 역할에게는 "항상 참"과 같다.
+ * 로그인만 하면 참이 되는 조건 — 가입이 열려 있으면(그집얼마 실측) authenticated·public 역할에게는 "항상 참"과 같다.
  * 공식 lint 0024 는 이것을 못 잡는다(세션566 맹점 검사관 · 실례 medistartup fix_simulator_rls).
  */
 const ANY_LOGGED_IN = new Set([
@@ -455,7 +455,7 @@ function replayFiles(files) {
 /**
  * 로그인 사용자·익명이 **쓸 수 있는** 정책(항상 참이 아니어도) — "자기 행 수정" 류.
  * RLS 는 행만 막고 칸은 막지 않으므로, 이런 정책이 있는 표는 권한 칸(role·status·결제·email)을
- * GRANT 로 좁혔는지 사람이 확인해야 한다(2u user_profiles 사고, 세션566). service_role 조건 정책은 제외.
+ * GRANT 로 좁혔는지 사람이 확인해야 한다(그집얼마 user_profiles 사고, 세션566). service_role 조건 정책은 제외.
  * @param {Map<string, PolicyState>} state
  * @returns {PolicyState[]}
  */
@@ -500,7 +500,7 @@ describe("RLS anon 쓰기 정책 — 항상 참 조건 재발 방지(lint 0024 �
     expect(
       offenders,
       offenders.length
-        ? `anon key is public (2u.pe.kr bundle) — writes must go through the API with the ` +
+        ? `anon key is public (그집얼마.com bundle) — writes must go through the API with the ` +
           `service key; see supabase/CLAUDE.md (세션566). 위반: ${msg}`
         : undefined,
     ).toEqual([]);
@@ -515,7 +515,7 @@ describe("RLS anon 쓰기 정책 — 항상 참 조건 재발 방지(lint 0024 �
       unreviewed,
       unreviewed.length
         ? `칸 권한(GRANT)을 좁혔는지 확인하고 CLIENT_WRITE_ALLOWLIST 에 사유와 함께 올릴 것 ` +
-          `(2u user_profiles 사고: 자기 행 수정으로 role·email 을 바꿔 관리자가 됐다): ${unreviewed.join(", ")}`
+          `(그집얼마 user_profiles 사고: 자기 행 수정으로 role·email 을 바꿔 관리자가 됐다): ${unreviewed.join(", ")}`
         : undefined,
     ).toEqual([]);
   });

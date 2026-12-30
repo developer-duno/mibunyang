@@ -72,7 +72,7 @@ const NAME_ONLY_SKIP_SIM = 0.95;
 const DEFAULT_SINCE = "2026-03-14";
 // RCRIT_PBLANC_DE 파싱 실패 비율 가드 (applyhome-detail noDateRatio 답습 — API 형식 변경 감지)
 const NO_DATE_ABORT_RATIO = 0.5;
-// 카카오 주소·이름검색이 재시도 뒤에도 안 되는 후보가 연속 이만큼이면 카카오 쪽 장애로 보고 회차를 멈춘다(2u 세션570)
+// 카카오 주소·이름검색이 재시도 뒤에도 안 되는 후보가 연속 이만큼이면 카카오 쪽 장애로 보고 회차를 멈춘다(그집얼마 세션570)
 const KAKAO_FAIL_STOP = 3;
 // 보류가 전체 후보의 이 비율을 넘으면 회차 failure — 띄엄띄엄 실패는 연속에 안 걸려 193곳 중 129곳이 보류돼도 초록이었다
 const KAKAO_HELD_FAIL_RATIO = 0.1;
@@ -264,7 +264,7 @@ async function throwIfRefused(err, url, label) {
 }
 
 /**
- * 카카오 **이름검색** — `[]` 는 카카오가 200 으로 답한 0건뿐이다. 받기 실패는 전부 던진다(2u 세션570).
+ * 카카오 **이름검색** — `[]` 는 카카오가 200 으로 답한 0건뿐이다. 받기 실패는 전부 던진다(그집얼마 세션570).
  * 옛 `?? []` 는 이름검색만 막혀도 주소로 못 찾은 후보를 전부 좌표 없이 등록하고 success 로 끝냈다.
  * @param {string} q
  * @returns {Promise<any[]>}
@@ -287,7 +287,7 @@ async function kakaoNameDocs(q) {
  * 그건 그 단지 좌표가 아니라 자리표시인데 저장되는 순간 `reverse-geocode.mjs` 가 지번·도로명까지
  * 갖춘 가짜 주소로 세탁한다(세션539~540: 314곳 발견 → 209곳 정정). 정밀하지 않으면 **정직한 null**.
  *
- * 받기는 공용 `fetchWithRetry`(3번 · 2u 세션570). 2026-12-21 에는 두 시도(11:36·18:35 KST) 모두 **첫 후보의 첫 호출**이
+ * 받기는 공용 `fetchWithRetry`(3번 · 그집얼마 세션570). 2026-12-21 에는 두 시도(11:36·18:35 KST) 모두 **첫 후보의 첫 호출**이
  * 10초를 넘겨 회차가 멈췄다 — 그때 다시 했으면 됐을지는 모른다(그래서 워크플로가 씨앗 실패와 경쟁률을 떼어 놓는다).
  * `signal` 을 넘기지 않는 이유는 `_kakao-poi.mjs fetchKakaoKeywordDocs` 와 같다(재시도끼리 공유돼 죽는다).
  * **null = 「못 찾음」뿐이다.** 받지 못한 것을 null 로 접으면 비슷한 이름이 없는 후보가 좌표 없이 INSERT 되고,

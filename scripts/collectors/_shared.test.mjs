@@ -868,7 +868,7 @@ describe("fetchWithRetry — AbortSignal (세션 496: 호출자 signal 존중, �
   });
 });
 
-// 2u 세션556(#931 검사 덤): 429 의 Retry-After 를 상한 없이 따르면 120초 × 3번 = 한 곳 360초.
+// 그집얼마 세션556(#931 검사 덤): 429 의 Retry-After 를 상한 없이 따르면 120초 × 3번 = 한 곳 360초.
 describe("fetchWithRetry — 429 Retry-After 는 최대 60초까지만 기다린다", () => {
   /** 첫 번째는 429(Retry-After = after초), 그다음은 성공 — 두 번째 부름이 몇 ms 뒤에 오는지 잰다. @param {string} after */
   async function secondCallAfter(after) {
@@ -902,7 +902,7 @@ describe("fetchWithRetry — 429 Retry-After 는 최대 60초까지만 기다린
   });
 });
 
-// ── 카카오 연결 차단기 (2u 세션552) ──────────────────────────
+// ── 카카오 연결 차단기 (그집얼마 세션552) ──────────────────────────
 describe("isConnectionFailure — 응답이 아예 안 온 실패만 참", () => {
   /** fetchWithRetry 가 실제로 던지는 오류를 받는다(재시도 대기는 가짜 시계). @param {() => Promise<any>} impl */
   async function thrownBy(impl) {
@@ -950,7 +950,7 @@ describe("isConnectionFailure — 응답이 아예 안 온 실패만 참", () =>
   });
 });
 
-describe("assertKakaoShape — 세 수집기가 같이 쓰는 카카오 응답 모양 검사 (2u 세션553)", () => {
+describe("assertKakaoShape — 세 수집기가 같이 쓰는 카카오 응답 모양 검사 (그집얼마 세션553)", () => {
   for (const body of [null, "x", {}, { documents: [] }, { meta: {} }, { meta: [], documents: [] }, { meta: {}, documents: {} }]) {
     it(`${JSON.stringify(body)} → 질의를 적어 던진다 · 연결 실패로 안 친다`, () => {
       /** @type {unknown} */

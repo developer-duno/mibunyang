@@ -199,7 +199,7 @@ describe("evaluateDbPermissions — R1~R7 판정", () => {
     expect(OPS_TABLES).toContain("collector_runs");
   });
 
-  it("R1 — 칸 쓰기 권한(column_write_grants)이 ALLOWLIST 밖이면 표 권한과 무관하게 경보(2u 형 단독 칸 GRANT)", () => {
+  it("R1 — 칸 쓰기 권한(column_write_grants)이 ALLOWLIST 밖이면 표 권한과 무관하게 경보(그집얼마 형 단독 칸 GRANT)", () => {
     const snap = cleanSnapshot();
     snap.relations[0].column_write_grants = [{ column: "role", grantee: "authenticated", privilege: "UPDATE" }];
     const issues = /** @type {any[]} */ (evalIgnoringR4(snap));

@@ -41,7 +41,7 @@ describe("run-naver-local.bat — 줄바꿈·글자", () => {
 
 // 세션612·615 주기 다이어트: 두 워크플로의 요일을 글자로 고정한다(감시·문서가 이 요일을 전제).
 // incremental = 화·금 05:30 KST(월·목 러너가 만든 새 단지 다음 날 — 금요일이 빠지면 목요일 단지의 학교 칸이
-//   다음 화요일까지 빈다. 교통·편의시설은 2u 세션570 부터 집 PC 러너 화·금 — 아래 묶음이 두 곳을 맞댄다) · nearby = 수 05:30 KST(입력을 화요일 어린이집 러너가 채운 다음 날).
+//   다음 화요일까지 빈다. 교통·편의시설은 그집얼마 세션570 부터 집 PC 러너 화·금 — 아래 묶음이 두 곳을 맞댄다) · nearby = 수 05:30 KST(입력을 화요일 어린이집 러너가 채운 다음 날).
 describe("수집 워크플로 cron 요일 (세션615)", () => {
   const cronOf = (/** @type {string} */ name) => {
     const yml = readFileSync(fileURLToPath(new URL(`../.github/workflows/${name}`, import.meta.url)), "utf8");
@@ -57,8 +57,8 @@ describe("수집 워크플로 cron 요일 (세션615)", () => {
   });
 });
 
-// 2u 세션570 2단계: 교통·편의시설은 집 PC 러너, 학교는 GitHub. 한쪽만 바뀌면 「아무 데서도 안 돎」이나 「두 배로 돎」이 조용히 생긴다.
-describe("교통·편의시설 = 집 PC 러너 · 학교 = GitHub (2u 세션570)", () => {
+// 그집얼마 세션570 2단계: 교통·편의시설은 집 PC 러너, 학교는 GitHub. 한쪽만 바뀌면 「아무 데서도 안 돎」이나 「두 배로 돎」이 조용히 생긴다.
+describe("교통·편의시설 = 집 PC 러너 · 학교 = GitHub (그집얼마 세션570)", () => {
   const YML = "../.github/workflows/collect-naver-listings-incremental.yml";
 
   /** yml 의 job 목록 — yaml 을 풀어서 본다. @param {string} text @returns {any[]} */
@@ -124,9 +124,9 @@ describe("교통·편의시설 = 집 PC 러너 · 학교 = GitHub (2u 세션570)
   });
 });
 
-// 2u 세션585: 청약홈 새 단지 등록·좌표 받기·주소 채우기는 맥미니 러너 표(매일)에만 있다. 등록은 collect-applyhome.yml, 좌표·주소는 collect-naver-listings.yml 과
+// 그집얼마 세션585: 청약홈 새 단지 등록·좌표 받기·주소 채우기는 맥미니 러너 표(매일)에만 있다. 등록은 collect-applyhome.yml, 좌표·주소는 collect-naver-listings.yml 과
 //   backfill-new-apartments.yml 두 곳에서 돌았으므로, 파일 이름을 못 박지 않고 **예약(schedule)이 있는 워크플로 전부**를 훑는다.
-describe("새 단지 등록·좌표 받기·주소 채우기 = 맥미니 러너 매일 · GitHub 예약엔 없음 (2u 세션585)", () => {
+describe("새 단지 등록·좌표 받기·주소 채우기 = 맥미니 러너 매일 · GitHub 예약엔 없음 (그집얼마 세션585)", () => {
   const DIR = fileURLToPath(new URL("../.github/workflows/", import.meta.url));
   /** 주석 줄(#)을 뺀 글자 — run·matrix cmd·`gh workflow run <파일>` 어느 꼴로 불러도 이름이 남는다. @param {string} text */
   const code = (text) => text.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join("\n");
@@ -225,7 +225,7 @@ describe("run-naver-local.bat — 완주 기록 호출(naver-pipeline)", () => {
     expect(faileds.map(([l]) => String(l).match(/--step=(\d)/)?.[1])).toEqual(["2", "5"]);
   });
 
-  // 2u 세션573: 네이버 옛 매물 창구가 닫혀(404) 1단계가 늘 실패해도 살아 있는 분양 정보(3단계)는 받아야 한다.
+  // 그집얼마 세션573: 네이버 옛 매물 창구가 닫혀(404) 1단계가 늘 실패해도 살아 있는 분양 정보(3단계)는 받아야 한다.
   // 2단계는 건너뛴다 — 옛 매물로 돌면 naver_fetched_at 에 오늘 날짜가 찍힌다.
   it("1단계가 실패하면 멈추지 않고 2단계만 건너뛴다", () => {
     const at = (/** @type {(l: string) => boolean} */ pred, from = 0) => lines.findIndex((l, i) => i >= from && pred(l.trim()));

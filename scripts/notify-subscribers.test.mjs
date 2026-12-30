@@ -229,7 +229,7 @@ describe("maskPhone", () => {
   });
 });
 
-describe("거부 주소 — 전화번호 대신 신청 번호 + 서명 (2u 세션578)", () => {
+describe("거부 주소 — 전화번호 대신 신청 번호 + 서명 (그집얼마 세션578)", () => {
   it("서명 = 고정 값(파이썬 hmac 으로 따로 셈 · api/subscribers.test.ts 와 같은 값)", () => {
     expect(stopSignature("test-opt-out-secret", 42)).toBe("2c232893106d9eacef05196f64d3909f");
   });

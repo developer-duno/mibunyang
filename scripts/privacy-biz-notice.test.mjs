@@ -43,7 +43,7 @@ describe("privacy.html — 업체 문의 고지", () => {
   });
 });
 
-describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
+describe("privacy.html — 실제 처리와 맞는 글 (그집얼마 세션570)", () => {
   it("5항에 개인정보를 맡기는 국외 회사가 모두 있고, 「국외 이전은 하지 않습니다」는 없다", () => {
     const sec5 = privacyHtml.slice(privacyHtml.indexOf("<h2>5."), privacyHtml.indexOf("<h2>6."));
     for (const name of ["Vercel Inc.", "Upstash, Inc.", "Supabase Pte. Ltd.", "GitHub, Inc.", "Telegram Messenger Inc."]) {
@@ -59,7 +59,7 @@ describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
     expect(sec3).toContain("거부하거나 요청하면 지체 없이 삭제");
   });
 
-  it("분양 알림은 문자이고 광고성 정보라고 밝히며, 거부 방법에 080 번호가 있다 (2u 세션578)", () => {
+  it("분양 알림은 문자이고 광고성 정보라고 밝히며, 거부 방법에 080 번호가 있다 (그집얼마 세션578)", () => {
     expect(privacyHtml).not.toContain("알림톡");
     expect(privacyHtml).toContain("<td>분양 알림 신청: 휴대폰 번호, 관심 지역 또는 단지</td><td>고르신 지역·단지의 분양 시작 알림 문자(광고성 정보) 발송</td>");
     const sec2 = privacyHtml.slice(privacyHtml.indexOf("<h2>2."), privacyHtml.indexOf("<h2>3."));
@@ -70,14 +70,14 @@ describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
     expect(sec3).toContain("「알림 그만 받기」 주소</strong>에서 언제든지 직접 거부할 수 있으며, 이때 번호를 바로 삭제합니다.");
   });
 
-  it("5항에 문자를 보내는 솔라피(주)와 맡기는 정보·하는 일이 있다 (2u 세션578)", () => {
+  it("5항에 문자를 보내는 솔라피(주)와 맡기는 정보·하는 일이 있다 (그집얼마 세션578)", () => {
     const sec5 = privacyHtml.slice(privacyHtml.indexOf("<h2>5."), privacyHtml.indexOf("<h2>6."));
     const item = /<li><strong>솔라피\(주\)<\/strong>[\s\S]*?<\/li>/.exec(sec5)?.[0] ?? "";
     expect(item).toContain("휴대폰 번호, 문자 글");
     expect(item).toContain("문자 보내기와 수신거부 접수");
   });
 
-  it("5항의 GitHub 은 점검만 하고 문자를 보내지 않는다 (2u 세션585 — notify-subscribers.workflow.test.mjs 와 짝)", () => {
+  it("5항의 GitHub 은 점검만 하고 문자를 보내지 않는다 (그집얼마 세션585 — notify-subscribers.workflow.test.mjs 와 짝)", () => {
     const sec5 = privacyHtml.slice(privacyHtml.indexOf("<h2>5."), privacyHtml.indexOf("<h2>6."));
     const item = /<li><strong>GitHub, Inc\.<\/strong>[\s\S]*?<\/li>/.exec(sec5)?.[0] ?? "";
     expect(item).toContain("휴대폰 번호와 관심 지역·단지"); // 점검 때도 신청 표를 읽는다
@@ -92,7 +92,7 @@ describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
   });
 });
 
-describe("카카오 가입 — 전화번호 선택 (2u 세션591 · 카카오 심사 = 화면·방침·신청의 필수/선택이 같아야 함)", () => {
+describe("카카오 가입 — 전화번호 선택 (그집얼마 세션591 · 카카오 심사 = 화면·방침·신청의 필수/선택이 같아야 함)", () => {
   it("방침 1항 표에서 카카오계정 이메일은 필수, 전화번호는 선택이다", () => {
     const rows = [...privacyHtml.matchAll(/<tr><td>(필수|선택)<\/td><td>([^<]*카카오계정[^<]*)<\/td>/g)];
     expect(rows.map((r) => [r[1], r[2]])).toEqual([

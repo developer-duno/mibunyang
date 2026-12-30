@@ -142,7 +142,7 @@ describe("buildUpcomingHtml — /upcoming 정적 페이지 프리렌더", () => 
     expect(html).not.toMatch(/<div id="root"[^>]*>\s*<\/div>/);
   });
 
-  it("목록을 안 주면 화면의 빈 목록 안내 한 줄(2u 세션 550)", () => {
+  it("목록을 안 주면 화면의 빈 목록 안내 한 줄(그집얼마 세션 550)", () => {
     expect(html).toContain("<p>현재 분양 임박 단지가 없습니다.</p>");
     expect(html).not.toContain("/apt/");
   });
@@ -150,7 +150,7 @@ describe("buildUpcomingHtml — /upcoming 정적 페이지 프리렌더", () => 
 
 // 화면 목록과 같은 단지·묶음·글자인지는 src/utils/upcomingStatic.test.jsx 가 실제 /api/upcoming 처리기·UpcomingCardList 로 맞댄다.
 // 여기서는 KST 날짜·골라 내기·HTML 모양만 본다.
-describe("/upcoming 정적 단지 목록 (2u 세션 550)", () => {
+describe("/upcoming 정적 단지 목록 (그집얼마 세션 550)", () => {
   /** @param {string} id @param {string} stage @param {string | null} rd @param {Record<string, any>} [o] */
   const U = (id, stage, rd, o = {}) => ({ id, name: `단지${id}`, region: "서울", gu: "구로구", presaleStage: stage, presaleRecruitDate: rd, ...o });
   const T = "2026-12-10";
@@ -215,7 +215,7 @@ describe("/upcoming 정적 단지 목록 (2u 세션 550)", () => {
   });
 });
 
-describe("buildSitemaps · buildSitemapIndex — 묶음 색인 + 세 묶음으로 단지를 구글이 발견할 수 있게(2u 세션 550)", () => {
+describe("buildSitemaps · buildSitemapIndex — 묶음 색인 + 세 묶음으로 단지를 구글이 발견할 수 있게(그집얼마 세션 550)", () => {
   const O = "https://xn--hg3bi2ac4o1ig57cnoa.com";
   const hubs = [
     { loc: `${O}/region/%EC%84%9C%EC%9A%B8`, pri: "0.7" },
@@ -300,7 +300,7 @@ describe("buildHomeSkeleton — 홈에서 지역별 단지로 건너갈 링크",
     expect(h).not.toContain("<r>");
   });
 
-  it("기존 h1·소개·주요 기능을 유지하고 꼬리 JavaScript 안내는 없다(2u 세션 550)", () => {
+  it("기존 h1·소개·주요 기능을 유지하고 꼬리 JavaScript 안내는 없다(그집얼마 세션 550)", () => {
     expect(html).toContain("<h1>전국 미분양 비교 엔진</h1>");
     expect(html).toContain("<h2>주요 기능</h2>");
     expect(html.startsWith('<div id="root" class="notranslate">')).toBe(true);
@@ -602,11 +602,11 @@ describe("buildAptPages — 얇은 장은 noindex + sitemap 제외, 장은 계�
     // 사이트맵 쓰기는 얇은 장을 뺀 목록만 — 전 장(pages·list)을 넘기면 빨강
     expect(body).toMatch(/const sitemaps = buildSitemaps\(sitemapIds, region\.sitemapEntries\);/);
     expect((body.match(/buildSitemaps\(/g) ?? []).length).toBe(1);
-    // 묶음 세 파일을 dist 맨 위에 쓰고, 색인(sitemap.xml)은 그 뒤 묶음 이름으로(2u 세션 550)
+    // 묶음 세 파일을 dist 맨 위에 쓰고, 색인(sitemap.xml)은 그 뒤 묶음 이름으로(그집얼마 세션 550)
     expect(body).toMatch(/for \(const s of sitemaps\) writeFileSync\(join\(dist, s\.file\), s\.xml, "utf-8"\);/);
     expect(body).toMatch(/writeFileSync\(DIST_SITEMAP, buildSitemapIndex\(sitemaps\.map\(\(s\) => s\.file\)\), "utf-8"\);/);
     expect(body.indexOf("for (const s of sitemaps)")).toBeLessThan(body.indexOf("writeFileSync(DIST_SITEMAP"));
-    // /upcoming 은 목록 자료(list)와 KST 오늘로 굽는다 — 틀만 넘기면 빈 목록 안내만 나간다(2u 세션 550)
+    // /upcoming 은 목록 자료(list)와 KST 오늘로 굽는다 — 틀만 넘기면 빈 목록 안내만 나간다(그집얼마 세션 550)
     expect(body).toMatch(/const today = kstToday\(\);/);
     expect(body).toMatch(/writeFileSync\(join\(upcomingDir, "index\.html"\), buildUpcomingHtml\(template, list, today\), "utf-8"\);/);
     // 기록 파일 쓰기는 main 맨 바깥 줄(들여쓰기 2칸)에 — 조건 한 줄(`if (…) writeFileSync`)이면 빨강

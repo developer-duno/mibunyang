@@ -30,11 +30,11 @@
  *   `sync-naver-complex.mjs:695-715` 가 매 실행마다 **모든** 단지를 좌표에서 다시 계산한다
  *   (수집완료 skip 없음). 다음 네이버 파이프라인(월/목 08:00 KST)에 반영된다.
  * - `transport`(지하철·버스)·`schools`·`infra` → **바로는 회복 안 된다.**
- *   세 수집기 모두 저장한 지 30일 안 된 단지를 건너뛰고, 넘으면 오래된 순으로 다시 받는다(교통은 2u 세션553 부터) —
+ *   세 수집기 모두 저장한 지 30일 안 된 단지를 건너뛰고, 넘으면 오래된 순으로 다시 받는다(교통은 그집얼마 세션553 부터) —
  *   그냥 두면 한 달쯤 옛 좌표 값이 남는다. 그 15곳의 파생 행을 지워 **미수집 상태로 되돌리면** 다음 정기 수집이 바로 채운다.
  *   → `--purge-derived` 는 **별도 플래그**로 분리했다(삭제는 되돌릴 수 없으므로 사람 확인 후).
- * - ⚠️ `infra` 는 **행을 지우지 않는다**(세션617 · 공유 DB 소유권 설계서 C4). infra 는 2u 와 함께 쓰는
- *   공유 표라 한 행에 2u 칸(범죄·응급·어린이집)이 같이 있다 — 행째 지우면 남의 칸까지 사라진다.
+ * - ⚠️ `infra` 는 **행을 지우지 않는다**(세션617 · 공유 DB 소유권 설계서 C4). infra 는 그집얼마와 함께 쓰는
+ *   공유 표라 한 행에 그집얼마 칸(범죄·응급·어린이집)이 같이 있다 — 행째 지우면 남의 칸까지 사라진다.
  *   그래서 `transport`·`schools`(미분양 단독)만 지우고, infra 는 미분양 카카오 칸만 null 로 비운다.
  *   지우는 표·비우는 칸 목록은 `fix-placeholder-addresses.mjs` 의 `SOLE_OWNER_TABLES`·
  *   `INFRA_KAKAO_COLUMNS` 를 그대로 가져온다(두 도구가 어긋나지 않게 — 정본 `supabase/ownership.json`
@@ -151,7 +151,7 @@ async function main() {
       .select("*", { count: "exact", head: true })
       .in("apartment_id", ids);
     if (error) logError(PHASE, `infra 조회 실패: ${error.message}`);
-    else log(PHASE, `  파생 ${"infra".padEnd(10)} ${count ?? 0}행 — ${purge ? `카카오 ${INFRA_KAKAO_COLUMNS.length}칸만 null 예정(행 유지 — 2u 칸 보존)` : "그대로 둠(30일 지나야 다시 받음)"}`);
+    else log(PHASE, `  파생 ${"infra".padEnd(10)} ${count ?? 0}행 — ${purge ? `카카오 ${INFRA_KAKAO_COLUMNS.length}칸만 null 예정(행 유지 — 그집얼마 칸 보존)` : "그대로 둠(30일 지나야 다시 받음)"}`);
   }
 
   if (!apply) {
@@ -183,7 +183,7 @@ async function main() {
       if (error) logError(PHASE, `${table} 삭제 실패: ${error.message}`);
       else log(PHASE, `파생 ${table} 삭제 완료 — 다음 정기 수집이 올바른 좌표로 다시 채운다`);
     }
-    // infra 는 공유 표 — 행을 지우면 2u 칸도 사라진다. 미분양 카카오 칸만 비운다(fix-placeholder purgeDerived 와 같은 꼴).
+    // infra 는 공유 표 — 행을 지우면 그집얼마 칸도 사라진다. 미분양 카카오 칸만 비운다(fix-placeholder purgeDerived 와 같은 꼴).
     const nullPayload = Object.fromEntries(INFRA_KAKAO_COLUMNS.map((c) => [c, null]));
     const { error } = await sb.from("infra").update(nullPayload).in("apartment_id", ids);
     if (error) logError(PHASE, `infra 카카오 칸 null 처리 실패: ${error.message}`);

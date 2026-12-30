@@ -252,7 +252,7 @@ describe("1~2곳 구 허브 = noindex,follow + 사이트맵 제외 (결정 31) �
       expect(inMap).toBe(!p.noindex);
     }
     expect(R.sitemapEntries.filter((e) => e.pri === "0.7")).toHaveLength(3);
-    // 허브는 sitemap-regions.xml 묶음에만(2u 세션 550)
+    // 허브는 sitemap-regions.xml 묶음에만(그집얼마 세션 550)
     const maps = buildSitemaps(["a1"], R.sitemapEntries);
     const xml = /** @type {{ xml: string }} */ (maps.find((m) => m.file === "sitemap-regions.xml")).xml;
     expect(xml).toContain(`<loc>${ORIGIN}/region/%EC%84%9C%EC%9A%B8</loc><priority>0.7</priority>`);
@@ -263,7 +263,7 @@ describe("1~2곳 구 허브 = noindex,follow + 사이트맵 제외 (결정 31) �
   });
 });
 
-describe("허브 CollectionPage·ItemList JSON-LD (2u 세션 550) — 본문 목록 링크와 같은 줄·같은 순서", () => {
+describe("허브 CollectionPage·ItemList JSON-LD (그집얼마 세션 550) — 본문 목록 링크와 같은 줄·같은 순서", () => {
   /** @param {string} html @returns {any[]} */
   const ldsOf = (html) =>
     [...html.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)].map((m) => JSON.parse(m[1]));

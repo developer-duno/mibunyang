@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** vercel.json — www → 대표 주소 넘기기(제외 경로)와 보안 헤더 갈래 (2u 세션584) */
+/** vercel.json — www → 대표 주소 넘기기(제외 경로)와 보안 헤더 갈래 (그집얼마 세션584) */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 

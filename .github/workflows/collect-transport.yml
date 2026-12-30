@@ -2,7 +2,7 @@ name: Transport Accessibility Collection
 
 on:
   # 세션 491: 월간 schedule 삭제 (중복 실행 — 그때는 collect-naver-listings-incremental.yml 이 같은 명령을 돌렸다).
-  # 2u 세션570 부터 정기 실행 = 집 PC 러너 `scripts/kosis-local-runner.mjs` 화·금 05:30
+  # 그집얼마 세션570 부터 정기 실행 = 집 PC 러너 `scripts/kosis-local-runner.mjs` 화·금 05:30
   # (`transport-tago.mjs --budget-min=30`). workflow_dispatch 는 --force
   # 전체 재수집 창구라 반드시 남긴다. (구: cron '0 19 4 * *' 매월 4일 KST 04:00)
   workflow_dispatch:

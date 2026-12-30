@@ -123,7 +123,7 @@ jobs:
       - name: customer-facing excuse audit
         run: node scripts/audit-customer-facing-excuses.mjs
 
-      # 같은 Supabase DB 를 2u(naver-estate-web)와 같이 쓴다(세션617). "어느 표·칸을 누가 쓰나"를
+      # 같은 Supabase DB 를 그집얼마(naver-estate-web)와 같이 쓴다(세션617). "어느 표·칸을 누가 쓰나"를
       # 문서로 두었더니 조용히 낡았고, 상대 칸에 쓰는 코드는 합친 뒤에야 들켰다(complexes 10칸 다툼·
       # fix-sosa 의 infra 행째 삭제 C4). 정본 supabase/ownership.json 과 코드·새 마이그를 대조한다.
       # ⚠️ main 에 필수 상태 검사가 없어 "빨강이면 안 합친다"는 관행이다(위 push 트리거 주석 참고).

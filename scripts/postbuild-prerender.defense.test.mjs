@@ -257,7 +257,7 @@ describe("B1 — 본문 실패가 안전선(SEO_THIN_CAP 15)을 넘으면 빌드
     expect(rec.bodyErrorIds).toHaveLength(15);
     expect(typeof rec.builtAt).toBe("string");
     expect(readFileSync(join(dir, "apt", "b0", "index.html"), "utf-8")).toContain('<meta name="robots" content="noindex,follow" />');
-    // sitemap.xml = 묶음 색인 · 단지는 sitemap-apts.xml 에(2u 세션 550)
+    // sitemap.xml = 묶음 색인 · 단지는 sitemap-apts.xml 에(그집얼마 세션 550)
     const index = readFileSync(join(dir, "sitemap.xml"), "utf-8");
     expect(index).toContain("<sitemapindex ");
     for (const f of ["sitemap-pages.xml", "sitemap-regions.xml", "sitemap-apts.xml"]) {

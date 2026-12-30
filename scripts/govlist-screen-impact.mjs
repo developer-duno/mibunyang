@@ -7,7 +7,7 @@
  * 카드 흉내: 계획의 쓰는 행이 든 카드(memberIds)는 VIEW 순위 0(govlist 유효)이 이긴다고 보고 — 미분양 = 새 값 ·
  * 미분양률 = 묶음(구성원 2+)이면 새 미분양 ÷ 카드 세대수(VIEW 와 같은 식, 100 초과 NULL) · 혼자면 그 행 새 률 · 비공개 표시 = 새 값 NULL.
  * 「미분양만 보기」 = 지금 규칙 `Number(unsold ?? 0) > 0`(useDataPipeline.ts) · PR-3 뒤 규칙 `… || unsoldListedHidden`.
- * 2u 가 읽는 원표 `apartments.unsold` 가 바뀌는 행 수도 같이 센다.
+ * 그집얼마가 읽는 원표 `apartments.unsold` 가 바뀌는 행 수도 같이 센다.
  *
  *   node --loader ./scripts/alias-loader.mjs scripts/govlist-screen-impact.mjs --impact=<impact.json> --md-out=<요약.md> [--mode=off|on]
  *   (읽기만 — DB·파일 쓰기는 impact 의 `screen` 칸과 요약 md 뿐)
@@ -105,7 +105,7 @@ export function transitionMarkdown(s, impact, mode) {
   L.push("");
   L.push("## 손님 화면 변화(카드 기준 · VIEW 흉내 · 점수 = compute-scores 와 같은 calcAll live)");
   L.push("");
-  L.push("| 바뀌는 카드 | 총점 오름/내림/같음 | 등급 바뀜 | 위험 결론 바뀜 | 「미분양만 보기」 지금 규칙 빠짐/들어옴 | PR-3 뒤 규칙 빠짐/들어옴 | 2u 원표 unsold 바뀌는 행 |");
+  L.push("| 바뀌는 카드 | 총점 오름/내림/같음 | 등급 바뀜 | 위험 결론 바뀜 | 「미분양만 보기」 지금 규칙 빠짐/들어옴 | PR-3 뒤 규칙 빠짐/들어옴 | 그집얼마 원표 unsold 바뀌는 행 |");
   L.push("|---|---|---|---|---|---|---|");
   L.push(`| ${s.cards} | ${s.totalUp}/${s.totalDown}/${s.totalSame} | ${s.gradeChanged} | ${s.riskWordChanged} | ${s.filterNow.out}/${s.filterNow.in} | ${s.filterPr3.out}/${s.filterPr3.in} | ${s.rawUnsoldChanged} |`);
   L.push("");
@@ -135,7 +135,7 @@ export async function main() {
   impact.screen = { ...(impact.screen ?? {}), [mode]: { ...s, cardsLoaded: cards.length } };
   writeFileSync(impactPath, JSON.stringify(impact, null, 2), "utf8");
   writeFileSync(mdOut, transitionMarkdown(s, impact, mode), "utf8");
-  console.log(`[screen] 카드 ${cards.length} 읽음 · 바뀌는 카드 ${s.cards} · 총점 ↑${s.totalUp} ↓${s.totalDown} =${s.totalSame} · 등급 바뀜 ${s.gradeChanged} · 미분양만 보기 지금 빠짐 ${s.filterNow.out} / PR-3 뒤 빠짐 ${s.filterPr3.out} · 2u 원표 ${s.rawUnsoldChanged}행 → ${mdOut}`);
+  console.log(`[screen] 카드 ${cards.length} 읽음 · 바뀌는 카드 ${s.cards} · 총점 ↑${s.totalUp} ↓${s.totalDown} =${s.totalSame} · 등급 바뀜 ${s.gradeChanged} · 미분양만 보기 지금 빠짐 ${s.filterNow.out} / PR-3 뒤 빠짐 ${s.filterPr3.out} · 그집얼마 원표 ${s.rawUnsoldChanged}행 → ${mdOut}`);
 }
 
 const isCLI = !!process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/").split("/").pop() ?? "");

@@ -292,7 +292,7 @@ describe("assertNoQuotaError (INFO-300/400 전역 종료 신호)", () => {
 
 // 세션606 — 시군구 단위 호출(arcode = GU_LAWD_MAP, stcode 없음) · 최신행만 · 상세만 merge · 0건 차단기
 describe("buildDetailUrl — 시군구 하나 질의", () => {
-  it("key 먼저, arcode 만 — stcode 는 질의에 없다(빈 값도 금지: 2u 실측 ERROR-100)", () => {
+  it("key 먼저, arcode 만 — stcode 는 질의에 없다(빈 값도 금지: 그집얼마 실측 ERROR-100)", () => {
     const url = buildDetailUrl("K", "41480");
     expect(url).toBe("http://api.childcare.go.kr/mediate/rest/cpmsapi030/cpmsapi030/request?key=K&arcode=41480");
     expect(url).not.toMatch(/stcode/i);
@@ -521,7 +521,7 @@ describe("advanceRunCounters — 반복 한 바퀴 셈 갱신(main 은 이 결�
     const c = advanceRunCounters(advanceRunCounters(initRunCounters(), { type: "fetched", zero: false }), { type: "updateFail" });
     expect(c).toMatchObject({ attempted: 1, updateFails: 1 });
   });
-  it("저장 실패가 연속 5곳이면 전역 종료, 사이에 한 곳이라도 저장되면 연속은 0 부터 (2u 세션570)", () => {
+  it("저장 실패가 연속 5곳이면 전역 종료, 사이에 한 곳이라도 저장되면 연속은 0 부터 (그집얼마 세션570)", () => {
     const fail = /** @type {const} */ ({ type: "updateFail" });
     let c = initRunCounters();
     for (let i = 0; i < 4; i++) c = advanceRunCounters(c, fail);

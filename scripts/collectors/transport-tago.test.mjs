@@ -39,11 +39,11 @@ vi.mock("./_shared.mjs", async (importOriginal) => {
     logError: vi.fn(),
     fetchWithRetry: vi.fn(),
     sleep: vi.fn(),
-    recordCollectorRun: vi.fn(), // 2u 세션552: main 을 돌리는 시험용(실제 DB 기록 0)
+    recordCollectorRun: vi.fn(), // 그집얼마 세션552: main 을 돌리는 시험용(실제 DB 기록 0)
   };
 });
 
-// KAKAO_KEY 는 모듈 상수라 불러오기 전에 넣는다 — main 이 열쇠 없음으로 끝나지 않게(2u 세션552)
+// KAKAO_KEY 는 모듈 상수라 불러오기 전에 넣는다 — main 이 열쇠 없음으로 끝나지 않게(그집얼마 세션552)
 process.env.KAKAO_KEY = "test-key";
 
 const {
@@ -639,7 +639,7 @@ describe("fetchTransportRows", () => {
   });
 });
 
-// ── findStale·countChanges — 저장한 지 오래된 단지 다시 받기 (2u 세션553) ──
+// ── findStale·countChanges — 저장한 지 오래된 단지 다시 받기 (그집얼마 세션553) ──
 describe("findStale — 저장한 지 30일 넘은 완료 행을 오래된 순으로", () => {
   const NOW = Date.parse("2026-12-13T00:00:00.000Z");
   /** @param {number} ms 지금보다 이만큼 전에 저장 */
@@ -1204,9 +1204,9 @@ describe("apartments 페이징 — 고유키 커서 회귀 가드 (세션534)", 
   });
 });
 
-// ── 2u 세션552: 카카오를 못 받은 단지는 저장하지 않는다 — main 을 가짜 DB·가짜 카카오로 끝까지 돌린다 ──────────
+// ── 그집얼마 세션552: 카카오를 못 받은 단지는 저장하지 않는다 — main 을 가짜 DB·가짜 카카오로 끝까지 돌린다 ──────────
 // 사건 2026-12-11: 카카오에 연결이 안 된 회차가 5곳을 지하철 9999m · IC·KTX 99km 로 저장하고 「성공 5」로 끝났다.
-describe("main — 카카오 받기 실패 (2u 세션552)", () => {
+describe("main — 카카오 받기 실패 (그집얼마 세션552)", () => {
   /** @typedef {"ok" | "zero" | "conn" | "http" | "broken"} Reply 응답: 찾음 · 정상 0건 · 연결 실패 · 429·5xx 재시도 소진 · 200 인데 모양 깨짐 */
   /** @typedef {"subway" | "ic" | "ktx"} Kind */
   const DOCS = {
@@ -1422,7 +1422,7 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     expect(result.errorMessage).not.toContain("KAKAO_CONN_BREAKER");
   });
 
-  it("깨진 응답이 8곳 · 60초 넘게 이어져도 차단기엔 안 세진다 — 8곳 다 부른다 (2u 세션553)", async () => {
+  it("깨진 응답이 8곳 · 60초 넘게 이어져도 차단기엔 안 세진다 — 8곳 다 부른다 (그집얼마 세션553)", async () => {
     const db = makeDb(8);
     const { apts, result, sec } = await run(db, () => "broken", { brokenMs: 5000 });
     expect(sec).toBe(120); // 한 곳 3번 × 5초
@@ -1432,13 +1432,13 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     expect(result.errorMessage).toBe("카카오 응답 모양 깨짐 (KTX역): meta·documents 없음 — — 실패 단지 단지1 · 단지2 · 단지3 외 5곳");
   });
 
-  it("카카오 요청마다(지하철·IC·KTX) 열쇠 머리글이 붙는다 (2u 세션553)", async () => {
+  it("카카오 요청마다(지하철·IC·KTX) 열쇠 머리글이 붙는다 (그집얼마 세션553)", async () => {
     const { calls, auths } = await run(makeDb(1), () => "ok");
     expect(calls).toHaveLength(3);
     expect(auths).toEqual(["KakaoAK test-key"]);
   });
 
-  // 2u 세션553: 알림에 「성공 4 · 실패 1」만 보이던 것 — 어느 단지가 왜 실패했는지 회차 기록에 남긴다.
+  // 그집얼마 세션553: 알림에 「성공 4 · 실패 1」만 보이던 것 — 어느 단지가 왜 실패했는지 회차 기록에 남긴다.
   it("1곳만 실패하면 사유 글 = 오류 글 + 그 단지 이름 · 이름이 없거나 빈 글자면 id", async () => {
     const one = await run(makeDb(5), (i) => (i === 4 ? "http" : "ok"));
     expect(one.result).toMatchObject({ ok: 4, fail: 1 });
@@ -1484,7 +1484,7 @@ describe("main — 카카오 받기 실패 (2u 세션552)", () => {
     expect(db.transport.get("ap-1")?.bus_routes).toBe(0);
   });
 
-  // ── 저장한 지 30일 넘은 단지 다시 받기 (2u 세션553) ──
+  // ── 저장한 지 30일 넘은 단지 다시 받기 (그집얼마 세션553) ──
   // 한 번 받은 단지를 다시 안 봐서, 그 뒤 생긴 역이 빠져 있었다(기장역 옆 단지 KTX 16.4km).
   const NOW = "2026-12-13T00:00:00.000Z";
   /** 저장해 둔 완료 행. @param {number} i 단지 순번 @param {number} days 며칠 전에 저장 @param {Record<string, unknown>} [over] */
