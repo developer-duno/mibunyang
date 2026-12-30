@@ -1065,7 +1065,7 @@ export default function App() {
             rel="noopener noreferrer"
             style={{ color: C.muted }}
           >
-            그상가얼마(상가 공간분석 · 준비 중)
+            그상가얼마(상가 공간분석)
           </a>
         </nav>
         이로움기획 | 대표 김상원 | 사업자등록번호 267-02-01775
