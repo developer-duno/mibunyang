@@ -1070,11 +1070,7 @@ export default function App() {
         </nav>
         이로움기획 | 대표 김상원 | 사업자등록번호 267-02-01775
         <br />
-        대전광역시 유성구 계룡로38번길 92, 201호 (구암동, 황제빌라)
-        <br />
-        <a href="tel:010-9829-8888" style={{ color: C.muted, textDecoration: "none" }}>
-          전화 010-9829-8888
-        </a>
+        대전광역시 유성구 계룡로38번길 92, 201호(구암동, 황제빌라)
         {" | "}
         <a href="mailto:kyh11kyh@gmail.com" style={{ color: C.muted, textDecoration: "none" }}>
           이메일 kyh11kyh@gmail.com

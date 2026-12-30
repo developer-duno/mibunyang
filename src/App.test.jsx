@@ -251,6 +251,23 @@ describe("App 통합 테스트", () => {
       const nav = screen.getByRole("navigation", { name: "메인 내비게이션" });
       expect(Array.from(nav.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["목록", "지도", "문의"]);
     });
+
+    it("바닥글은 주소와 이메일이 한 줄이고 전화번호가 없다", () => {
+      mockFetch.mockResolvedValue({ data: [], dataUpdatedAt: null });
+
+      const { container } = render(<App />);
+
+      const footer = /** @type {HTMLElement} */ (container.querySelector("footer"));
+      // 줄바꿈은 사업자 줄 뒤 하나뿐 — 그 뒤가 통째로 주소·이메일 한 줄
+      const breaks = footer.querySelectorAll("br");
+      expect(breaks).toHaveLength(1);
+      let line = "";
+      for (let node = breaks[0].nextSibling; node; node = node.nextSibling) line += node.textContent;
+      expect(line).toBe("대전광역시 유성구 계룡로38번길 92, 201호(구암동, 황제빌라) | 이메일 kyh11kyh@gmail.com");
+      expect(footer.querySelector('a[href^="mailto:"]')?.getAttribute("href")).toBe("mailto:kyh11kyh@gmail.com");
+      expect(footer.querySelector('a[href^="tel:"]')).toBeNull();
+      expect(footer.textContent).not.toMatch(/전화|010-/);
+    });
   });
 
   // 2. 프로필 변경
