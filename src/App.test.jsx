@@ -268,6 +268,19 @@ describe("App 통합 테스트", () => {
       expect(footer.querySelector('a[href^="tel:"]')).toBeNull();
       expect(footer.textContent).not.toMatch(/전화|010-/);
     });
+
+    it("바닥글의 자매 사이트 링크는 그집얼마·그상가얼마 둘이고 주소가 그대로다", () => {
+      mockFetch.mockResolvedValue({ data: [], dataUpdatedAt: null });
+
+      const { container } = render(<App />);
+
+      const nav = /** @type {HTMLElement} */ (container.querySelector("footer nav"));
+      expect(nav.getAttribute("aria-label")).toBe("함께 보면 좋은 사이트");
+      expect(Array.from(nav.querySelectorAll("a")).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+        ["그집얼마(아파트 매물·시세)", "https://xn--2i0b17tjtjo6d.com"],
+        ["그상가얼마(상가 공간분석)", "https://xn--o39a90bi5t73ggug.com"],
+      ]);
+    });
   });
 
   // 2. 프로필 변경

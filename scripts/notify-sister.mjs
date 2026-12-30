@@ -1,12 +1,12 @@
 // @ts-check
 /**
- * 공유 DB 를 건드린 main 커밋을 2u(naver-estate-web)에 자동 통보 (세션617 · 설계서 §3)
+ * 공유 DB 를 건드린 main 커밋을 그집얼마(naver-estate-web)에 자동 통보 (세션617 · 설계서 §3)
  *
  * ## 왜
  *
- * 같은 Supabase DB 를 2u 와 같이 쓴다. 공유 표·2u 가 읽는 표를 바꾼 커밋을 사람이 쪽지로 알렸는데,
- * 빠뜨리면 2u 는 화면이 깨진 뒤에야 안다. 그래서 합친 뒤 **이 레포에 라벨 이슈**(`cross-repo-notice`)를
- * 하나 열고, 2u 세션 시작 훅이 그 이슈를 읽는다. **닫음 = 읽음.** 14일 넘게 안 닫힌 이슈는
+ * 같은 Supabase DB 를 그집얼마와 같이 쓴다. 공유 표·그집얼마가 읽는 표를 바꾼 커밋을 사람이 쪽지로 알렸는데,
+ * 빠뜨리면 그집얼마는 화면이 깨진 뒤에야 안다. 그래서 합친 뒤 **이 레포에 라벨 이슈**(`cross-repo-notice`)를
+ * 하나 열고, 그집얼마 세션 시작 훅이 그 이슈를 읽는다. **닫음 = 읽음.** 14일 넘게 안 닫힌 이슈는
  * `stale-unread` 라벨을 붙여 닫는다(쌓임 방지 — 닫힘 댓글에 "읽지 않은 채 닫힘").
  *
  * ⚠ 사후 기록이다 — 마이그는 대개 합치기 **전에** 대시보드에서 먼저 적용된다. DDL 을 적용하기 **전**의
@@ -16,9 +16,9 @@
  *
  * ## 통보 대상 (설계서 §3-2)
  *
- * - `supabase/ownership.json` 변경 — 항상(2u 가드가 읽는 정본)
- * - `supabase/migrations/` 새 파일·고친 파일(`_rollbacks/` 제외) 중 2u 가 읽거나 공유하는 표·VIEW 이름이 든 것
- * - 정본 `writers.mibunyang` 에 등록된 파일 중 공유(shared)·2u 소유 표를 쓰는 파일의 변경(14파일 · 2u 가 읽기만 하는 표는 마이그 통보 몫) —
+ * - `supabase/ownership.json` 변경 — 항상(그집얼마 가드가 읽는 정본)
+ * - `supabase/migrations/` 새 파일·고친 파일(`_rollbacks/` 제외) 중 그집얼마가 읽거나 공유하는 표·VIEW 이름이 든 것
+ * - 정본 `writers.mibunyang` 에 등록된 파일 중 공유(shared)·그집얼마 소유 표를 쓰는 파일의 변경(14파일 · 그집얼마가 읽기만 하는 표는 마이그 통보 몫) —
  *   단 바뀐 줄이 전부 주석·빈 줄이면 제외(`git diff -w` 는 주석을 못 거른다). 주석 기호는 확장자별(JS·py·sql, 그 밖은 없음 · 세션643)
  * - 제외: push 범위 커밋이 전부 굽기 커밋(제목 `data: daily refresh`)·Dependabot 일 때만
  *
@@ -40,7 +40,7 @@ const MIGRATION_REASON = "새 마이그";
 const MODIFIED_MIGRATION_REASON = "고친 마이그";
 
 /**
- * 2u 가 신경 쓰는 표·VIEW — 공유 표, 2u 소유 표, 2u 가 읽는 표·VIEW.
+ * 그집얼마가 신경 쓰는 표·VIEW — 공유 표, 그집얼마 소유 표, 그집얼마가 읽는 표·VIEW.
  * @param {any} registry
  * @returns {Set<string>}
  */
@@ -48,16 +48,16 @@ export function tablesTheyCareAbout(registry) {
   /** @type {Set<string>} */
   const out = new Set();
   for (const [name, t] of Object.entries(registry?.tables ?? {})) {
-    if (t?.owner === "shared" || t?.owner === "2u" || (t?.readers ?? []).includes("2u")) out.add(name);
+    if (t?.owner === "shared" || t?.owner === "그집얼마" || (t?.readers ?? []).includes("그집얼마")) out.add(name);
   }
   for (const [name, v] of Object.entries(registry?.views ?? {})) {
-    if ((v?.readers ?? []).includes("2u")) out.add(name);
+    if ((v?.readers ?? []).includes("그집얼마")) out.add(name);
   }
   return out;
 }
 
 /**
- * 등록 파일 변경 통보용 — 2u 와 같이 쓰거나(shared) 2u 가 주인인 표만. 2u 가 **읽기만** 하는 미분양 표
+ * 등록 파일 변경 통보용 — 그집얼마와 같이 쓰거나(shared) 그집얼마가 주인인 표만. 그집얼마가 **읽기만** 하는 미분양 표
  * (apartments 등)를 쓰는 파일까지 넣으면 등록 파일 83개·지난 2개월 116커밋이 통보돼 노이즈다(fix1 🟠E ·
  * 설계서 §3-2 — 그런 표의 칸 삭제·이름 변경은 마이그 통보가 잡는다).
  * @param {any} registry
@@ -67,7 +67,7 @@ export function tablesWrittenTogether(registry) {
   /** @type {Set<string>} */
   const out = new Set();
   for (const [name, t] of Object.entries(registry?.tables ?? {})) {
-    if (t?.owner === "shared" || t?.owner === "2u") out.add(name);
+    if (t?.owner === "shared" || t?.owner === "그집얼마") out.add(name);
   }
   return out;
 }
@@ -194,7 +194,7 @@ export function decideNotice({ registry, changed, diffOf, readFile, commitTitle,
 
   for (const f of changed) {
     if (f.path === REGISTRY_PATH) {
-      reasons.push(`정본 \`${REGISTRY_PATH}\` 변경 — 2u 가드가 읽는 목록`);
+      reasons.push(`정본 \`${REGISTRY_PATH}\` 변경 — 그집얼마 가드가 읽는 목록`);
       continue;
     }
     // 새 마이그(A)와 고친 마이그(M·R·C) 모두 — 지운 마이그(D)는 읽을 파일이 없다(세션643)
@@ -226,7 +226,7 @@ export function decideNotice({ registry, changed, diffOf, readFile, commitTitle,
  * @param {{ reasons: string[], commitTitle: string, commitUrl: string, sha: string }} p
  */
 export function buildIssue({ reasons, commitTitle, commitUrl, sha }) {
-  const title = `[→2u] ${commitTitle}`.slice(0, 250);
+  const title = `[→그집얼마] ${commitTitle}`.slice(0, 250);
   const hasMigration = reasons.some((r) => r.startsWith(MIGRATION_REASON) || r.startsWith(MODIFIED_MIGRATION_REASON));
   const body = [
     "미분양 레포 main 에 공유 DB 를 건드린 커밋이 합쳐졌습니다(자동 통보 · `scripts/notify-sister.mjs`).",
@@ -237,7 +237,7 @@ export function buildIssue({ reasons, commitTitle, commitUrl, sha }) {
     ...(hasMigration ? ["**DB 반영 시각**: (적용한 사람이 채움)", ""] : []),
     `**커밋** ${commitUrl} (\`${sha.slice(0, 8)}\`)`,
     "",
-    "칸별 소유는 정본 `supabase/ownership.json` 을 보세요(2u 가드가 raw 주소로 읽음 — 약 5분 캐시).",
+    "칸별 소유는 정본 `supabase/ownership.json` 을 보세요(그집얼마 가드가 raw 주소로 읽음 — 약 5분 캐시).",
     "",
     "읽고 조치했으면 이 이슈를 닫아 주세요(닫음 = 읽음). 14일 동안 안 닫히면 `stale-unread` 라벨이 붙어 자동으로 닫힙니다.",
   ].join("\n");
@@ -326,7 +326,7 @@ export function runNotify({ git, gh, registry, readFile, commitUrl, now, base = 
     if (!dryRun) {
       const bodyFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "notify-")), "body.md");
       fs.writeFileSync(bodyFile, body);
-      gh(["label", "create", LABEL, "--color", "0E8A16", "--description", "2u 에 보내는 공유 DB 통보(닫음 = 읽음)", "--force"]);
+      gh(["label", "create", LABEL, "--color", "0E8A16", "--description", "그집얼마에 보내는 공유 DB 통보(닫음 = 읽음)", "--force"]);
       gh(["issue", "create", "--label", LABEL, "--title", title, "--body-file", bodyFile]);
       result.created = true;
     }

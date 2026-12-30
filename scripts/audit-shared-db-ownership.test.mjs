@@ -38,28 +38,28 @@ function makeRegistry() {
   return {
     version: 1,
     tables: {
-      apartments: { owner: "mibunyang", readers: ["2u"] },
+      apartments: { owner: "mibunyang", readers: ["그집얼마"] },
       consults: { owner: "mibunyang" },
       applyhome_cancel_respl: { owner: "mibunyang" },
-      payments: { owner: "2u" },
-      sgis_area_stats: { owner: "2u" },
+      payments: { owner: "그집얼마" },
+      sgis_area_stats: { owner: "그집얼마" },
       complexes: {
         owner: "shared",
-        readers: ["2u", "mibunyang"],
-        columns: { key: ["complex_no"], mibunyang: ["corridor_type"], "2u": ["cortar_no"], contested: ["complex_name", "latitude", "longitude"], orphan: ["has_pool"] },
+        readers: ["그집얼마", "mibunyang"],
+        columns: { key: ["complex_no"], mibunyang: ["corridor_type"], "그집얼마": ["cortar_no"], contested: ["complex_name", "latitude", "longitude"], orphan: ["has_pool"] },
       },
       articles: {
         owner: "shared",
-        readers: ["2u", "mibunyang"],
-        columns: { key: ["article_no"], "2u": ["realtor_name"], contested: ["is_active"] },
+        readers: ["그집얼마", "mibunyang"],
+        columns: { key: ["article_no"], "그집얼마": ["realtor_name"], contested: ["is_active"] },
       },
       infra: {
         owner: "shared",
-        readers: ["2u", "mibunyang"],
-        columns: { key: ["apartment_id"], mibunyang: ["hospital"], "2u": ["crime_score"], clock: ["updated_at"] },
+        readers: ["그집얼마", "mibunyang"],
+        columns: { key: ["apartment_id"], mibunyang: ["hospital"], "그집얼마": ["crime_score"], clock: ["updated_at"] },
       },
     },
-    views: { apartments_flat: { owner: "mibunyang", reads_from: ["apartments", "infra"] }, u2_view: { owner: "mibunyang", readers: ["2u"] } },
+    views: { apartments_flat: { owner: "mibunyang", reads_from: ["apartments", "infra"] }, geujip_view: { owner: "mibunyang", readers: ["그집얼마"] } },
     writers: {
       mibunyang: {
         "scripts/collectors/naver-collect.py": {
@@ -70,9 +70,9 @@ function makeRegistry() {
         "scripts/collectors/collect-applyhome-remndr.mjs": { applyhome_cancel_respl: ["*"] },
         "api/consults.ts": { consults: ["*"] },
       },
-      "2u": {},
+      "그집얼마": {},
     },
-    delete_allowed: { mibunyang: {}, "2u": {} },
+    delete_allowed: { mibunyang: {}, "그집얼마": {} },
     guard: { helpers: [] },
   };
 }
@@ -170,9 +170,9 @@ describe("양성 대조군 — 실제 쓰기 꼴을 알아본다", () => {
     expect(findDeleteTargets(stripCommentLines(FIX_SOSA_AFTER_C4, false), ["infra", "complexes"], false).size).toBe(0);
   });
 
-  it("튜플 배열 + upsertBatch(table — 표가 2u 소유라면 ① 이 잡는다", () => {
+  it("튜플 배열 + upsertBatch(table — 표가 그집얼마 소유라면 ① 이 잡는다", () => {
     const reg = makeRegistry();
-    reg.tables.applyhome_cancel_respl.owner = "2u";
+    reg.tables.applyhome_cancel_respl.owner = "그집얼마";
     delete (/** @type {any} */ (reg.writers.mibunyang))["scripts/collectors/collect-applyhome-remndr.mjs"];
     expect(hasWriteTrace(APPLYHOME_REMNDR)).toBe(true);
     const r = auditOwnership({ root, registry: reg });
@@ -187,7 +187,7 @@ describe("변이 5", () => {
     expect(r.red.some((m) => m.includes("① 미등록") && m.includes("new-thing.mjs") && m.includes("complexes"))).toBe(true);
   });
 
-  it("(b) 등록 파일에 2u 칸 \"cortar_no\": 추가 → 🔴 ②", () => {
+  it("(b) 등록 파일에 그집얼마 칸 \"cortar_no\": 추가 → 🔴 ②", () => {
     put("scripts/collectors/naver-collect.py", NAVER_COLLECT_PY + '\ncpxs.append({"complex_no":cn,"cortar_no":cortar})\n');
     const r = auditOwnership({ root, registry: makeRegistry() });
     expect(r.red.some((m) => m.includes("② 기준선 밖") && m.includes("complexes.cortar_no"))).toBe(true);
@@ -234,7 +234,7 @@ describe("보완 fix1 — 검사관 🟠 재발 가드", () => {
     expect(r.red.some((m) => m.includes("① 미등록") && m.includes("api/consults.ts") && m.includes('"complexes"'))).toBe(true);
   });
 
-  it("[2 🟠B] 2u 소유 표(readers 없음) DROP COLUMN·DROP TABLE → 🔴 ④ — 주인 2u 가 읽는 쪽", () => {
+  it("[2 🟠B] 그집얼마 소유 표(readers 없음) DROP COLUMN·DROP TABLE → 🔴 ④ — 주인 그집얼마가 읽는 쪽", () => {
     const reg = makeRegistry();
     expect(checkMigrationSql("ALTER TABLE sgis_area_stats DROP COLUMN value_text;", reg).red.length).toBe(1);
     expect(checkMigrationSql("DROP TABLE IF EXISTS sgis_area_stats;", reg).red.length).toBe(1);
@@ -263,11 +263,11 @@ describe("④ 마이그 세부", () => {
     expect(checkMigrationSql('ALTER TABLE "complexes" RENAME TO complexes_old;', reg).red.length).toBe(1);
     expect(checkMigrationSql("DROP TABLE IF EXISTS apartments CASCADE;", reg).red.length).toBe(1);
   });
-  it("읽는 쪽 없는 표 DROP COLUMN 은 통과 · 2u/공유 표 ADD COLUMN · 2u 가 읽는 VIEW 재생성은 🟡", () => {
+  it("읽는 쪽 없는 표 DROP COLUMN 은 통과 · 그집얼마/공유 표 ADD COLUMN · 그집얼마가 읽는 VIEW 재생성은 🟡", () => {
     expect(checkMigrationSql("ALTER TABLE consults DROP COLUMN memo;", reg).red).toEqual([]);
     expect(checkMigrationSql("ALTER TABLE payments ADD COLUMN x int;", reg).yellow.length).toBe(1);
     expect(checkMigrationSql("ALTER TABLE complexes ADD COLUMN IF NOT EXISTS y int;", reg).yellow.length).toBe(1);
-    expect(checkMigrationSql("CREATE OR REPLACE VIEW u2_view AS SELECT 1;", reg).yellow.length).toBe(1);
+    expect(checkMigrationSql("CREATE OR REPLACE VIEW geujip_view AS SELECT 1;", reg).yellow.length).toBe(1);
     expect(checkMigrationSql("CREATE OR REPLACE VIEW apartments_flat AS SELECT 1;", reg).yellow).toEqual([]);
   });
   it("주석 속 DROP 은 무시", () => {
@@ -318,7 +318,7 @@ describe("끄는 법 · 정본 검증", () => {
     expect(validateRegistry(reg, root)).toEqual([]);
     reg.version = 2;
     reg.tables.consults.owner = "nobody";
-    reg.tables.infra.columns["2u"].push("hospital");
+    reg.tables.infra.columns["그집얼마"].push("hospital");
     reg.writers.mibunyang["scripts/ghost.mjs"] = { consults: ["*"] };
     const errs = validateRegistry(reg, root);
     expect(errs.some((e) => e.includes("version"))).toBe(true);
@@ -336,6 +336,70 @@ describe("끄는 법 · 정본 검증", () => {
     const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
     const reg = JSON.parse(fs.readFileSync(path.join(repoRoot, "supabase/ownership.json"), "utf8"));
     expect(validateRegistry(reg, repoRoot)).toEqual([]);
+  });
+});
+
+// ── 세션718 — 자매 레포 이름 「그집얼마」 하나로. 옛 이름이 한 자리만 남아도 초록인 채 통보 대상이 줄던 것 ──
+describe("레포 이름 — 옛 이름이 남으면 빨강", () => {
+  const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
+  /** @param {string} rel */
+  const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), "utf8");
+  const realRegistry = () => JSON.parse(read("supabase/ownership.json"));
+  const OLD = "2u";
+  const NEW = "그집얼마";
+  /** 열쇠 하나를 옛 이름으로. @param {any} obj */
+  const renameKey = (obj) => {
+    expect(Object.keys(obj)).toContain(NEW);
+    obj[OLD] = obj[NEW];
+    delete obj[NEW];
+  };
+  /** 배열 안 이름 하나를 옛 이름으로. @param {string[]} arr */
+  const renameItem = (arr) => {
+    expect(arr).toContain(NEW);
+    arr[arr.indexOf(NEW)] = OLD;
+  };
+
+  it.each(/** @type {[string, (r: any) => void, string][]} */ ([
+    ["tables.*.owner", (r) => { expect(r.tables.payments.owner).toBe(NEW); r.tables.payments.owner = OLD; }, "tables.payments.owner 값이 이상함(2u)"],
+    ["tables.*.columns 열쇠", (r) => renameKey(r.tables.infra.columns), "tables.infra.columns.2u: 모르는 칸 묶음"],
+    ["tables.*.readers", (r) => renameItem(r.tables.apartments.readers), "tables.apartments.readers: 모르는 레포 이름(2u)"],
+    ["views.*.readers", (r) => renameItem(r.views.apartments_flat.readers), "views.apartments_flat.readers: 모르는 레포 이름(2u)"],
+    ["row_create", (r) => renameItem(r.tables.infra.row_create), "tables.infra.row_create: 모르는 레포 이름(2u)"],
+    ["row_lifecycle 열쇠", (r) => renameKey(r.tables.articles.row_lifecycle), "tables.articles.row_lifecycle: 모르는 레포 이름(2u)"],
+    ["writers 열쇠", (r) => renameKey(r.writers), "writers: 모르는 레포 이름(2u)"],
+    ["delete_allowed 열쇠", (r) => renameKey(r.delete_allowed), "delete_allowed: 모르는 레포 이름(2u)"],
+    ["repos 열쇠", (r) => renameKey(r.repos), "repos: 모르는 레포 이름(2u)"],
+  ]))("실제 정본의 %s 한 자리만 옛 이름 → 그 자리만 빨강", (_where, spoil, message) => {
+    const reg = realRegistry();
+    expect(validateRegistry(reg, repoRoot)).toEqual([]);
+    spoil(reg);
+    expect(validateRegistry(reg, repoRoot)).toEqual([message]);
+  });
+
+  it("이름 자리가 배열이 아니면(글자 하나) 빨강", () => {
+    const reg = realRegistry();
+    reg.tables.apartments.readers = NEW;
+    expect(validateRegistry(reg, repoRoot)).toEqual(["tables.apartments.readers: 배열이 아님"]);
+  });
+
+  it("정본 글 전체에 옛 이름이 없다", () => {
+    const text = read("supabase/ownership.json");
+    expect(text).toContain(`"${NEW}"`); // 엉뚱한 파일을 읽고 통과하지 않게
+    expect(text.split(/\r?\n/).filter((l) => l.includes(OLD))).toEqual([]);
+  });
+
+  it.each([
+    ["scripts/audit-shared-db-ownership.mjs", []],
+    ["scripts/notify-sister.mjs", []],
+    // 고치지 않는 조사 파일(inventory.json)의 옛 이름을 받는 두 줄만 — 줄이 바뀌거나 없어지면 여기도 고친다
+    ["scripts/build-ownership.mjs", [
+      'const inv = JSON.parse(fs.readFileSync(INV, "utf8"), (key, v) => (key === "repo" || key === "notes" ? v?.replaceAll("2u", "그집얼마") : v));',
+      '  "2u-only": "그집얼마",',
+    ]],
+  ])("%s 에 옛 이름이 없다(허용한 줄 빼고)", (file, allowed) => {
+    const text = read(file);
+    expect(text).toContain(NEW);
+    expect(text.split(/\r?\n/).filter((l) => l.includes(OLD))).toEqual(allowed);
   });
 });
 

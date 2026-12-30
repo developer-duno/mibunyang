@@ -8,10 +8,10 @@ import { buildIssue, decideNotice, listRangeCommits, substantiveLines, pickBase,
 const registry = {
   version: 1,
   tables: {
-    apartments: { owner: "mibunyang", readers: ["2u"] },
+    apartments: { owner: "mibunyang", readers: ["그집얼마"] },
     consults: { owner: "mibunyang" },
-    complexes: { owner: "shared", readers: ["2u", "mibunyang"], columns: { "2u": ["cortar_no"] } },
-    payments: { owner: "2u" },
+    complexes: { owner: "shared", readers: ["그집얼마", "mibunyang"], columns: { "그집얼마": ["cortar_no"] } },
+    payments: { owner: "그집얼마" },
   },
   views: { apartments_flat: { owner: "mibunyang" } },
   writers: {
@@ -62,7 +62,7 @@ describe("통보 대상 4", () => {
     expect(d.reasons[0]).toContain("정본");
   });
 
-  it("② 2u 가 읽는 표(apartments)를 건드린 새 마이그 → 통보", () => {
+  it("② 그집얼마가 읽는 표(apartments)를 건드린 새 마이그 → 통보", () => {
     const d = decide({
       changed: [{ path: "supabase/migrations/20261010000000_x.sql", status: "A" }],
       readFile: () => "ALTER TABLE apartments ADD COLUMN foo text;",
@@ -113,7 +113,7 @@ describe("제외 3", () => {
   });
 });
 
-describe("좁힘 — 2u 와 무관한 변경은 통보하지 않는다", () => {
+describe("좁힘 — 그집얼마와 무관한 변경은 통보하지 않는다", () => {
   it("미분양 전용 표(consults) 마이그·등록 파일 변경 · _rollbacks 마이그 → 통보 안 함", () => {
     const d = decide({
       changed: [
@@ -127,11 +127,16 @@ describe("좁힘 — 2u 와 무관한 변경은 통보하지 않는다", () => {
     expect(d.notify).toBe(false);
   });
 
-  it("tablesTheyCareAbout(마이그 판정) = 공유·2u 소유·2u 가 읽는 표", () => {
+  it("tablesTheyCareAbout(마이그 판정) = 공유·그집얼마 소유·그집얼마가 읽는 표", () => {
     expect([...tablesTheyCareAbout(registry)].sort()).toEqual(["apartments", "complexes", "payments"]);
   });
 
-  it("[fix1 🟠E] 등록 파일 판정은 공유·2u 소유 표만 — 2u 가 읽기만 하는 apartments 만 쓰는 파일은 통보 안 함", () => {
+  it("tablesTheyCareAbout — 그집얼마가 읽는 VIEW 도 든다(안 읽는 VIEW 는 빠짐)", () => {
+    const views = { apartments_flat: { owner: "mibunyang", readers: ["그집얼마"] }, api_quota_daily: { owner: "mibunyang" } };
+    expect([...tablesTheyCareAbout({ views })]).toEqual(["apartments_flat"]);
+  });
+
+  it("[fix1 🟠E] 등록 파일 판정은 공유·그집얼마 소유 표만 — 그집얼마가 읽기만 하는 apartments 만 쓰는 파일은 통보 안 함", () => {
     expect([...tablesWrittenTogether(registry)].sort()).toEqual(["complexes", "payments"]);
     const d = decide({ changed: [{ path: "scripts/compute-scores.mjs", status: "M" }], diffOf: () => CODE_DIFF });
     expect(d.notify).toBe(false);
@@ -310,7 +315,7 @@ describe("본체 runNotify(가짜 git·gh)", () => {
     expect(r.closed).toEqual([3]);
     // 인자 배열을 통째로 단언한다(fix1 🟠C — 가짜 gh 가 인자를 안 보면 created_at·not_planned·--body·--state 삭제 변이가 초록이었다)
     expect(calls.find((c) => c[0] === "issue" && c[1] === "create")).toEqual([
-      "issue", "create", "--label", "cross-repo-notice", "--title", "[→2u] feat(db): 정본 고침", "--body-file", expect.stringMatching(/body\.md$/),
+      "issue", "create", "--label", "cross-repo-notice", "--title", "[→그집얼마] feat(db): 정본 고침", "--body-file", expect.stringMatching(/body\.md$/),
     ]);
     expect(calls.find((c) => c[0] === "issue" && c[1] === "list")).toEqual([
       "issue", "list", "--label", "cross-repo-notice", "--state", "open", "--json", "number,createdAt", "--limit", "100",
@@ -388,7 +393,7 @@ describe("본체 runNotify(가짜 git·gh)", () => {
     };
     const mixed = run({ ancestor: "yes", range: `${bakeLine}\n${humanLine}\n` });
     expect(mixed.r.decision.notify).toBe(true);
-    expect(mixed.logs).toContain("통보: [→2u] feat(db): 정본 고침");
+    expect(mixed.logs).toContain("통보: [→그집얼마] feat(db): 정본 고침");
     const allBake = run({ ancestor: "yes", range: `${bakeLine}\n${bakeLine}\n` });
     expect(allBake.r.decision).toEqual({ notify: false, skipped: "굽기 커밋", reasons: [] });
     const shallow = run({ ancestor: "no" });

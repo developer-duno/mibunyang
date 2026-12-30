@@ -1,8 +1,10 @@
 // @ts-check
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import {
   buildBundles, matchComplexes, pickNotice, buildNotices, guMatches, emdMatches, isBlockName, parseMatchDecisions, scoreCandidate,
 } from "./_govlist-match.mjs";
+import { DECISIONS_PATH } from "./collect-unsold-govlist.mjs";
 
 /** @typedef {import("./_govlist-match.mjs").AptRow} AptRow */
 /** @typedef {import("./_govlist-parse.mjs").GovComplex} GovComplex */
@@ -162,5 +164,14 @@ describe("게이트 함수", () => {
     expect(() => parseMatchDecisions({ decisions: [{ list_key: "a|b|c", status: "active" }] })).toThrow(/bundle_key/);
     expect(() => parseMatchDecisions({ decisions: [{ list_key: "a|b|c", status: "active", bundle_key: "k1" }, { list_key: "a|b|c", status: "active", bundle_key: "k2" }] })).toThrow(/active 둘/);
     expect(parseMatchDecisions({ decisions: [] })).toEqual([]);
+  });
+});
+
+describe("실제 판정 파일(DECISIONS_PATH)", () => {
+  it("모양 검사를 통과하고 판정이 한 줄도 빠지지 않는다", () => {
+    const raw = JSON.parse(readFileSync(DECISIONS_PATH, "utf8"));
+    expect(raw.decisions.length).toBeGreaterThan(0);
+    const key = (/** @type {any} */ d) => [d.list_key, d.bundle_key ?? null, d.status];
+    expect(parseMatchDecisions(raw).map(key)).toEqual(raw.decisions.map(key));
   });
 });

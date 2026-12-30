@@ -9,7 +9,7 @@ import { checkOwnershipColumns, fetchSharedTableColumns, loadOwnershipRegistry, 
 
 const registry = {
   tables: {
-    infra: { owner: "shared", columns: { mibunyang: ["apartment_id", "hospital"], "2u": ["crime_score"], clock: ["updated_at"] } },
+    infra: { owner: "shared", columns: { mibunyang: ["apartment_id", "hospital"], "그집얼마": ["crime_score"], clock: ["updated_at"] } },
     apartments: { owner: "mibunyang" },
   },
 };

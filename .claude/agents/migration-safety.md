@@ -19,7 +19,7 @@ color: yellow
 ## 공용 테이블 (변경 시 최고 위험)
 
 표 목록·칸 소유는 **정본 `supabase/ownership.json` 을 읽는다**(세션617 — 이 자리에 손으로 적었던 4개 목록·칸 분리는
-두 군데가 틀려 있었다). 점검 대상 = `owner` 가 `shared`·`2u` 이거나 `readers` 에 `2u` 가 있는 표.
+두 군데가 틀려 있었다). 점검 대상 = `owner` 가 `shared`·`그집얼마` 이거나 `readers` 에 `그집얼마` 가 있는 표.
 `node scripts/audit-shared-db-ownership.mjs --print <표>` 로 그 표의 칸 묶음·쓰는 파일을 본다.
 **대상 표 기존 컬럼 변경/삭제 금지.** 새 컬럼 추가만 허용(상대 영향 0 확인 후). CI 감사 ④ 가 새 마이그의 DROP/RENAME 을 막는다.
 
