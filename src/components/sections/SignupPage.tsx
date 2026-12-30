@@ -17,8 +17,8 @@ type SignupPageProps = {
  */
 const ITEMS: { name: string; required: boolean; use: string }[] = [
   { name: "닉네임, 이메일", required: true, use: "회원가입, 로그인" },
-  { name: "전화번호", required: true, use: "회원가입, 회원 확인, 연락" },
   { name: "카카오 회원번호, 가입 시각", required: true, use: "같은 회원 확인" },
+  { name: "전화번호", required: false, use: "회원 확인, 연락" },
   { name: "프로필 사진", required: false, use: "회원 프로필 표시" },
   { name: "광고 문자 받기", required: false, use: "가입한 뒤 따로 여쭙니다" },
 ];

@@ -38,8 +38,8 @@ describe("privacy.html — 업체 문의 고지", () => {
     expect(privacyHtml).toContain("국외 이전");
   });
 
-  it("시행일이 2026년 12월 29일로 갱신되어 있다", () => {
-    expect(privacyHtml).toContain("시행일: 2026년 12월 29일");
+  it("시행일이 2026년 12월 31일로 갱신되어 있다", () => {
+    expect(privacyHtml).toContain("시행일: 2026년 12월 31일");
   });
 });
 
@@ -92,25 +92,32 @@ describe("privacy.html — 실제 처리와 맞는 글 (2u 세션570)", () => {
   });
 });
 
-describe("카카오 가입 — 전화번호 필수 (2u 세션571 · 카카오 심사 = 화면·방침·신청의 필수/선택이 같아야 함)", () => {
-  it("방침 1항 표에서 전화번호는 필수 줄에만 있다", () => {
+describe("카카오 가입 — 전화번호 선택 (2u 세션591 · 카카오 심사 = 화면·방침·신청의 필수/선택이 같아야 함)", () => {
+  it("방침 1항 표에서 카카오계정 이메일은 필수, 전화번호는 선택이다", () => {
     const rows = [...privacyHtml.matchAll(/<tr><td>(필수|선택)<\/td><td>([^<]*카카오계정[^<]*)<\/td>/g)];
-    expect(rows.map((r) => [r[1], r[2]])).toEqual([["필수", "닉네임, 카카오계정(이메일, 전화번호)"]]);
+    expect(rows.map((r) => [r[1], r[2]])).toEqual([
+      ["필수", "닉네임, 카카오계정(이메일)"],
+      ["선택", "카카오계정(전화번호)"],
+    ]);
   });
 
-  it("방침 1항 회원 표에 전화번호가 든 선택 줄이 없다 (카카오계정이라는 말이 없는 줄도)", () => {
+  it("방침 1항 회원 표의 필수 줄에는 전화번호가 없고, 선택 줄에는 한 번 있다 (카카오계정이라는 말이 없는 줄도)", () => {
     const member = privacyHtml.slice(privacyHtml.indexOf("가. 카카오 계정 간편 로그인"), privacyHtml.indexOf("나. 상담 신청"));
     const rows = [...member.matchAll(/<tr><td>(필수|선택)<\/td><td>([\s\S]*?)<\/td>/g)].map((r) => [r[1], r[2]]);
-    expect(rows.filter(([kind]) => kind === "선택").length).toBeGreaterThan(0); // 표를 못 읽어 조용히 통과하지 않게
-    expect(rows.filter(([kind, item]) => kind === "선택" && /전화번호|휴대폰|연락처/.test(item))).toEqual([]);
+    const phoneRows = (/** @type {string} */ want) =>
+      rows.filter(([kind, item]) => kind === want && /전화번호|휴대폰|연락처/.test(item)).map(([, item]) => item);
+    expect(rows.filter(([kind]) => kind === "필수").length).toBeGreaterThan(0); // 표를 못 읽어 조용히 통과하지 않게
+    expect(phoneRows("필수")).toEqual([]);
+    expect(phoneRows("선택")).toEqual(["카카오계정(전화번호)"]);
   });
 
   it.each(["src/components/LoginPromptModal.tsx", "src/components/sections/InfoPage.tsx"])(
     "%s 의 가입 안내가 방침과 같다",
     (file) => {
       const src = readFileSync(`${REPO_ROOT}/${file}`, "utf8").replace(/\s+/g, " ");
-      expect(src).toContain("닉네임·이메일·전화번호(필수), 프로필 사진(선택)을 수집합니다");
-      expect(src).toContain("광고 문자는 따로 동의하신 분께만 보냅니다");
+      expect(src).toContain(
+        "카카오 로그인 시 닉네임·이메일(필수), 전화번호·프로필 사진(선택)을 수집합니다. 전화번호는 회원 확인과 회원님께 드리는 연락에 사용되며, 광고 문자는 따로 동의하신 분께만 보냅니다."
+      );
       expect(src).not.toContain("동의하지 않아도 이용할 수 있어요");
     }
   );
