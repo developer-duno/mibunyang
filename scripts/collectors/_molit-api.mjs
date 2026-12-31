@@ -230,7 +230,8 @@ export function parseJsonBigText(text) {
  * @param {string} endpoint
  * @param {Record<string, string>} params
  * @param {string} apiKey
- * @param {{ timeoutMs?: number; maxRetries?: number; bigNumbersAsText?: boolean }} [opts] bigNumbersAsText = 16자리 이상 정수를 글자로(기본 꺼짐)
+ * @param {{ timeoutMs?: number; maxRetries?: number; bigNumbersAsText?: boolean; onRequest?: () => void }} [opts] bigNumbersAsText = 16자리 이상 정수를 글자로(기본 꺼짐) ·
+ *   onRequest = 실제 요청이 나가기 직전마다(HTTP·일시 코드 재시도 포함) 부른다 — 던지면 그 요청을 보내지 않고 그대로 던진다(호출 예산)
  * @returns {Promise<MolitApiResponse>}
  */
 export async function molitApiCall(phase, baseUrl, endpoint, params, apiKey, opts = {}) {
@@ -269,7 +270,7 @@ export function kaptTransientRetryCount() {
  * @param {string} endpoint
  * @param {Record<string, string>} params
  * @param {string} apiKey
- * @param {{ timeoutMs?: number; maxRetries?: number; bigNumbersAsText?: boolean }} opts
+ * @param {{ timeoutMs?: number; maxRetries?: number; bigNumbersAsText?: boolean; onRequest?: () => void }} opts
  * @returns {Promise<MolitApiResponse>}
  */
 async function molitApiCallOnce(phase, baseUrl, endpoint, params, apiKey, opts) {
@@ -281,6 +282,7 @@ async function molitApiCallOnce(phase, baseUrl, endpoint, params, apiKey, opts) 
   let lastStatus = 0;
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
+    opts.onRequest?.(); // try 밖 — 여기서 던진 것은 재시도하지 않는다
     try {
       if (isKapt) await waitForKaptSlot(); // 재시도도 한 번의 호출이다 — 매번 간격을 지킨다
       const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });

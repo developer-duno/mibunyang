@@ -20,7 +20,7 @@ import { extractTitle, isApproved, lotFromKey, lotOf, VERDICTS } from "./_bldrgs
  */
 /** @typedef {{ on: string | null; src: string | null; checked_at: string | null; basis: any }} Four apartments 「사용승인」 칸 넷 */
 /** @typedef {"write_date" | "write_split" | "write_unconfirm" | "write_checked"} PlanAction */
-/** @typedef {{ id: string; name: string | null; region: string | null; gu: string | null; completion: string | null; action: PlanAction; verdict: Verdict; why: string | null; before: Four; after: Four }} PlanRow */
+/** @typedef {{ id: string; name: string | null; region: string | null; gu: string | null; completion: string | null; address: string | null; our_lot: string; action: PlanAction; verdict: Verdict; why: string | null; before: Four; after: Four }} PlanRow our_lot = 우리 표의 `법정동코드|본번|부번`(물은 지번 `q_key` 와 다를 수 있다) */
 /** 지번 하나를 물어본 결과(원문 줄 전부). @typedef {{ lot: Lot; batchId: string; fetchedAt: string; rows: TitleRow[] }} LotResult */
 
 /** 대상 창 — 입주 예정 달이 이번 달부터 이만큼 앞까지(지난 달은 끊지 않는다). */
@@ -29,12 +29,16 @@ export const AHEAD_MONTHS = 6;
 export const EVERY_RUN_AHEAD_MONTHS = 1;
 export const EVERY_RUN_PAST_MONTHS = 12;
 export const NO_ROWS_DAYS = 30;
-/** 남의 건물·사람이 볼 것·날짜 갈림을 다시 보는 간격(사람 판정이 바뀌면 바로). */
+/** 남의 건물·검수할 것·날짜 갈림을 다시 보는 간격(검수 판정이 바뀌면 바로). */
 export const REVIEW_DAYS = 180;
 /** 평시 차단기 — 한 회차에 새로 확인되는 행 수. 임시값(첫 회차 비율을 재기 전 · 첫 회차는 승인 파일로만 쓴다). */
 export const BREAKER_MAX_CONFIRM = 100;
+/** 첫 회차가 끝났다고 보는 비율 — 대상 창 안의 행 가운데 대장을 본 행. 몇 행만 승인해 쓴 뒤 승인 없는 평시 회차가 열리지 않게 한다. */
+export const FIRST_RUN_SEEN_RATIO = 0.5;
+/** 확인됐지만 이름이 이만큼도 안 닮은 행은 전이표에 따로 낸다(문턱 0.4 와 함께 검수할 자리). */
+export const LOW_SIM = 0.75;
 
-/** 이 단지의 사람 판정 지문 — 판정이 더해지거나 바뀌면 달라져 다시 본다. 판정이 없으면 null. @param {ReadonlyArray<BldDecision>} decisions 그 단지 것만 */
+/** 이 단지의 검수 판정 지문 — 판정이 더해지거나 바뀌면 달라져 다시 본다. 판정이 없으면 null. @param {ReadonlyArray<BldDecision>} decisions 그 단지 것만 */
 export const decisionsRev = (decisions) => (decisions.length ? createHash("sha256").update(JSON.stringify(decisions)).digest("hex").slice(0, 12) : null);
 
 /** KST 날짜 차이(일). @param {string} iso @param {Date} now */
@@ -62,9 +66,10 @@ export function targetState(a, now, rev = null) {
 
 /**
  * 대상 고르기 — 본 적 없는 행 먼저, 그다음 오래전에 본 행(같으면 id 순). 예산에 끊겨도 다음 회차가 이어 받는다.
- * @param {ReadonlyArray<AptRow>} apts @param {Date} now @param {ReadonlyMap<string, BldDecision[]>} decisions
+ * 앞 회차에 조회가 실패한 행은 맨 뒤로 — 늘 실패하는 지번 몇이 앞에 모여 연속 실패로 회차를 세우지 않게.
+ * @param {ReadonlyArray<AptRow>} apts @param {Date} now @param {ReadonlyMap<string, BldDecision[]>} decisions @param {ReadonlySet<string>} [failedBefore]
  */
-export function selectTargets(apts, now, decisions) {
+export function selectTargets(apts, now, decisions, failedBefore = new Set()) {
   const counts = { due: 0, wait: 0, confirmed: 0, far: 0, bad_completion: 0 };
   /** @type {AptRow[]} */ const targets = [];
   for (const a of apts) {
@@ -73,13 +78,20 @@ export function selectTargets(apts, now, decisions) {
     if (s === "due") targets.push(a);
   }
   const at = (/** @type {AptRow} */ a) => (a.use_approved_checked_at == null ? -Infinity : Date.parse(a.use_approved_checked_at));
-  targets.sort((x, y) => (at(x) === at(y) ? 0 : at(x) - at(y)) || (x.id < y.id ? -1 : 1));
+  targets.sort((x, y) => Number(failedBefore.has(x.id)) - Number(failedBefore.has(y.id)) || (at(x) === at(y) ? 0 : at(x) - at(y)) || (x.id < y.id ? -1 : 1));
   return { targets, counts };
 }
 
+/** 첫 회차가 끝났나 — 대상 창 안의 행(확인됨 포함 · 먼 앞날과 입주 예정 달 빈칸은 뺌) 가운데 본 행의 비율로. @param {ReadonlyArray<AptRow>} apts @param {Date} now */
+export function firstRunDone(apts, now) {
+  const inWindow = apts.filter((a) => !["far", "bad_completion"].includes(targetState(a, now)));
+  return inWindow.length > 0 && inWindow.filter((a) => a.use_approved_checked_at != null).length >= inWindow.length * FIRST_RUN_SEEN_RATIO;
+}
+
 /**
- * 물을 지번의 차례 — (사람이 정한 지번) → 우리 지번 → 실거래 지번 → 명단 번지. 같은 지번은 한 번만(앞선 출처가 이긴다).
- * 사람이 정한 지번이 셋 가운데 없으면 출처는 `apartments` 로 적힌다(표 CHECK 는 세 값뿐 — 근거 칸 `decided` 로 가른다).
+ * 물을 지번의 차례 — 우리 지번 → 실거래 지번 → 명단 번지. 같은 지번은 한 번만(앞선 출처가 이긴다).
+ * 검수로 정한 지번이 있으면 **그 지번만** 묻는다 — 거기 줄이 없다고 다른 지번의 날짜를 쓰면 검수 판정을 거스른다.
+ * 검수로 정한 지번이 셋 가운데 없으면 출처는 `apartments` 로 적힌다(표 CHECK 는 세 값뿐 — 근거 칸 `decided` 로 가른다).
  * @param {AptRow} a @param {{ deals?: ReadonlyArray<Lot>; govlist?: ReadonlyArray<Lot>; decisions?: ReadonlyArray<BldDecision> }} [src]
  * @returns {Lot[]}
  */
@@ -89,7 +101,7 @@ export function lotOrder(a, { deals = [], govlist = [], decisions = [] } = {}) {
   const pinned = decisions.filter((d) => d.status === "active" && d.q_key != null)
     .map((d) => found.find((l) => l.key === d.q_key) ?? lotFromKey(/** @type {string} */ (d.q_key), "apartments"));
   /** @type {Map<string, Lot>} */ const out = new Map();
-  for (const l of [...pinned, ...found]) if (l && !out.has(l.key)) out.set(l.key, l);
+  for (const l of pinned.length ? pinned : found) if (l && !out.has(l.key)) out.set(l.key, l);
   return [...out.values()];
 }
 
@@ -98,7 +110,7 @@ export const fourOf = (a) => ({ on: a.use_approved_on ?? null, src: a.use_approv
 
 /**
  * 판정 → 쓸 값. 확인된 행만 출처를 적고, 모든 동의 날짜가 같을 때만 날짜를 적는다. 떨어진 행은 본 때·근거만.
- * 전에 「확인됨」(날짜 갈림)이던 행이 이번에 떨어지면 출처도 비운다(`write_unconfirm` — 차단기가 센다).
+ * 전에 「확인됨」(날짜 갈림)이던 행이 이번에 떨어지면 출처도 비운다(`write_unconfirm` — 승인 파일로만 쓴다).
  * @param {AptRow} a @param {{ result: LotResult; judgement: Judgement } | null} picked null = 물을 지번이 없었다
  * @param {{ tried: Array<{ src: string; key: string; verdict: Verdict }>; checkedAt: string; rev: string | null }} meta
  * @returns {PlanRow}
@@ -117,7 +129,7 @@ export function buildPlanRow(a, picked, { tried, checkedAt, rev }) {
     },
   };
   const action = after.on != null ? "write_date" : after.src != null ? "write_split" : before.src != null ? "write_unconfirm" : "write_checked";
-  return { id: a.id, name: a.name, region: a.region, gu: a.gu, completion: a.completion, action, verdict, why, before, after };
+  return { id: a.id, name: a.name, region: a.region, gu: a.gu, completion: a.completion, address: a.address, our_lot: [a.bjd_code, a.lot_main, a.lot_sub].map((x) => x ?? "").join("|"), action, verdict, why, before, after };
 }
 
 /** 원문 표에 넣을 행. @param {LotResult} r @param {string} apartmentId 누구 때문에 물었나 */
@@ -141,17 +153,24 @@ export function summarize(plan) {
   return { rows: plan.length, byVerdict, byAction, confirmedByLotSrc: bySrc };
 }
 
-/** 사람이 볼 것 — 남의 건물·사람이 볼 것·날짜 갈림·확인 풀림. @param {ReadonlyArray<PlanRow>} plan */
-export const reviewRows = (plan) => plan.filter((r) => ["other_building", "needs_review", "dates_split"].includes(r.verdict) || r.action === "write_unconfirm")
-  .map((r) => ({ id: r.id, name: r.name, region: r.region, gu: r.gu, completion: r.completion, verdict: r.verdict, action: r.action, why: r.why, bld_nm: r.after.basis.bld_nm, name_sim: r.after.basis.name_sim,
-    units_sum: r.after.basis.units_sum, our_units: r.after.basis.our_units, date_min: r.after.basis.date_min, date_max: r.after.basis.date_max, q_key: r.after.basis.q_key, lot_src: r.after.basis.lot_src }));
+/** 물은 지번 열쇠 → 받은 원문 줄. @typedef {(key: string) => ReadonlyArray<TitleRow>} RowsOf */
+/** 검수 명단의 대장 줄 — 주건축물만(경비실·주차장은 뺀다). 연립·오피스텔도 여기서 세대 수와 날짜를 본다. @param {ReadonlyArray<TitleRow>} rows */
+const titleList = (rows) => rows.map(extractTitle).filter((t) => t.main_atch_gb === "주건축물")
+  .map((t) => ({ mgm_bldrgst_pk: t.mgm_bldrgst_pk, bld_nm: t.bld_nm, dong_nm: t.dong_nm, purps: t.etc_purps ?? t.main_purps, hhld_cnt: t.hhld_cnt, use_apr_day: t.use_apr_day }));
+/** 검수 명단 한 줄 — 다른 출처와 맞대는 데 필요한 값(우리 쪽 · 대장 쪽 · 걸린 까닭 · 물어본 지번들). @param {PlanRow} r @param {RowsOf} rowsOf */
+const listRow = (r, rowsOf) => ({ id: r.id, name: r.name, region: r.region, gu: r.gu, address: r.address, our_lot: r.our_lot, completion: r.completion, verdict: r.verdict, action: r.action, why: r.why, bld_nm: r.after.basis.bld_nm, name_sim: r.after.basis.name_sim,
+    units_sum: r.after.basis.units_sum, our_units: r.after.basis.our_units, date_min: r.after.basis.date_min, date_max: r.after.basis.date_max, q_key: r.after.basis.q_key, lot_src: r.after.basis.lot_src,
+    tried: r.after.basis.tried, titles: r.after.basis.q_key == null ? [] : titleList(rowsOf(r.after.basis.q_key)) });
+/** 검수할 것 — 남의 건물·검수할 것·날짜 갈림·아파트 줄 없음(연립·주거용 오피스텔은 검수 판정으로만 확인된다)·확인 풀림. @param {ReadonlyArray<PlanRow>} plan @param {RowsOf} rowsOf */
+export const reviewRows = (plan, rowsOf) => plan.filter((r) => ["other_building", "needs_review", "dates_split", "no_apt_rows"].includes(r.verdict) || r.action === "write_unconfirm").map((r) => listRow(r, rowsOf));
+/** 날짜를 쓰지만 이름이 덜 닮은 행(`LOW_SIM` 미만) — 승인 전에 검수한다. @param {ReadonlyArray<PlanRow>} plan @param {RowsOf} rowsOf */
+export const lowSimRows = (plan, rowsOf) => plan.filter((r) => r.verdict === "ok" && (r.after.basis.name_sim ?? 0) < LOW_SIM).map((r) => listRow(r, rowsOf));
 
-/** 평시 차단기(승인 파일로 쓸 땐 행마다 승인과 맞대므로 쓰지 않는다). @param {ReturnType<typeof summarize>} s */
+/** 평시 차단기(승인 파일로 쓸 땐 행마다 승인과 맞대므로 쓰지 않는다). 확인이 풀리는 행은 회차를 막지 않고 그 행만 안 쓴다(수집기). @param {ReturnType<typeof summarize>} s */
 export function breaker(s) {
   /** @type {string[]} */ const reasons = [];
   const confirm = s.byAction.write_date + s.byAction.write_split;
   if (confirm > BREAKER_MAX_CONFIRM) reasons.push(`새로 확인 ${confirm}행 > ${BREAKER_MAX_CONFIRM}`);
-  if (s.byAction.write_unconfirm > 0) reasons.push(`확인이 풀리는 행 ${s.byAction.write_unconfirm}`);
   return { tripped: reasons.length > 0, reasons };
 }
 

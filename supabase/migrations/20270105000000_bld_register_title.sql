@@ -16,6 +16,9 @@
 -- 보안: 이 DB 의 anon key 는 공개돼 있다(supabase/CLAUDE.md) → RLS 켬·정책 0, anon·authenticated 권한 전부 회수,
 --   service_role 에 SELECT·INSERT·UPDATE·DELETE + 시퀀스 USAGE·SELECT 만 다시 준다(unsold_gov_list 꼴).
 --   ⚠️ 2026-10-30 부터 Supabase 는 새 public 표에 기본 권한을 주지 않는다 — 그래서 GRANT 를 빠뜨리면 service_role 도 못 쓴다.
+--   원문 표와 달리 apartments 에 붙는 새 칸 넷은 그 표의 공개 읽기 정책을 그대로 따른다 — 근거 칸 use_approved_basis 도 공개 열쇠로 읽힌다.
+--   담는 것은 건물 이름·지번·판정뿐(개인정보 없음)이라 받아들인다. 적용 전에 운영 권한을 한 번 확인한다:
+--     SELECT policyname, roles, cmd, qual FROM pg_policies WHERE tablename = 'apartments';
 -- 공유 DB: apartments 는 그집얼마가 읽는 표(ownership.json tables.apartments readers 그집얼마) — 칸 **추가**만(기존 칸·값 의미 불변).
 --   정본(ownership.json) PR 로 notify-sister 통보.
 -- 적용 순서: 이 파일 하나(VIEW 는 뒤 PR). 적용 시각은 KST 02~03시(apartments ALTER — 굽기·증분 수집·네이버 러너를 피한다).

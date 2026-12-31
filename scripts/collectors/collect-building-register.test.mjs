@@ -1,12 +1,12 @@
 // @ts-check
 /** 건축물대장 수집기 — 가짜 DB + 창구 실제 응답(`_bldrgst.fixture.json`)으로 한 회차를 통째로 돌린다. 외부 호출 0. */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { API_BASE, API_ENDPOINT, EXIT_FAILURE, EXIT_FIRST_NEEDS_APPROVAL, PHASE, fetchAllTitles, fetchDealLots, main, parseArgs, updateApartment, writeTitleBatch } from "./collect-building-register.mjs";
-import { KaptResultError } from "./_molit-api.mjs";
+import { API_BASE, API_ENDPOINT, CANARY, EXIT_FAILURE, EXIT_FIRST_NEEDS_APPROVAL, NEWER_BATCH, PHASE, fetchAllTitles, fetchDealLots, main, maskKey, parseArgs, updateApartment, writeTitleBatch } from "./collect-building-register.mjs";
+import { KaptResultError, REQUEST_DELAY, molitApiCall } from "./_molit-api.mjs";
 
 const FX = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "_bldrgst.fixture.json"), "utf8"));
 const NOW = new Date("2026-12-31T03:00:00Z");
@@ -68,15 +68,21 @@ function fakeDb(tables, opts = {}) {
 const apt = (id, name, bjd, main, sub, units, over = {}) => ({ id, name, region: "경기", gu: "가", address: null, bjd_code: bjd, lot_main: main, lot_sub: sub, completion: "202606", units, unit_source: null, naver_presale_no: null, complex_key: null,
   use_approved_on: null, use_approved_src: null, use_approved_checked_at: null, use_approved_basis: null, ...over });
 const UJ = () => apt("ah-1", "의정부역 파밀리에Ⅰ", "4115010100", "127", "4", 82);
-const EUNMA = () => apt("ah-2", "은마아파트", "1168010600", "316", "0", 4424);
+/** 동마다 날짜가 갈리는 단지(1979-08-30 · 1980-05-26). 입주 예정은 실제 준공 무렵 — 먼 앞날이면 「헐린 옛 건물」 검사에 걸린다. */
+const EUNMA = () => apt("ah-2", "은마아파트", "1168010600", "316", "0", 4424, { completion: "198012" });
 const GAEBONG = () => apt("ah-3", "개봉 루브루", "1153010700", "481", "0", 295);
 const NONE = () => apt("ah-4", "아직 안 지은 곳", "2817710200", "672", "0", 100);
 /** 우리 지번은 0줄이고 실거래 지번에 있는 단지(표본의 쌍용이 이 꼴). */
-const SSANG = () => apt("ah-5", "쌍용 더 플래티넘 프리미어", "2817710200", "672", "0", 1696);
+const SSANG = () => apt("ah-5", "쌍용 더 플래티넘 프리미어", "2817710200", "672", "0", 1696, { completion: "202312" });
+/** 한 번에 확인되는 단지 여럿. @param {number} n */
+const MANY = (n) => Array.from({ length: n }, (_, i) => ({ ...UJ(), id: `ah-${1000 + i}` }));
+/** 검수 판정에 붙는 근거 둘. */
+const EVIDENCE = [{ source: "네이버 단지 표", value: "준공 2025-05", seen_on: "2026-12-31" }, { source: "국토부 실거래", value: "건축년도 2025", seen_on: "2026-12-31" }];
 /** @param {any[]} apartments @param {Record<string, any[]>} [more] */
 const tablesOf = (apartments, more = {}) => ({ apartments, apartment_trade_links: [], trade_deals: [], unsold_gov_list: [], bld_register_title: [], collector_runs: [], api_quota_log: [], ...more });
 const SSANG_LINK = { apartment_trade_links: [{ id: 1, apartment_id: "ah-5", link_kind: "apt_seq", link_key: "41550-9", status: "active" }], trade_deals: [{ id: 1, apt_seq: "41550-9", trade_type: "sale", deal_month: "202601", sgg_cd: "41550", umd_cd: "25026", jibun_main: "898", jibun_sub: "0" }] };
-/** 이미 한 번 돈 뒤의 DB(첫 회차 아님)로 만드는 행. */
+/** 이미 한 번 돈 뒤의 DB(첫 회차 아님 — 대상의 절반을 봄)로 만드는 행들. @param {number} n */
+const SEENS = (n) => Array.from({ length: n }, (_, i) => ({ ...SEEN(), id: `ah-9${i}` }));
 const SEEN = () => apt("ah-90", "본 적 있는 곳", "2817710200", "672", "0", 10, { completion: "202001", use_approved_checked_at: "2026-12-30T00:00:00Z", use_approved_basis: { verdict: "no_rows", decisions_rev: null } });
 
 /** 창구 흉내 — 실제 응답을 지번으로 찾아 준다. @param {(key: string, n: number) => void} [before] */
@@ -86,17 +92,20 @@ function fakeApi(before) {
     const [, base, ep, p, , opts] = a;
     calls.push({ base, ep, p, opts });
     const key = `${p.sigunguCd}|${p.bjdongCd}|${p.platGbCd}|${p.bun}|${p.ji}`;
+    opts.onRequest(); // 실제 함수처럼 요청마다 부른다
     before?.(key, calls.length);
     const page = FX.responses[key]?.[Number(p.pageNo) - 1];
     if (!page) throw new Error(`재료에 없는 지번 ${key} ${p.pageNo}쪽`);
     return structuredClone(page);
   };
-  return { calls, callApi: /** @type {any} */ (callApi) };
+  return { calls, keys: () => calls.map(({ p }) => `${p.sigunguCd}|${p.bjdongCd}|${p.platGbCd}|${p.bun}|${p.ji}`), callApi: /** @type {any} */ (callApi) };
 }
 
 let dir = "", dec = "";
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "bldrgst-")); dec = join(dir, "decisions.json"); writeFileSync(dec, '{"decisions":[]}'); });
-afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { rmSync(dir, { recursive: true, force: true }); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+/** 기다림을 바로 넘기고 기다린 길이를 적는다. */
+const fastTimers = () => { const waits = /** @type {number[]} */ ([]); vi.spyOn(globalThis, "setTimeout").mockImplementation(/** @type {any} */ ((/** @type {() => void} */ fn, /** @type {number} */ ms) => { waits.push(ms); queueMicrotask(fn); return 0; })); return waits; };
 /** @param {string[]} argv @param {ReturnType<typeof fakeDb>} db @param {ReturnType<typeof fakeApi>} api @param {Date} [now] */
 const go = (argv, db, api, now = NOW) => main({ argv, sb: db.client, now, apiKey: "KEY", callApi: api.callApi, delayMs: 0, decisionsPath: dec, artifactsRoot: dir });
 const dry = async (/** @type {any[]} */ apts, more = {}) => { const db = fakeDb(tablesOf(apts, more)), api = fakeApi(), path = join(dir, "impact.json"); return { r: await go(["--dry-run", `--impact-out=${path}`], db, api), db, api, path }; };
@@ -141,14 +150,18 @@ describe("미리보기", () => {
     expect(r.impact.summary.byVerdict).toEqual({ ok: 2, no_rows: 1, no_apt_rows: 0, other_building: 1, needs_review: 0, dates_split: 1 });
     expect(r.impact.review.map((/** @type {any} */ x) => x.id).sort()).toEqual(["ah-2", "ah-3"]);
     expect(r.impact.plan.find((/** @type {any} */ p) => p.id === "ah-5").after.basis.tried.map((/** @type {any} */ t) => `${t.src}:${t.verdict}`)).toEqual(["apartments:no_rows", "trade_deals:ok"]);
-    // 같은 지번(ah-4·ah-5 의 0줄)은 한 번만 묻는다
+    // 같은 지번(ah-4·ah-5 의 0줄 · 답을 아는 지번 = ah-5 의 실거래 지번)은 한 번만 묻는다
     expect(api.calls).toHaveLength(5);
+    expect(api.keys()[0]).toBe(CANARY.lot.key);
+    expect(r.impact.lowSim.map((/** @type {any} */ x) => [x.id, x.name_sim])).toEqual([["ah-1", 0.4]]);
+    expect(r.impact.lowSim[0].titles).toMatchObject([{ mgm_bldrgst_pk: "1000000000000005742340", hhld_cnt: 82, use_apr_day: "2025-05-29" }]);
+    expect(r.impact.review.find((/** @type {any} */ x) => x.id === "ah-2").titles.length).toBeGreaterThanOrEqual(28);
     expect(api.calls[0]).toMatchObject({ base: API_BASE, ep: API_ENDPOINT, p: { platGbCd: "0", numOfRows: "100", pageNo: "1", _type: "json" }, opts: { bigNumbersAsText: true } });
     expect(JSON.parse(readFileSync(path, "utf8")).summary.rows).toBe(5);
     expect(JSON.parse(readFileSync(`${path}.raw.json`, "utf8"))).toHaveLength(5);
   });
   it("첫 회차가 아니어도 미리보기는 쓰지 않는다 — 차단기에 걸려도 파일은 남는다", async () => {
-    const { r, db } = await dry([UJ(), SEEN(), { ...GAEBONG(), use_approved_src: "bldrgst", use_approved_checked_at: "2026-01-01T00:00:00Z", use_approved_basis: { verdict: "dates_split", decisions_rev: null } }]);
+    const { r, db } = await dry([...MANY(101), ...SEENS(101)]);
     expect(r).toMatchObject({ wrote: 0, impact: { mode: "dry-run", interrupted: false, breaker: { tripped: true } } });
     expect(r.exitCode).toBeUndefined();
     expect(db.writes).toEqual([]);
@@ -177,15 +190,16 @@ describe("미리보기", () => {
   });
   it("물을 지번이 없는 행(산·블록)은 부르지 않고 센다", async () => {
     const { r, api } = await dry([{ ...UJ(), lot_main: "산12" }]);
-    expect(api.calls).toHaveLength(0);
+    expect(api.keys()).toEqual([CANARY.lot.key]);
     expect(r.impact).toMatchObject({ noLot: 1, summary: { byVerdict: { no_rows: 1 } } });
   });
 });
 
 describe("첫 회차 — 승인 파일로만", () => {
-  it("승인 파일 없는 --apply 는 거부(쓰기 0 · 실패 기록)", async () => {
-    const db = fakeDb(tablesOf([UJ()]));
-    expect(await go(["--apply"], db, fakeApi())).toMatchObject({ wrote: 0, exitCode: EXIT_FIRST_NEEDS_APPROVAL });
+  it.each([["아무도 안 봄", () => [UJ()]], ["1행만 반영됨", () => [UJ(), EUNMA(), SEEN()]]])("승인 파일 없는 --apply 는 거부(%s · 창구 0 · 쓰기 0 · 실패 기록)", async (_n, rows) => {
+    const db = fakeDb(tablesOf(rows())), api = fakeApi();
+    expect(await go(["--apply"], db, api)).toMatchObject({ wrote: 0, exitCode: EXIT_FIRST_NEEDS_APPROVAL });
+    expect(api.calls).toHaveLength(0);
     expect(db.writes.filter((w) => !["collector_runs", "api_quota_log"].includes(w.t))).toEqual([]);
     expect(lastRun(db)).toMatchObject({ collector: PHASE, status: "failure", error_message: expect.stringMatching(/^BLDRGST_FIRST_NEEDS_APPROVAL/) });
   });
@@ -217,6 +231,19 @@ describe("첫 회차 — 승인 파일로만", () => {
     expect(await go(["--apply", `--apply-from=${path}`], db, fakeApi())).toMatchObject({ wrote: 1, exitCode: EXIT_FAILURE });
     expect(of(db, "ah-1").use_approved_checked_at).toBeNull();
   });
+  it("쓸 행이 없는 승인 파일은 성공으로 치지 않는다", async () => {
+    const { db, path } = await dry([apt("ah-1", "먼 앞날", "4115010100", "127", "4", 82, { completion: "209901" })]);
+    await expect(go(["--apply", `--apply-from=${path}`], db, fakeApi())).rejects.toThrow("쓸 행이 없는");
+    expect(lastRun(db).status).toBe("failure");
+  });
+  it("늦게 반영한 승인 파일은 더 나중에 받은 원문을 지우지 않는다(단지 값은 쓰고 수를 남긴다)", async () => {
+    const { db, path } = await dry([UJ()]);
+    db.tables.bld_register_title.push({ id: 1, q_key: "41150|10100|0|0127|0004", batch_id: "새것", fetched_at: "2027-01-01T03:00:00.000Z" });
+    expect(await go(["--apply", `--apply-from=${path}`], db, fakeApi(), new Date("2027-01-02T03:00:00Z"))).toMatchObject({ wrote: 1 });
+    expect(db.tables.bld_register_title.map((r) => r.batch_id)).toEqual(["새것"]);
+    expect(of(db, "ah-1").use_approved_on).toBe("2025-05-29");
+    expect(lastRun(db)).toMatchObject({ status: "success", error_message: expect.stringContaining("BLDRGST_NEWER_BATCH 1") });
+  });
   it("원문 파일이 승인한 것과 다르면 아무것도 안 쓴다", async () => {
     const { db, path } = await dry([UJ()]);
     writeFileSync(`${path}.raw.json`, readFileSync(`${path}.raw.json`, "utf8").replace("20250529", "20250530"));
@@ -232,7 +259,8 @@ describe("평시 --apply", () => {
     const start = structuredClone(db.tables.apartments);
     expect(await go(["--apply"], db, fakeApi())).toMatchObject({ wrote: 1 });
     expect(of(db, "ah-1").use_approved_on).toBe("2025-05-29");
-    expect(db.tables.api_quota_log).toMatchObject([{ collector: PHASE, call_count: 1 }]);
+    expect(db.tables.api_quota_log).toMatchObject([{ collector: PHASE, call_count: 2 }]); // 답을 아는 지번 + 우리 지번
+    expect(lastRun(db).error_message).toContain("BLDRGST_WROTE 확인 1 · 본 때만 0");
     const restore = readdirSync(dir).find((f) => f.startsWith("restore-"));
     expect(await main({ argv: ["--apply", `--undo=${join(dir, String(restore))}`], sb: db.client, now: NOW })).toMatchObject({ wrote: 1 });
     expect(db.tables.apartments).toEqual(start);
@@ -251,40 +279,100 @@ describe("평시 --apply", () => {
     await expect(go(["--apply", `--apply-from=${join(dir, "other.json")}`], db, fakeApi())).rejects.toThrow("impact 파일이 아닙니다");
     expect(db.tables.apartments).toEqual(wrote);
   });
-  it("차단기 — 확인이 풀리는 행이 있으면 아무것도 안 쓴다", async () => {
-    const db = fakeDb(tablesOf([UJ(), { ...GAEBONG(), use_approved_src: "bldrgst", use_approved_checked_at: "2026-01-01T00:00:00Z", use_approved_basis: { verdict: "dates_split", decisions_rev: null } }]));
+  it("확인이 풀리는 행은 그 행만 빼고 쓴다 · 명단과 표식에 남긴다 · 승인하면 쓴다", async () => {
+    const was = { ...GAEBONG(), use_approved_src: "bldrgst", use_approved_checked_at: "2026-01-01T00:00:00Z", use_approved_basis: { verdict: "dates_split", decisions_rev: null } };
+    const db = fakeDb(tablesOf([UJ(), NONE(), was, SEEN()]));
+    const r = await go(["--apply"], db, fakeApi());
+    expect(r).toMatchObject({ wrote: 2, impact: { unconfirmHeld: ["ah-3"], breaker: { tripped: false } } });
+    expect(r.impact.review.map((/** @type {any} */ x) => x.id)).toEqual(["ah-3"]);
+    expect(of(db, "ah-3")).toEqual(was);
+    expect(of(db, "ah-1").use_approved_on).toBe("2025-05-29");
+    expect(lastRun(db)).toMatchObject({ status: "success", error_message: expect.stringContaining("BLDRGST_UNCONFIRM_HELD 1(ah-3)") });
+    expect(lastRun(db).error_message).toContain("BLDRGST_WROTE 확인 1 · 본 때만 1");
+    expect(await go(["--apply", `--apply-from=${r.impactPath}`], db, fakeApi(), new Date("2026-12-31T04:00:00Z"))).toMatchObject({ wrote: 1, impact: { unconfirmHeld: [] } });
+    expect(lastRun(db).error_message).not.toContain("UNCONFIRM_HELD");
+    expect(of(db, "ah-3").use_approved_src).toBeNull();
+  });
+  it("차단기 — 새로 확인되는 행이 100을 넘으면 아무것도 안 쓴다", async () => {
+    const db = fakeDb(tablesOf([...MANY(101), ...SEENS(101)]));
     expect(await go(["--apply"], db, fakeApi())).toMatchObject({ wrote: 0, exitCode: EXIT_FAILURE });
-    expect(of(db, "ah-1").use_approved_checked_at).toBeNull();
+    expect(of(db, "ah-1000").use_approved_checked_at).toBeNull();
     expect(db.tables.bld_register_title).toEqual([]);
     expect(lastRun(db).error_message).toMatch(/^BLDRGST_BREAKER/);
   });
   it("예산에 닿으면 멈추고 다음 회차가 잇는다", async () => {
-    const db = fakeDb(tablesOf([UJ(), EUNMA(), SEEN()])), api = fakeApi();
-    expect(await go(["--apply", "--budget-calls=1"], db, api)).toMatchObject({ wrote: 1 });
-    expect(api.calls).toHaveLength(1);
-    expect(lastRun(db)).toMatchObject({ status: "success", error_message: expect.stringContaining("BLDRGST_BUDGET 1회") });
-    expect(await go(["--apply", "--budget-calls=1"], db, api, new Date("2027-01-01T03:00:00Z"))).toMatchObject({ wrote: 1 });
+    const db = fakeDb(tablesOf([UJ(), EUNMA(), ...SEENS(2)])), api = fakeApi();
+    expect(await go(["--apply", "--budget-calls=2"], db, api)).toMatchObject({ wrote: 1 });
+    expect(api.keys()).toEqual([CANARY.lot.key, "41150|10100|0|0127|0004", "11680|10600|0|0316|0000"]); // 셋째는 보내기 전에 멈춘 것
+    expect(db.tables.api_quota_log[0].call_count).toBe(2);
+    expect(lastRun(db)).toMatchObject({ status: "success", error_message: expect.stringContaining("BLDRGST_BUDGET 2회") });
+    expect(await go(["--apply", "--budget-calls=2"], db, api, new Date("2027-01-01T03:00:00Z"))).toMatchObject({ wrote: 1 });
     expect(of(db, "ah-2").use_approved_src).toBe("bldrgst");
   });
+  it.each([["HTTP 500 두 번", () => ({ ok: false, status: 500, text: async () => "" })], ["일시 코드 04 두 번", () => ({ ok: true, status: 200, text: async () => '{"response":{"header":{"resultCode":"04"},"body":{}}}' })]])("재시도도 예산에 센다 — 지번마다 %s 뒤에 답이 와도 실제 요청이 예산을 안 넘는다", async (_n, bad) => {
+    /** @type {Map<string, number>} */ const tries = new Map();
+    const fetchMock = vi.fn(async (/** @type {string} */ url) => {
+      const p = new URL(url).searchParams, key = ["sigunguCd", "bjdongCd", "platGbCd", "bun", "ji"].map((k) => p.get(k)).join("|"), n = (tries.get(key) ?? 0) + 1;
+      tries.set(key, n);
+      return n < 3 ? bad() : { ok: true, status: 200, text: async () => JSON.stringify(FX.responses[key][0]) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    fastTimers();
+    const db = fakeDb(tablesOf([UJ(), EUNMA(), ...SEENS(2)]));
+    expect(await go(["--apply", "--budget-calls=7"], db, { ...fakeApi(), callApi: molitApiCall })).toMatchObject({ wrote: 1, impact: { budgetHit: true, failed: [] } });
+    expect(fetchMock).toHaveBeenCalledTimes(7); // 답을 아는 지번 3 + 의정부 3 + 은마 1
+    expect(db.tables.api_quota_log).toMatchObject([{ call_count: 7 }]);
+  });
+  it("지번 사이에 정해 둔 간격을 둔다", async () => {
+    const waits = fastTimers(), db = fakeDb(tablesOf([UJ(), EUNMA(), ...SEENS(2)])), api = fakeApi();
+    await main({ argv: ["--apply"], sb: db.client, now: NOW, apiKey: "KEY", callApi: api.callApi, decisionsPath: dec, artifactsRoot: dir });
+    expect(api.calls).toHaveLength(3);
+    expect(waits).toEqual([REQUEST_DELAY, REQUEST_DELAY]);
+  });
+  it("답을 아는 지번이 0줄이면 실패로 끝낸다 — 전 단지에 「줄 없음」을 적지 않는다", async () => {
+    const db = fakeDb(tablesOf([UJ(), EUNMA(), ...SEENS(2)])), start = structuredClone(db.tables.apartments), api = fakeApi(), real = api.callApi;
+    api.callApi = async (/** @type {any[]} */ ...a) => { await real(...a); return structuredClone(FX.responses[EMPTY][0]); };
+    await expect(go(["--apply"], db, api)).rejects.toThrow("BLDRGST_CANARY");
+    expect(api.calls).toHaveLength(1);
+    expect(db.tables.apartments).toEqual(start);
+    expect(lastRun(db)).toMatchObject({ status: "failure", error_message: expect.stringContaining("BLDRGST_CANARY") });
+    expect(db.tables.api_quota_log).toMatchObject([{ call_count: 1 }]);
+    expect(FX.responses[CANARY.lot.key][0].response.body.items.item.length).toBeGreaterThanOrEqual(CANARY.minRows * 2);
+  });
+  it("조회가 실패한 단지는 다음 회차에 맨 뒤 — 차례가 안 왔어도 표시가 이어진다", async () => {
+    const db = fakeDb(tablesOf([UJ(), EUNMA(), GAEBONG(), ...SEENS(3)])), day = (/** @type {number} */ d) => new Date(`2027-01-0${d}T03:00:00Z`);
+    const broken = () => fakeApi((k) => { if (k.startsWith("41150")) throw new Error("fetch failed"); });
+    await go(["--apply", "--budget-calls=2"], db, broken(), day(1));
+    expect(lastRun(db).error_message).toContain("BLDRGST_RETRY_LATER 1(ah-1)");
+    const second = broken();
+    await go(["--apply", "--budget-calls=2"], db, second, day(2));
+    expect(second.keys()[1]).toBe("11680|10600|0|0316|0000");
+    expect(lastRun(db).error_message).toContain("BLDRGST_RETRY_LATER 1(ah-1)"); // 이번엔 차례가 안 왔다
+    db.tables.collector_runs.push({ collector: PHASE, started_at: day(3).toISOString(), error_message: "BLDRGST_ERROR 도중 오류" }); // 표식 없는 회차는 건너뛰고 읽는다
+    const third = fakeApi();
+    await go(["--apply"], db, third, day(4));
+    expect(third.keys().slice(1)).toEqual(["11530|10700|0|0481|0000", "41150|10100|0|0127|0004"]);
+    expect(lastRun(db).error_message).toMatch(/BLDRGST_RETRY_LATER 0(?!\()/);
+  });
   it("원문 표 쓰기가 실패한 단지는 apartments 를 안 쓴다", async () => {
-    const db = fakeDb(tablesOf([UJ(), EUNMA(), SEEN()]), { failInsert: 1 });
+    const db = fakeDb(tablesOf([UJ(), EUNMA(), ...SEENS(2)]), { failInsert: 1 });
     expect(await go(["--apply"], db, fakeApi())).toMatchObject({ wrote: 1, exitCode: EXIT_FAILURE });
     expect(of(db, "ah-1").use_approved_checked_at).toBeNull();
     expect(of(db, "ah-2").use_approved_src).toBe("bldrgst");
     expect(lastRun(db)).toMatchObject({ status: "failure", error_message: expect.stringMatching(/^BLDRGST_WRITE 실패 1/) });
   });
   it("한 단지 조회 실패는 그 단지만 빼고 실패로 알린다 — 열쇠 글자는 가린다", async () => {
-    const db = fakeDb(tablesOf([UJ(), EUNMA(), SEEN()]));
+    const db = fakeDb(tablesOf([UJ(), EUNMA(), ...SEENS(2)]));
     const r = await go(["--apply"], db, fakeApi((k) => { if (k.startsWith("41150")) throw new Error("fetch failed serviceKey=KEY"); }));
     expect(r).toMatchObject({ wrote: 1, exitCode: EXIT_FAILURE });
     expect(r.impact.failed).toEqual([{ id: "ah-1", error: "fetch failed serviceKey=***" }]);
     expect(lastRun(db).error_message).toContain("BLDRGST_FETCH_FAIL 1");
   });
   it("하루 한도 오류면 거기서 멈춘다(나머지를 부르지 않는다)", async () => {
-    const db = fakeDb(tablesOf([UJ(), EUNMA(), SEEN()]));
-    const api = fakeApi(() => { throw new KaptResultError("quota", "22", "LIMITED NUMBER OF SERVICE REQUESTS EXCEEDS ERROR."); });
+    const db = fakeDb(tablesOf([UJ(), EUNMA(), ...SEENS(2)]));
+    const api = fakeApi((k) => { if (k !== CANARY.lot.key) throw new KaptResultError("quota", "22", "LIMITED NUMBER OF SERVICE REQUESTS EXCEEDS ERROR."); });
     expect(await go(["--apply"], db, api)).toMatchObject({ wrote: 0, exitCode: EXIT_FAILURE });
-    expect(api.calls).toHaveLength(1);
+    expect(api.calls).toHaveLength(2);
     expect(lastRun(db).error_message).toMatch(/BLDRGST_STOP/);
   });
   it("판정 파일이 깨졌으면 부르기 전에 멈춘다", async () => {
@@ -296,22 +384,67 @@ describe("평시 --apply", () => {
     expect(lastRun(db).status).toBe("failure");
   });
   it("쓰는 도중 끊기면 partial — 남은 행은 다음 회차가 잇는다", async () => {
-    const db = fakeDb(tablesOf([UJ(), EUNMA(), SEEN()]), { onUpdate: () => { process.emit("SIGTERM"); } });
+    const db = fakeDb(tablesOf([UJ(), EUNMA(), ...SEENS(2)]), { onUpdate: () => { process.emit("SIGTERM"); } });
     expect(await go(["--apply"], db, fakeApi())).toMatchObject({ wrote: 1 });
     expect(of(db, "ah-2").use_approved_checked_at).toBeNull();
     expect(lastRun(db)).toMatchObject({ status: "partial", error_message: expect.stringContaining("도중 끊김") });
   });
-  it("사람 판정(active)이 더해지면 사람이 볼 것이던 단지를 바로 다시 보고 확인한다", async () => {
+  it("묻는 도중 끊기면 거기서 멈추고, 끊기기 전에 본 것도 쓰지 않는다(다음 회차가 잇는다)", async () => {
+    const db = fakeDb(tablesOf([UJ(), EUNMA(), ...SEENS(2)])), api = fakeApi((k) => { if (k.startsWith("41150")) process.emit("SIGTERM"); });
+    expect(await go(["--apply"], db, api)).toMatchObject({ wrote: 0, impact: { interrupted: true } });
+    expect(api.keys()).toEqual([CANARY.lot.key, "41150|10100|0|0127|0004"]);
+    expect(lastRun(db).status).toBe("partial");
+  });
+  it("검수로 정한 지번에 줄이 없으면 우리 지번이 다 맞아도 날짜를 안 쓴다", async () => {
+    writeFileSync(dec, JSON.stringify({ decisions: [{ apartment_id: "ah-1", q_key: EMPTY, mgm_bldrgst_pk: null, status: "active", names: [], why: "옮겨 지음", decided_at: "2026-12-31", evidence: EVIDENCE }] }));
+    const db = fakeDb(tablesOf([UJ(), SEEN()])), api = fakeApi();
+    await go(["--apply"], db, api);
+    expect(api.keys()).toEqual([CANARY.lot.key, EMPTY]);
+    expect(of(db, "ah-1")).toMatchObject({ use_approved_on: null, use_approved_src: null, use_approved_basis: { verdict: "no_rows" } });
+  });
+  it("같은 땅의 옛 건물(입주 예정보다 18개월 넘게 이른 날짜)은 쓰지 않는다", async () => {
+    const db = fakeDb(tablesOf([{ ...EUNMA(), completion: "202706" }, SEEN()]));
+    await go(["--apply"], db, fakeApi());
+    expect(of(db, "ah-2")).toMatchObject({ use_approved_on: null, use_approved_src: null, use_approved_basis: { verdict: "needs_review", why: expect.stringContaining("1979-08-30") } });
+  });
+  it("되돌리기 파일에 새로 적을 날짜가 있으면 아무것도 안 바꾼다", async () => {
+    const db = fakeDb(tablesOf([UJ(), SEEN()]));
+    await go(["--apply"], db, fakeApi());
+    const wrote = structuredClone(db.tables.apartments), file = join(dir, String(readdirSync(dir).find((f) => f.startsWith("restore-"))));
+    const j = JSON.parse(readFileSync(file, "utf8"));
+    j.rows[0].after.on = "1999-01-01";
+    writeFileSync(file, JSON.stringify(j));
+    await expect(go(["--apply", `--undo=${file}`], db, fakeApi())).rejects.toThrow("날짜를 새로 적는 줄");
+    expect(db.tables.apartments).toEqual(wrote);
+  });
+  it("검수 판정(active)이 더해지면 검수할 것이던 단지를 바로 다시 보고 확인한다", async () => {
     const a = { ...UJ(), units: 200, use_approved_checked_at: "2026-12-30T00:00:00Z", use_approved_basis: { verdict: "needs_review", decisions_rev: null } };
     const db = fakeDb(tablesOf([a]));
     expect(await go(["--apply"], db, fakeApi())).toMatchObject({ wrote: 0 });
-    writeFileSync(dec, JSON.stringify({ decisions: [{ apartment_id: "ah-1", q_key: "41150|10100|0|0127|0004", status: "active", names: [], why: "세대 수는 우리 쪽이 틀림", decided_at: "2026-12-31" }] }));
+    const decide = (/** @type {any[]} */ evidence) => writeFileSync(dec, JSON.stringify({ decisions: [{ apartment_id: "ah-1", q_key: "41150|10100|0|0127|0004", status: "active", names: [], why: "세대 수는 우리 쪽이 틀림", decided_at: "2026-12-31", evidence }] }));
+    decide(EVIDENCE.slice(0, 1)); // 근거가 하나뿐이면 무시하고 표식에 남긴다
+    expect(await go(["--apply"], db, fakeApi())).toMatchObject({ wrote: 0 });
+    expect(lastRun(db).error_message).toContain("BLDRGST_DECISION_IGNORED 1");
+    decide(EVIDENCE);
     expect(await go(["--apply"], db, fakeApi())).toMatchObject({ wrote: 1 });
     expect(of(db, "ah-1")).toMatchObject({ use_approved_on: "2025-05-29", use_approved_basis: { decided: true } });
   });
 });
 
 describe("쓰기 함수", () => {
+  it("열쇠는 날것과 주소에 실린 꼴을 둘 다 가린다", () => {
+    const key = "aB+c/d==";
+    expect(maskKey(new Error(`fetch failed ?serviceKey=${encodeURIComponent(key)}&x=1 / ${key}`), key)).toBe("fetch failed ?serviceKey=***&x=1 / ***");
+    expect(maskKey("그대로", "")).toBe("그대로");
+  });
+  it("같은 지번에 더 나중에 받은 batch 가 있으면 손대지 않는다 — 같은 때 받은 것·다른 지번은 해당 없음", async () => {
+    const at = (/** @type {string} */ fetched_at) => rows("new").map((r) => ({ ...r, fetched_at }));
+    const db = fakeDb({ bld_register_title: [...old().map((r) => ({ ...r, fetched_at: "2027-01-02T00:00:00.000Z" })), { q_key: "먼 지번", batch_id: "x", fetched_at: "2099-01-01T00:00:00.000Z" }] });
+    expect(await writeTitleBatch(db.client, /** @type {any} */ (at("2027-01-01T00:00:00.000Z")))).toBe(NEWER_BATCH);
+    expect(batches(db)).toEqual(["old", "old", "old"]);
+    expect(await writeTitleBatch(db.client, /** @type {any} */ (at("2027-01-02T00:00:00.000Z")))).toBeNull();
+    expect(batches(db)).toEqual(["new", "new", "new"]);
+  });
   const rows = (/** @type {string} */ b, n = 3) => Array.from({ length: n }, (_, i) => /** @type {any} */ ({ q_key: "K", batch_id: b, row_no: i + 1, batch_rows: n }));
   const old = () => [...rows("old"), { q_key: "다른 지번", batch_id: "old", row_no: 1, batch_rows: 1 }];
   const batches = (/** @type {ReturnType<typeof fakeDb>} */ db) => db.tables.bld_register_title.filter((r) => r.q_key === "K").map((r) => r.batch_id);

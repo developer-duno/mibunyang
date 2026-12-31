@@ -662,6 +662,27 @@ describe("K-apt 실제 호출 간격 — 가상 시계", () => {
   });
 });
 
+describe("molitApiCall — onRequest(나가는 요청마다)", () => {
+  const BASE = "https://apis.data.go.kr/1613000/BldRgstHubService";
+  const body = (/** @type {string} */ code) => ({ response: { header: { resultCode: code }, body: { totalCount: 0 } } });
+  beforeEach(() => { mockFetch.mockReset(); vi.spyOn(globalThis, "setTimeout").mockImplementation(/** @type {any} */ ((/** @type {() => void} */ fn) => { queueMicrotask(fn); return 0; })); });
+  afterEach(() => { vi.restoreAllMocks(); });
+  it("HTTP 재시도·끊김 재시도·일시 코드 재시도를 모두 센다", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 500 }).mockRejectedValueOnce(new Error("fetch failed")).mockResolvedValueOnce(jsonRes(body("04"))).mockResolvedValueOnce(jsonRes(body("00")));
+    const onRequest = vi.fn();
+    await molitApiCall("t", BASE, "getBrTitleInfo", {}, "k", { onRequest });
+    expect(mockFetch).toHaveBeenCalledTimes(4);
+    expect(onRequest).toHaveBeenCalledTimes(4);
+  });
+  it("onRequest 가 던지면 보내지 않고 그 오류를 그대로 던진다(재시도 없음)", async () => {
+    mockFetch.mockResolvedValue({ ok: false, status: 500 });
+    let n = 0;
+    await expect(molitApiCall("t", BASE, "getBrTitleInfo", {}, "k", { onRequest: () => { if (++n > 1) throw new Error("예산 끝"); } })).rejects.toThrow("예산 끝");
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(n).toBe(2);
+  });
+});
+
 // 2026-12-23: kaptdaCnt 가 겹치는 면적 구간의 합이라 부풀어 온다 — 세 수집기가 같은 규칙으로 고른다
 describe("pickHouseholds — kaptdaCnt·hoCnt 로 세대수 고르기", () => {
   /** @type {Array<[string, any, number | null]>} */
