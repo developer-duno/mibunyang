@@ -38,6 +38,8 @@ const SITE_REFUSED = /** @type {Array<[string, string]>} */ ([
   ["eais.go.kr", "건축물대장 자신"], ["hub.go.kr", "건축물대장 자신"], ["data.go.kr", "건축물대장 자신"], ["gov.kr", "건축물대장 자신"],
   ["land.naver.com", "naver_complex 로 적는다"], ["rt.molit.go.kr", "molit_trade 로 적는다"], ["applyhome.co.kr", "applyhome 으로 적는다"],
 ]);
+/** 이름으로 적은 출처가 있는 곳 — 그 도메인을 `site:` 로 또 적어도 하나로 센다. */
+const SOURCE_PLACE = /** @type {Record<string, string>} */ ({ naver_complex: "naver.com", molit_trade: "molit.go.kr" });
 /** 판정 여섯 값(설계서 §3-2). */
 export const VERDICTS = /** @type {const} */ (["ok", "no_rows", "no_apt_rows", "other_building", "needs_review", "dates_split"]);
 
@@ -51,7 +53,7 @@ export const VERDICTS = /** @type {const} */ (["ok", "no_rows", "no_apt_rows", "
  */
 /**
  * @typedef {{ verdict: Verdict; use_approved_on: string | null; why: string | null; bld_nm: string | null; name_sim: number | null; units_sum: number; dong_count: number;
- *   our_units: number | null; date_min: string | null; date_max: string | null; date_kinds: number; decided: boolean }} Judgement
+ *   our_units: number | null; date_min: string | null; date_max: string | null; date_kinds: number; mgm_bldrgst_pks: string[]; decided: boolean }} Judgement
  */
 /**
  * @typedef {{ apartment_id: string; q_key: string | null; mgm_bldrgst_pk: string | null; status: "active" | "rejected" | "ignored"; names: string[]; why: string; decided_at: string; evidence: Array<{ source: string; value: string; seen_on: string }> }} BldDecision
@@ -122,7 +124,7 @@ export function nameSimilarity(ours, theirs) {
   return best;
 }
 
-/** 앞 글자에 붙은 로마 숫자 — 「SKVIEWII」·「294II」. 낱글자(I·V·X)는 상표 글자와 못 가려 안 읽는다. */
+/** 앞 글자에 붙은 로마 숫자 — 「SKVIEWII」·「294II」. 한계: 붙은 영문 I·IV·V·VI·IX·X 는 「MTV」 같은 상표 글자와 못 가려 안 읽는다(「294IV」 ↔ 「294」 는 같은 것으로 본다). */
 const GLUED_ROMAN_RE = /(?<![IVX])(VIII|VII|III|II)(?![A-Z0-9])/g;
 const GLUED_ROMAN = /** @type {Record<string, string>} */ ({ II: "2", III: "3", VII: "7", VIII: "8" });
 
@@ -149,11 +151,12 @@ const sameSet = (a, b) => a.size === b.size && [...a].every((v) => b.has(v));
  * 이름은 닮았는데 차수·단지·블록 표시가 서로 다른가(한쪽에만 있는 것도 다른 것이다) — 「데시앙2차」 ↔ 「데시앙」 · Ⅰ ↔ Ⅱ · 「2차 1단지」 ↔ 「1차 1단지」 · A블록 ↔ B블록.
  * 로마 숫자 Ⅰ 하나만 있고 상대에 차수가 없는 것은 같은 것으로 본다(첫 단지는 대장에 차수를 안 적는 일이 흔하다 — 의정부역 파밀리에Ⅰ). Ⅱ 부터는 다르다.
  * 블록이 한쪽에만 있는 것은 차수나 단지 번호가 서로 맞으면 같은 것으로 본다(대장은 택지 블록을 흔히 뗀다 — 「디센트 H2BL(2단지)」 ↔ 「디센트 2단지」).
+ * 대장 이름의 「(2차)」는 괄호를 풀어 차수로 센다 — 대장에는 모집 회차가 없다. 그래서 우리 「X(2차)」 ↔ 대장 「X(2차)」 도 검수로 간다(우리 것은 모집 회차라 몇 차 건물인지 모른다).
  * 한계: 「차·단지·블록」 없이 숫자만 붙은 이름(래미안1 ↔ 래미안2)과 구역 번호는 못 본다.
  * @param {unknown} ours @param {unknown} theirs
  */
 export function phaseDoubt(ours, theirs) {
-  const a = phaseMarks(ours), b = phaseMarks(theirs);
+  const a = phaseMarks(ours), b = phaseMarks(String(theirs ?? "").replace(/[(（]\s*(\d+\s*차)\s*[)）]/g, " $1 "));
   const chaSame = sameSet(a.cha, b.cha) || (a.romanOneOnly && b.cha.size === 0) || (b.romanOneOnly && a.cha.size === 0);
   const numbered = a.cha.size + a.dan.size > 0 && b.cha.size + b.dan.size > 0;
   const blockSame = sameSet(a.block, b.block) || (numbered && (a.block.size === 0 || b.block.size === 0));
@@ -189,7 +192,7 @@ export function judgeTitles(rows, { name, units, todayKst, completion = null, ke
   const out = (verdict, why = null) => ({
     verdict, use_approved_on: verdict === "ok" ? kinds[0] : null, why, bld_nm: scored?.n ?? null, name_sim: scored ? Number(scored.s.toFixed(3)) : null,
     units_sum: unitsSum, dong_count: picked.length, our_units: units, date_min: kinds[0] ?? null, date_max: kinds.at(-1) ?? null, date_kinds: kinds.length,
-    decided: active != null || rejectedLot || rejectedPks.size > 0,
+    mgm_bldrgst_pks: picked.flatMap((t) => t.mgm_bldrgst_pk ?? []), decided: active != null || rejectedLot || rejectedPks.size > 0,
   });
   if (!rows.length) return out("no_rows");
   if (rejectedLot && !active) return out("other_building", "검수 판정 — 남의 건물");
@@ -277,14 +280,14 @@ export function govlistLot(apt, address, emdCodes) {
 
 // ── 검수 판정 파일 ───────────────────────────────────────────────────────
 
-/** 근거 출처 이름을 세기 좋은 꼴로(`site:` 는 소문자 · `www.` 뗌). 목록 밖이거나 건축물대장 자신이면 던진다. @param {string} source @param {string} at */
+/** 근거 출처가 있는 곳 — `site:` 는 등록 도메인까지만(`m.`·`www.` 같은 앞머리는 같은 곳). 목록 밖이거나 건축물대장 자신이면 던진다. @param {string} source @param {string} at */
 function evidenceSource(source, at) {
-  if (EVIDENCE_SOURCES.includes(source)) return source;
-  const host = /^site:(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})$/.exec(source.toLowerCase())?.[1];
+  if (EVIDENCE_SOURCES.includes(source)) return SOURCE_PLACE[source] ?? source;
+  const host = /^site:((?:[a-z0-9-]+\.)+[a-z]{2,})$/.exec(source.toLowerCase())?.[1];
   if (!host) throw new Error(`${at}: evidence 의 source 는 ${EVIDENCE_SOURCES.join("|")}|site:<도메인> 가운데 하나여야 합니다(「${source}」)`);
   const refused = SITE_REFUSED.find(([d]) => host === d || host.endsWith(`.${d}`));
   if (refused) throw new Error(`${at}: evidence 의 source 로 「${source}」를 쓸 수 없습니다 — ${refused[1]}`);
-  return `site:${host}`;
+  return /[^.]+\.(?:(?:co|go|or|ne|re|pe|ac)\.kr|[a-z]+)$/.exec(host)?.[0] ?? host;
 }
 
 /**

@@ -113,12 +113,13 @@ describe("게이트 ② — 이름은 닮았는데 차수·단지·블록이 다
   it.each([
     ["사송더샵데시앙2차", "사송더샵데시앙"], ["사송더샵데시앙", "사송더샵데시앙 2차"], ["의정부역 파밀리에Ⅱ", "의정부역 파밀리에Ⅰ"], ["센텀파크 II", "센텀파크 I"], ["센텀파크Ⅱ", "센텀파크"], ["사송더샵데시앙2차", "사송더샵데시앙Ⅰ"],
     ["테넌바움294Ⅱ", "테넌바움294"], ["테넌바움294Ⅱ", "테넌바움294Ⅰ"], ["운서SKVIEWⅡ", "운서SKVIEWⅠ"], ["운서SKVIEW", "운서SKVIEWⅡ"], ["테넌바움294Ⅳ", "테넌바움294"], ["운서SKVIEWⅠ", "운서SKVIEWⅤ"], ["운서SKVIEWⅠ", "운서SKVIEWII"], ["데시앙(새나루마을 2차)", "데시앙"],
+    ["의정부역 파밀리에", "의정부역 파밀리에(2차)"], ["의정부역 파밀리에", "의정부역 파밀리에（ 2차 ）"], ["의정부역 파밀리에(2차)", "의정부역 파밀리에(2차)"],
     ["푸르지오 2차 1단지", "푸르지오 1차 1단지"], ["푸르지오 2단지", "푸르지오"], ["호반써밋 B블록", "호반써밋 A블록"], ["호반써밋 A2BL", "호반써밋"],
   ])("%s ↔ %s → needs_review(세대 수가 같아도)", (ours, theirs) => {
     expect(nameSimilarity(ours, theirs)).toBeGreaterThanOrEqual(NAME_MIN_SIM);
     expect(judgeTitles([row({ bldNm: theirs })], { ...uj, name: ours })).toMatchObject({ verdict: "needs_review", use_approved_on: null, why: "이름은 닮았으나 차수·단지·블록 표시가 다름" });
   });
-  it.each([["의정부역 파밀리에Ⅰ", "의정부역 파밀리에"], ["의정부역 파밀리에", "의정부역 파밀리에Ⅰ"], ["테넌바움294Ⅰ", "테넌바움294"], ["테넌바움294Ⅱ", "테넌바움294II"], ["더샵 데시앙(2차)", "더샵 데시앙"], ["더샵 데시앙 ( 12차 )", "더샵 데시앙"], ["현대 아이파크 무순위 2차", "현대 아이파크"], ["호반써밋 A02BL", "호반써밋 A2BL"], ["넥스티엘Ⅱ", "넥스티엘2차"], ["힐스테이트 2차", "힐스테이트 2차아파트"], ["용인 경남아너스빌 디센트 H2BL(2단지)", "용인 경남아너스빌 디센트 2단지"], ["현대 아이파크 3회차", "현대 아이파크"]])("%s ↔ %s → 같은 것", (ours, theirs) => {
+  it.each([["의정부역 파밀리에Ⅰ", "의정부역 파밀리에"], ["의정부역 파밀리에", "의정부역 파밀리에Ⅰ"], ["테넌바움294Ⅰ", "테넌바움294"], ["테넌바움294Ⅱ", "테넌바움294II"], ["더샵 데시앙(2차)", "더샵 데시앙"], ["더샵 데시앙 ( 12차 )", "더샵 데시앙"], ["더샵 데시앙 2차", "더샵 데시앙(2차)"], ["하와이타운(HAWAIITAUN)", "하와이타운"], ["테넌바움294XIII", "테넌바움294"], ["현대 아이파크 무순위 2차", "현대 아이파크"], ["호반써밋 A02BL", "호반써밋 A2BL"], ["넥스티엘Ⅱ", "넥스티엘2차"], ["힐스테이트 2차", "힐스테이트 2차아파트"], ["용인 경남아너스빌 디센트 H2BL(2단지)", "용인 경남아너스빌 디센트 2단지"], ["현대 아이파크 3회차", "현대 아이파크"]])("%s ↔ %s → 같은 것", (ours, theirs) => {
     expect(phaseDoubt(ours, theirs)).toBe(false);
     expect(judgeTitles([row({ bldNm: theirs })], { ...uj, name: ours }).verdict).toBe("ok");
   });
@@ -249,6 +250,15 @@ describe("검수 판정 파일", () => {
     expect(read({ ...base, evidence: [naver] }, { ...base, q_key: SSANGYONG }).map((d) => d.status)).toEqual(["ignored", "active"]);
     // ignored 는 파일에 못 적는다
     expect(() => read({ ...base, status: "ignored" })).toThrow(/status/);
+  });
+  it.each([
+    [["naver_complex", "site:naver.com"], 1], [["naver_complex", "site:m.naver.com"], 1], [["molit_trade", "site:www.molit.go.kr"], 1], [["site:m.hogangnono.com", "site:hogangnono.com"], 1], [["site:m.apt2.co.kr", "site:www.apt2.co.kr"], 1],
+    [["naver_complex", "molit_trade"], 2], [["site:hogangnono.com", "site:asil.kr"], 2], [["site:apt2.co.kr", "site:r114.co.kr"], 2], [["site:gg.go.kr", "site:evileais.go.kr"], 2],
+  ])("근거는 곳으로 센다 — %j → %i곳", (sources, n) => {
+    /** @type {string[]} */ const warned = [];
+    const [d] = parseBldDecisions({ decisions: [{ ...base, evidence: sources.map((source) => ({ ...EV, source })) }] }, T, (m) => warned.push(m));
+    expect(d.status).toBe(n < 2 ? "ignored" : "active");
+    expect(warned).toEqual(n < 2 ? [expect.stringContaining(`근거 출처가 ${n}곳`)] : []);
   });
   it("active — 이름·세대 게이트를 건너지만 날짜 게이트는 그대로", () => {
     const [d] = parse(base);

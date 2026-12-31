@@ -430,14 +430,18 @@ describe("평시 --apply", () => {
   });
   it("되돌리기 파일이 확인 출처만 새로 적어도 아무것도 안 바꾼다 — 승인해 푼 날짜 갈림을 되돌리는 것은 된다", async () => {
     const none = { on: null, src: null, checked_at: null, basis: null }, file = join(dir, "restore-hand.json");
-    const undo = async (/** @type {any} */ a, /** @type {any} */ after) => {
+    const seen = { ...none, checked_at: "2026-12-30T00:00:00Z", basis: { verdict: "needs_review" } };
+    const undo = async (/** @type {any} */ a, /** @type {any} */ after, /** @type {any} */ before = none) => {
       const db = fakeDb(tablesOf([a])), start = structuredClone(db.tables.apartments);
-      writeFileSync(file, JSON.stringify({ kind: "bldrgst-restore", rows: [{ id: a.id, before: none, after }] }));
+      writeFileSync(file, JSON.stringify({ kind: "bldrgst-restore", rows: [{ id: a.id, before, after }] }));
       const r = await go(["--apply", `--undo=${file}`], db, fakeApi()).catch((e) => e.message);
       return { r, same: JSON.stringify(start) === JSON.stringify(db.tables.apartments), src: of(db, a.id).use_approved_src };
     };
     for (const basis of [null, {}, { verdict: "ok" }]) expect(await undo(UJ(), { ...none, src: "bldrgst", basis })).toMatchObject({ r: expect.stringContaining("확인 출처를 적는 줄"), same: true });
-    expect(await undo(EUNMA(), { ...none, src: "bldrgst", checked_at: "2026-01-01T00:00:00Z", basis: { verdict: "dates_split" } })).toMatchObject({ r: { wrote: 1 }, src: "bldrgst" });
+    const split = { ...none, src: "bldrgst", checked_at: "2026-01-01T00:00:00Z", basis: { verdict: "dates_split" } };
+    // 본 적 없는 행은 날짜 갈림이라고 적어 와도(근거 칸을 꾸며도) 안 받는다
+    for (const before of [none, { ...none, basis: { verdict: "needs_review" } }]) expect(await undo(UJ(), split, before)).toMatchObject({ r: expect.stringContaining("확인 출처를 적는 줄"), same: true });
+    expect(await undo({ ...EUNMA(), use_approved_checked_at: seen.checked_at, use_approved_basis: seen.basis }, split, seen)).toMatchObject({ r: { wrote: 1 }, src: "bldrgst" });
   });
   it("이미 적힌 날짜와 어긋나는 검수 판정을 표식으로 알린다 — 다른 지번의 거부와 같은 지번의 확정은 어긋남이 아니다", async () => {
     const dated = (/** @type {string} */ id) => ({ ...UJ(), id, use_approved_on: "2025-05-29", use_approved_src: "bldrgst", use_approved_checked_at: "2026-12-30T00:00:00Z", use_approved_basis: { verdict: "ok", q_key: "41150|10100|0|0127|0004" } });
@@ -448,6 +452,18 @@ describe("평시 --apply", () => {
     expect((await go(["--apply"], db, fakeApi())).impact).toMatchObject({ rejectedButDated: ["ah-2"], activeButDated: ["ah-4", "ah-5"] });
     expect(lastRun(db).error_message).toMatch(/BLDRGST_REJECTED_BUT_DATED 1 · BLDRGST_ACTIVE_BUT_DATED 2/);
     expect(db.tables.apartments).toEqual(start);
+  });
+  it("대장 번호로 정한 건물이 적힌 날짜의 건물과 다르면 알린다 — 그 건물에서 온 날짜면 조용하다", async () => {
+    const here = "41150|10100|0|0127|0004", mine = "1000000000000005742340";
+    const d = (/** @type {string} */ id, /** @type {string | null} */ q_key, /** @type {string} */ mgm_bldrgst_pk) => ({ apartment_id: id, q_key, mgm_bldrgst_pk, status: "active", why: "맞대어 봄", decided_at: "2026-12-31", evidence: EVIDENCE });
+    const db = fakeDb(tablesOf([...["ah-1", "ah-2", "ah-3", "ah-4"].map((id) => ({ ...UJ(), id })), ...SEENS(4)]));
+    writeFileSync(dec, JSON.stringify({ decisions: [d("ah-4", null, mine)] })); // 대장 번호만 적은 판정으로 저장
+    expect(await go(["--apply"], db, fakeApi())).toMatchObject({ wrote: 4, impact: { activeButDated: [] } });
+    expect(of(db, "ah-1").use_approved_basis.mgm_bldrgst_pks).toEqual([mine]);
+    writeFileSync(dec, JSON.stringify({ decisions: [d("ah-1", here, "999"), d("ah-2", here, mine), d("ah-3", null, "999"), d("ah-4", null, mine)] }));
+    const next = await go(["--apply"], db, fakeApi(), new Date("2027-01-01T03:00:00Z"));
+    expect(next.impact.activeButDated).toEqual(["ah-1", "ah-3"]);
+    expect(lastRun(db).error_message).toContain("BLDRGST_ACTIVE_BUT_DATED 2");
   });
   it("근거가 모자란 검수 판정이 다른 지번을 가리키면 우리 지번이 다 맞아도 날짜를 안 쓴다 — 근거를 채우면 정한 지번으로", async () => {
     const lot = "41550|25026|0|0898|0000", decide = (/** @type {any[]} */ evidence) => writeFileSync(dec, JSON.stringify({ decisions: [{ apartment_id: "ah-1", q_key: lot, status: "active", why: "옮겨 지음", decided_at: "2026-12-31", evidence }] }));

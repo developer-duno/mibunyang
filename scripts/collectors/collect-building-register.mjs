@@ -378,8 +378,9 @@ async function run(args, deps, { now, apiKey, rpt, sb, markers, state, finish })
   const unconfirmHeld = approved ? [] : plan.filter((r) => r.action === "write_unconfirm").map((r) => r.id);
   // 이미 날짜가 적힌 단지에 「남의 건물」 판정이 더해졌다 — 수집기는 적힌 날짜를 안 바꾸므로 검수 뒤 `--undo` 로 푼다
   const rejectedButDated = apts.filter((a) => a.use_approved_on != null && (decisions.get(a.id) ?? []).some((d) => d.status === "rejected" && (d.q_key == null || d.q_key === a.use_approved_basis?.q_key))).map((a) => a.id);
-  // 날짜는 이미 적혔는데 검수로 정한 지번(근거가 모자란 것도)은 다른 곳이다 — 저절로 안 바뀌므로 같은 길로 푼다
-  const activeButDated = apts.filter((a) => a.use_approved_on != null && (decisions.get(a.id) ?? []).some((d) => d.status !== "rejected" && d.q_key != null && d.q_key !== a.use_approved_basis?.q_key)).map((a) => a.id);
+  // 날짜는 이미 적혔는데 검수로 정한 지번이나 대장 번호(근거가 모자란 것도)는 다른 건물이다 — 저절로 안 바뀌므로 같은 길로 푼다
+  const activeButDated = apts.filter((a) => a.use_approved_on != null && (decisions.get(a.id) ?? []).some((d) => d.status !== "rejected"
+    && ((d.q_key != null && d.q_key !== a.use_approved_basis?.q_key) || (d.mgm_bldrgst_pk != null && !a.use_approved_basis?.mgm_bldrgst_pks?.includes(d.mgm_bldrgst_pk))))).map((a) => a.id);
   const rawText = JSON.stringify([...lots.values()]);
   const impact = {
     kind: "bldrgst-impact", generatedAt: runNow.toISOString(), phase: PHASE, mode: args.dryRun ? "dry-run" : "apply", externalCalls: state.calls, targets: { total: targets.length, seen: plan.length, ...(picked?.counts ?? {}) },
@@ -478,8 +479,8 @@ async function undoRun(path, { sb, rpt, markers, finish }) {
   // 수집기는 날짜가 빈칸인 행만 고치므로 역계획에 날짜가 있을 수 없다 — 있으면 손댄 파일이거나 다른 파일이다
   const dated = j.rows.filter((/** @type {any} */ r) => r.after?.on != null);
   if (dated.length) throw new Error(`--undo: 날짜를 새로 적는 줄이 ${dated.length}개 있습니다(${dated[0].id}) — 되돌리기는 날짜를 비우기만 합니다`);
-  // 「확인됨」 표시(출처)를 되살리는 것은 날짜가 갈려 확인만 됐던 행(승인해 푼 것을 되돌릴 때)뿐이다
-  const claims = j.rows.filter((/** @type {any} */ r) => r.after?.src != null && r.after.basis?.verdict !== "dates_split");
+  // 「확인됨」 표시(출처)를 되살리는 것은 날짜가 갈려 확인만 됐던 행뿐이다 — 수집기가 쓴 줄이면 before 에 본 때가 있다(없으면 본 적 없는 행)
+  const claims = j.rows.filter((/** @type {any} */ r) => r.after?.src != null && (r.after.basis?.verdict !== "dates_split" || r.before?.checked_at == null));
   if (claims.length) throw new Error(`--undo: 확인 출처를 적는 줄이 ${claims.length}개 있습니다(${claims[0].id}) — 되돌리기는 확인을 만들지 않습니다`);
   let ok = 0, race = 0, fail = 0;
   for (const r of j.rows) {
