@@ -602,9 +602,11 @@ describe("상수 무결성", () => {
  * 세션719: 미분양 사실 굽기가 읽는 세 표는 `facts` 로 — 기본값은 「0행이면 굽지 않는다」에 걸리지 않을 만큼의 한 행씩.
  * @param {Array<Record<string, any>>} rows
  * @param {Array<Record<string, any>>} [aptRows]
+ * 행 수(`count: "exact", head: true`)는 가진 행 그대로 — `counts` 로 표마다 덮어쓴다(읽은 것이 모자란 상황).
  * @param {{ applyhome_events?: any[], regions?: any[], unsold_history?: any[] }} [facts]
+ * @param {Record<string, number | null>} [counts]
  */
-function makeFlatClient(rows, aptRows = [], facts = {}) {
+function makeFlatClient(rows, aptRows = [], facts = {}, counts = {}) {
   /** @type {Record<string, any[]>} */
   const factRows = {
     applyhome_events: [{ id: 1, apartment_id: "zz", house_manage_no: "2024900001", raw_response: [] }],
@@ -619,14 +621,21 @@ function makeFlatClient(rows, aptRows = [], facts = {}) {
   /**
    * @param {Array<Record<string, any>>} src
    * @param {{ orders: any[], limits: any[], gts: any[] }} calls
+   * @param {number | null} [total]
    */
-  const makeSelect = (src, calls) => {
+  const makeSelect = (src, calls, total = src.length) => {
     /** @param {string | null} afterId */
     const page = (afterId) => {
       const start = afterId == null ? 0 : src.findIndex((r) => r.id === afterId) + 1;
       return { data: src.slice(start, start + PAGE), error: null };
     };
-    return vi.fn((/** @type {string} */ _cols) => ({
+    return vi.fn((/** @type {string} */ _cols, /** @type {any} */ opts) => opts?.head ? {
+      gte(/** @type {string} */ col, /** @type {any} */ from) {
+        countGtes.push([col, from]);
+        return this;
+      },
+      then: (/** @type {any} */ res, /** @type {any} */ rej) => Promise.resolve({ data: null, count: total, error: null }).then(res, rej),
+    } : ({
       /** 가짜는 거르지 않는다 — 어느 칸을 어디부터 달라고 했는지만 적는다 */
       gte(/** @type {string} */ col, /** @type {any} */ from) {
         gtes.push([col, from]);
@@ -652,17 +661,19 @@ function makeFlatClient(rows, aptRows = [], facts = {}) {
   };
   /** @type {any[]} */
   const gtes = [];
+  /** @type {any[]} */
+  const countGtes = [];
   const calls = { orders: [], limits: [], gts: [] };
   const aptCalls = { orders: [], limits: [], gts: [] };
   const selectMock = makeSelect(rows, calls);
   const aptSelects = makeSelect(aptRows, aptCalls);
   const factSelects = Object.fromEntries(
-    Object.entries(factRows).map(([t, r]) => [t, makeSelect(r, { orders: [], limits: [], gts: [] })]),
+    Object.entries(factRows).map(([t, r]) => [t, makeSelect(r, { orders: [], limits: [], gts: [] }, t in counts ? counts[t] : r.length)]),
   );
   const fromMock = vi.fn((/** @type {string} */ table) => ({
     select: table === "apartments" ? aptSelects : (factSelects[table] ?? selectMock),
   }));
-  return { client: { from: fromMock }, fromMock, selectMock, calls, aptSelects, aptCalls, gtes };
+  return { client: { from: fromMock }, fromMock, selectMock, calls, aptSelects, aptCalls, gtes, countGtes };
 }
 
 describe("supabaseOnlyMode", () => {
@@ -825,6 +836,7 @@ describe("supabaseOnlyMode", () => {
     });
     expect(list[1]).toMatchObject({ unsold: 72, unsoldRate: 5, unsoldSource: "applyhome", unsoldRecord: "fact" });
     expect(flat.gtes).toEqual([["base_month", expect.stringMatching(/^20\d{4}$/)], ["base_month", expect.stringMatching(/^20\d{4}$/)]]);
+    expect(flat.countGtes).toEqual([flat.gtes[0]]); // 행 수도 같은 조건으로 센다
   });
 
   it.each(["applyhome_events", "regions"])("세션719: %s 가 0행이면 아무 파일도 쓰지 않고 exit 1", async (table) => {
@@ -836,7 +848,46 @@ describe("supabaseOnlyMode", () => {
       throw new Error("exit called");
     });
     await expect(supabaseOnlyMode()).rejects.toThrow("exit called");
-    expect(exitSpy).toHaveBeenCalledWith(1);
+    // 장수 가드(저장본보다 적음)의 exit(1) 이 먼저 찍힌다 — 마지막 호출이 이 멈춤이다
+    expect(exitSpy).toHaveBeenLastCalledWith(1);
+    expect(writeFileSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(["applyhome_events", "regions", "unsold_history"])(
+    "세션719: %s 를 일부만 읽었으면 표 이름과 두 수를 적고 exit 1 — 파일은 안 쓴다",
+    async (table) => {
+      process.env.SUPABASE_URL = "https://test.supabase.co";
+      process.env.SUPABASE_ANON_KEY = "test-anon";
+      const mockRows = Array.from({ length: 1565 }, (_, i) => ({ id: `ah-${i}`, name: `단지${i}`, region: "서울" }));
+      const facts = { [table]: Array.from({ length: 3 }, (_, i) => ({ id: i + 1, region: "서울", gu: null, regional_unsold: 7, recorded_at: "2026-12-05", base_month: "202610" })) };
+      mockCreateClient.mockReturnValue(makeFlatClient(mockRows, [], facts, { [table]: 4 }).client);
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+      const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("exit called");
+      });
+      await expect(supabaseOnlyMode()).rejects.toThrow("exit called");
+      expect(exitSpy).toHaveBeenLastCalledWith(1);
+      expect([...errors.mock.calls, ...logs.mock.calls].flat().join("\n")).toContain(`${table} 3/4행`);
+      expect(writeFileSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it("세션719: 읽는 사이 행이 늘어 센 수보다 많이 읽었으면 그대로 굽는다", async () => {
+    process.env.SUPABASE_URL = "https://test.supabase.co";
+    process.env.SUPABASE_ANON_KEY = "test-anon";
+    const mockRows = Array.from({ length: 1565 }, (_, i) => ({ id: `ah-${i}`, name: `단지${i}`, region: "서울" }));
+    mockCreateClient.mockReturnValue(makeFlatClient(mockRows, [], {}, { regions: 1 }).client);
+    await supabaseOnlyMode();
+    expect(writeFileSpy).toHaveBeenCalled();
+  });
+
+  it("세션719: 행 수를 못 세면 굽지 않는다", async () => {
+    process.env.SUPABASE_URL = "https://test.supabase.co";
+    process.env.SUPABASE_ANON_KEY = "test-anon";
+    const mockRows = Array.from({ length: 1565 }, (_, i) => ({ id: `ah-${i}`, name: `단지${i}`, region: "서울" }));
+    mockCreateClient.mockReturnValue(makeFlatClient(mockRows, [], {}, { regions: null }).client);
+    await expect(supabaseOnlyMode()).rejects.toThrow("regions 행 수 조회 실패");
     expect(writeFileSpy).not.toHaveBeenCalled();
   });
 

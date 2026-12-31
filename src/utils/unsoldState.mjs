@@ -102,7 +102,6 @@ function dashList(s) {
  *   scoreInfo   점수 탭 미분양률 info(`scoreRisk.ts`) — null 이면 기존 숫자 경로(listedZero = 0%)
  *   scoreDetail 점수 탭 미분양률 detail(`scoreRisk.ts`) — 점수는 그대로 「모름 40」(👤 Q3)
  *   admin       관리자 점수 분해표의 「미분양 상태」 한 줄
- * 편차 막대 끝 글자(「비공개」)는 막대 줄의 말(「미수집」 자리)이라 `UNSOLD_DEVIATION_HIDDEN_TEXT` 로 따로 둔다.
  * @type {Readonly<Record<UnsoldState, UnsoldStateLabels>>}
  */
 export const UNSOLD_STATE_LABEL = Object.freeze({
@@ -131,9 +130,6 @@ export const UNSOLD_STATE_LABEL = Object.freeze({
     admin: () => "모름",
   },
 });
-
-/** 편차 막대 「미분양」 줄 끝 글자 — 비공개 등재면 「미수집」 대신(👤 11/04 「'비공개'로」). */
-export const UNSOLD_DEVIATION_HIDDEN_TEXT = "비공개";
 
 /**
  * 상세 「미분양 세대」 값 — 화면 `FIELD_META.unsold.fmt`(`fieldMeta.ts`)와 정적 장(`aptStaticBody.mjs` unsoldFieldText)이 같이 부른다.

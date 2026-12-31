@@ -1187,16 +1187,40 @@ export async function supabaseOnlyMode() {
   // 추정한 미분양 수를 지우고 근거 칸을 붙인다(세션719 👤 12-31) — 기준월 확인은 추정값이 남아 있을 때 먼저 한다.
   const now = new Date();
   log("applyhome_events · regions · unsold_history SELECT...");
+  /**
+   * 표의 행 수 — 읽기 **전에** 세어, 읽는 사이 늘어난 행은 모자란 것으로 치지 않는다.
+   * @param {string} table @param {(q: any) => any} [narrow] 읽을 때와 같은 조건
+   */
+  const countRows = async (table, narrow = (q) => q) => {
+    const { count, error } = await narrow(supabase.from(table).select("id", { count: "exact", head: true }));
+    if (error || count == null) throw new Error(`${table} 행 수 조회 실패: ${error?.message ?? "수 없음"}`);
+    return /** @type {number} */ (count);
+  };
+  const eventsCount = await countRows("applyhome_events");
   const events = await selectAll(
     (s) => s.from("applyhome_events").select("id,apartment_id,house_manage_no,raw_response"), supabase, "id",
   );
+  const regionsCount = await countRows("regions");
   const regions = await selectAll(
     (s) => s.from("regions").select("id,region,gu,regional_unsold,recorded_at"), supabase, "id",
   );
   const historyFrom = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 6, 1)).toISOString().slice(0, 7).replace("-", "");
+  const historyCount = await countRows("unsold_history", (q) => q.gte("base_month", historyFrom));
   const history = await selectAll(
     (s) => s.from("unsold_history").select("id,apartment_id,base_month,unsold_count").gte("base_month", historyFrom), supabase, "id",
   );
+  // 일부만 읽은 표로 구우면 첫 목록·구 합계가 조용히 줄어든다
+  /** @type {Array<[string, number, number]>} */
+  const reads = [
+    ["applyhome_events", events.length, eventsCount],
+    ["regions", regions.length, regionsCount],
+    ["unsold_history", history.length, historyCount],
+  ];
+  const short = reads.filter(([, got, want]) => got < want);
+  if (short.length > 0) {
+    logError("supabase-only", `표를 일부만 읽음 — ${short.map(([t, got, want]) => `${t} ${got}/${want}행`).join(" · ")}`);
+    process.exit(1);
+  }
   const { month: guUnsoldMonth, agree, total } = confirmGuUnsoldMonth(apartments, history);
   log(`  구 합계 기준월 ${guUnsoldMonth ?? "확인 못 함(화면에서 달을 뺀다)"} — 추정 카드 ${total}장 중 ${agree}장이 그 달 시계열과 같음 (${history.length}행)`);
   /** @type {Array<Record<string, any>>} */

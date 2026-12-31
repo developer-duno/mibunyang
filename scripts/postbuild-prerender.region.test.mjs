@@ -171,6 +171,50 @@ describe("구 허브 — 그 구 단지 전부, 제목·순서·링크", () => {
     expect(p.html).toContain('<meta name="description" content="서울 구로구 분양·미분양 아파트 3곳 (미분양 기록 2곳) — ');
     expect(countOf(p.html, "<h1>")).toBe(1);
   });
+  it("미분양 기록이 0곳이면 제목에서 괄호를 뺀다(세션719)", () => {
+    const html = /** @type {any} */ (page("서울/중구")).html;
+    expect(html).toContain("<h1>서울 중구 분양·미분양 아파트 1곳</h1>");
+    expect(html).toContain("<title>서울 중구 분양·미분양 아파트 1곳 | 미분양 비교</title>");
+    expect(html).not.toContain("미분양 기록");
+  });
+  it("설명 글은 본문에 없는 「미분양 세대」를 약속하지 않는다(세션719) — 구·시도 전 장", () => {
+    const desc = (/** @type {string} */ html) => /<meta name="description" content="([^"]*)"/.exec(html)?.[1] ?? "";
+    expect(desc(p.html)).toMatch(/단지별 분양가·입주 시기\.$/);
+    expect(desc(/** @type {any} */ (page("세종")).html)).toMatch(/단지별 분양가·입주 시기\.$/);
+    for (const x of R.pages) expect(desc(x.html), x.path).not.toMatch(/미분양 세대/);
+  });
+  it("공식 합계 줄은 곳 이름·값·달을 상세와 같은 글로 적고, 있는 장만 설명 글이 그 수를 약속한다(세션719)", () => {
+    const desc = (/** @type {string} */ html) => /<meta name="description" content="([^"]*)"/.exec(html)?.[1] ?? "";
+    /** @param {Record<string, any>} over */
+    const bake = (over) => {
+      const suwon = { region: "경기", gu: "수원시 권선구", guUnsoldPlace: "수원시", guUnsold: 14, guUnsoldMonth: "202610", sidoUnsold: 13001 };
+      const pages = buildRegionPages(TEMPLATE, [
+        apt("a1", { ...suwon, ...over }),
+        apt("a2", { ...suwon, unsold: null, ...over }),
+        // 구 합계만 모르는 곳 — 시도 합계는 있다
+        apt("a3", { region: "경기", gu: "과천시", guUnsold: null, guUnsoldPlace: null, guUnsoldMonth: null, sidoUnsold: 13001, ...over }),
+        apt("a4", { region: "세종", gu: null, guUnsoldPlace: "세종시", guUnsold: 43, guUnsoldMonth: "202610", sidoUnsold: 43, ...over }),
+      ]).pages;
+      return (/** @type {string} */ seg) => pages.find((x) => x.segments.join("/") === seg)?.html ?? "";
+    };
+    const h = bake({});
+    expect(h("경기/수원시 권선구")).toContain("<p>수원시 전체 미분양 14세대 · 국토교통부 2026년 10월</p><ul>");
+    expect(desc(h("경기/수원시 권선구"))).toMatch(/ 단지별 분양가·입주 시기와 공식 미분양 세대수\.$/);
+    expect(h("경기")).toContain("<p>경기 전체 미분양 13,001세대 · 국토교통부 2026년 10월</p><h2>시군구</h2>");
+    // 시군구만 늘어놓는 시도 장에는 분양가가 없다 — 설명 글은 그대로
+    expect(desc(h("경기"))).toMatch(/ 시군구별 단지 수와 목록\.$/);
+    expect(h("세종")).toContain("<p>세종 전체 미분양 43세대 · 국토교통부 2026년 10월</p><h2>세종 단지</h2>");
+    expect(desc(h("세종"))).toMatch(/ 단지별 분양가·입주 시기와 공식 미분양 세대수\.$/);
+    expect(h("경기/과천시")).not.toContain("전체 미분양");
+    expect(desc(h("경기/과천시"))).toMatch(/ 단지별 분양가·입주 시기\.$/);
+
+    const noMonth = bake({ guUnsoldMonth: null });
+    expect(noMonth("경기/수원시 권선구")).toContain("<p>수원시 전체 미분양 14세대 · 국토교통부</p>");
+    expect(noMonth("경기")).toContain("<p>경기 전체 미분양 13,001세대 · 국토교통부</p>");
+
+    const zero = bake({ guUnsold: 0, guUnsoldPlace: "수원시" });
+    expect(zero("경기/수원시 권선구")).toContain("<p>수원시 전체 미분양 0세대 · 국토교통부 2026년 10월</p>");
+  });
   it("canonical·og:url = 인코딩된 절대 주소", () => {
     const url = `${ORIGIN}/region/%EC%84%9C%EC%9A%B8/%EA%B5%AC%EB%A1%9C%EA%B5%AC`;
     expect(p.html).toContain(`<link rel="canonical" href="${url}" />`);

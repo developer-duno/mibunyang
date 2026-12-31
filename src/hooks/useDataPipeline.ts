@@ -382,6 +382,8 @@ export function useDataPipeline({
     const regionCounts = Object.create(null);
     const guCounts = Object.create(null);
     const moveInCounts = Object.fromEntries(MOVEIN_VALUES.map((v) => [v, 0]));
+    // 「전체 (N)」 — 입주 상태를 모르는 단지(classifyMoveIn null)는 어느 칸에도 안 들어 칸의 합으로는 모자란다
+    let moveInTotal = 0;
     const tierCounts = Object.fromEntries(TIER_VALUES.map((v) => [v, 0]));
     for (const { apt } of base) {
       const mi = classifyMoveIn(apt);
@@ -392,10 +394,13 @@ export function useDataPipeline({
       const matchTier = deferredTier === "전체" || ti === deferredTier;
       if (matchMoveIn && matchTier && apt.region) regionCounts[apt.region] = (regionCounts[apt.region] || 0) + 1;
       if (matchRegion && matchMoveIn && matchTier && apt.gu) guCounts[apt.gu] = (guCounts[apt.gu] || 0) + 1;
-      if (matchRegion && matchGu && matchTier && mi) moveInCounts[mi]++;
+      if (matchRegion && matchGu && matchTier) {
+        moveInTotal++;
+        if (mi) moveInCounts[mi]++;
+      }
       if (matchRegion && matchGu && matchMoveIn) tierCounts[ti]++;
     }
-    return { regionCounts, guCounts, moveInCounts, tierCounts };
+    return { regionCounts, guCounts, moveInCounts, moveInTotal, tierCounts };
   }, [scored, baseFilterArgs, deferredRegion, deferredGu, deferredMoveIn, deferredTier, hideNoUnsold]);
 
   // 굽기 시각은 UTC 로 저장된다(03:xx KST = 전날 18:xx UTC) — 앞 10자를 자르면 늘 하루 전 날짜가 보인다.

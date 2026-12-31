@@ -901,8 +901,8 @@ describe("DetailModal StickyJumpNav", () => {
 });
 
 /**
- * 종합 탭 편차 스트립 8줄 (세션 487 PR-4).
- * 카드의 3줄과 **같은 컴포넌트**라 읽는 법이 이어져야 한다.
+ * 종합 탭 편차 스트립 7줄 (세션 487 PR-4).
+ * 카드의 2줄과 **같은 컴포넌트**라 읽는 법이 이어져야 한다.
  */
 describe("DetailModal — 종합 탭 편차 스트립", () => {
   /** 경기 21단지 — G1 지역 기준(n≥20)을 넘긴다 */
@@ -927,15 +927,16 @@ describe("DetailModal — 종합 탭 편차 스트립", () => {
   }
 
   // 세션 505: 되돌림용 피처 플래그가 졸업했다 — 이제 레버는 `regionStats` 하나뿐이다.
-  it("지역분포가 있으면 8줄이 나온다", () => {
+  it("지역분포가 있으면 7줄이 나온다 — 미분양률 줄은 없다(세션719)", () => {
     render(<DetailModal {...makeProps({ regionStats: gyeonggiStats() })} />);
     const rows = screen
       .getAllByRole("img")
       .filter((e) => /견주면|견주지|견줄|자료가 아직/.test(e.getAttribute("aria-label") || ""));
-    expect(rows).toHaveLength(8);
+    expect(rows).toHaveLength(7);
+    expect(rows.some((e) => /^미분양/.test(e.getAttribute("aria-label") || ""))).toBe(false);
   });
 
-  it("지역분포가 없으면 안 그린다 (미수집 8줄짜리 빈 블록 방지)", () => {
+  it("지역분포가 없으면 안 그린다 (미수집 7줄짜리 빈 블록 방지)", () => {
     const { container } = render(<DetailModal {...makeProps({ regionStats: null })} />);
     expect(container.textContent).not.toContain("분양 단지 한가운데 값과 비교");
   });

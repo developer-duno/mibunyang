@@ -1,5 +1,6 @@
 import { memo, useMemo } from "react";
 import { C, F } from "@/theme";
+import { kstYearMonth } from "@/constants/loanRules";
 import { parseCompletionMonth, currentMonthIndexKst } from "@/scoring/scorePrice";
 import { ChartFrame } from "./ChartFrame";
 
@@ -59,9 +60,17 @@ const STAGE_HINT: Record<Stage, string> = {
   분양계획: "아직 청약 전이에요",
   청약중: "지금 청약을 받고 있어요",
   분양중: "청약이 끝나고 남은 물량을 팔고 있어요",
-  미분양: "다 팔리지 않고 남은 집이 있어요",
+  미분양: "네이버 분양 정보에 「미분양」으로 올라 있어요",
   입주예정: "입주를 앞두고 있어요",
 };
+
+/** 단계 풀이 — 「미분양」은 언제 확인한 단계인지(한국 달)를 붙인다. 때를 모르면 안 붙인다. */
+function stageHint(stage: Stage, fetchedAt: string | null | undefined): string {
+  const t = Date.parse(fetchedAt ?? "");
+  if (stage !== "미분양" || Number.isNaN(t)) return STAGE_HINT[stage];
+  const [year, month] = kstYearMonth(new Date(t)).split("-");
+  return `${STAGE_HINT[stage]} (${year}년 ${Number(month)}월 확인)`;
+}
 
 /** 칸 자리 — 이름 글자가 아니라 `STAGES` 의 자리로 판정한다(순서가 바뀌면 시험이 빨개진다) */
 const MOVE_IN_IDX = STAGES.indexOf("입주예정");
@@ -108,6 +117,7 @@ export const PresaleTimeline = memo(function PresaleTimeline({
   competitionApplicants,
   moveIn,
   completion,
+  fetchedAt,
   now,
 }: {
   stage?: string | null;
@@ -121,6 +131,8 @@ export const PresaleTimeline = memo(function PresaleTimeline({
   moveIn?: string | null;
   /** 준공월(`completion`) — 입주 시기를 못 읽을 때 대신 쓴다 */
   completion?: string | null;
+  /** 네이버 분양 정보에서 이 단계를 본 시각(`presaleFetchedAt`) */
+  fetchedAt?: string | null;
   /** 시험용 "지금" — 없으면 실제 시각 */
   now?: Date;
 }) {
@@ -238,7 +250,7 @@ export const PresaleTimeline = memo(function PresaleTimeline({
                   );
                 })}
               </div>
-              <div style={{ marginTop: 6, fontSize: F.xs, color: C.sub }}>{STAGE_HINT[STAGES[idx]]}</div>
+              <div style={{ marginTop: 6, fontSize: F.xs, color: C.sub }}>{stageHint(STAGES[idx], fetchedAt)}</div>
             </>
           )}
 

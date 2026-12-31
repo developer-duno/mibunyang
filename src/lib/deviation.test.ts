@@ -1,11 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  computeDeviation,
-  deviationText,
-  deviationAriaLabel,
-  deviationInputsEqual,
-  withMissingText,
-} from "./deviation";
+import { computeDeviation, deviationText, deviationAriaLabel, deviationInputsEqual } from "./deviation";
 import {
   CARD_DEVIATION_FIELDS,
   OVERVIEW_DEVIATION_FIELDS,
@@ -16,7 +10,7 @@ import { computeRegionalStats, NATIONAL_KEY, type RegionalStats } from "@/scorin
 import type { Apt } from "@/types/scoring";
 
 const priceSpec = deviationSpec("pp")!;
-const unsoldSpec = deviationSpec("unsoldRate")!;
+const parkingSpec = deviationSpec("parkingRatio")!;
 const subwaySpec = deviationSpec("subwayDist")!;
 // 세션609 라: 전세가율 편차 줄은 같은 단지 값(complexJeonseRate)을 읽는다(옛 jeonseRate 는 구 전체)
 const jeonseSpec = deviationSpec("complexJeonseRate")!;
@@ -58,21 +52,19 @@ describe("G3 본인값 게이트 — 미수집", () => {
     expect(computeDeviation(priceSpec, 100, "서울", null).state).toBe("missing");
   });
 
-  it("값 0 은 미수집이 아니다 — 미분양 0%% 도 진짜 값", () => {
+  it("값 0 은 미수집이 아니다 — 주차 0 도 있을 수 있는 값", () => {
     const s = computeRegionalStats(
       rows(
         "서울",
-        "unsoldRate",
+        "parkingRatio",
         Array.from({ length: 30 }, (_, i) => i)
       ),
-      ["unsoldRate"]
+      ["parkingRatio"]
     );
-    const d = computeDeviation(unsoldSpec, 0, "서울", s);
+    const d = computeDeviation(parkingSpec, 0, "서울", s);
     expect(d.state).toBe("ok");
-    // 세션652: 미분양 줄은 neutral — 0 은 막대 왼쪽 끝(값이 낮음), 색은 중립, 문구는 "낮음"
-    expect(d.tone).toBe("neutral");
     expect(d.fav!).toBeLessThan(50);
-    expect(d.text).toMatch(/%p 낮음$/);
+    expect(d.text).toBe("100% 빠듯해요");
   });
 });
 
@@ -85,22 +77,22 @@ describe("MAD 의 성질 — 절반 이상이 같으면 mad 가 0 이 된다", (
    */
   it("과반이 한 값이면 나머지가 흩어져 있어도 uniform 으로 본다", () => {
     const vals = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...Array(20).fill(5)];
-    const s = computeRegionalStats(rows("서울", "unsoldRate", vals), ["unsoldRate"]);
-    expect(s["서울"].unsoldRate.mad).toBe(0);
-    expect(s["서울"].unsoldRate.distinct).toBeGreaterThan(2); // 값 자체는 여러 종류인데도
-    expect(computeDeviation(unsoldSpec, 0, "서울", s).state).toBe("uniform");
+    const s = computeRegionalStats(rows("서울", "parkingRatio", vals), ["parkingRatio"]);
+    expect(s["서울"].parkingRatio.mad).toBe(0);
+    expect(s["서울"].parkingRatio.distinct).toBeGreaterThan(2); // 값 자체는 여러 종류인데도
+    expect(computeDeviation(parkingSpec, 0, "서울", s).state).toBe("uniform");
   });
 
   it("고르게 흩어져 있으면 mad 가 0 이 아니라 통과한다", () => {
     const s = computeRegionalStats(
       rows(
         "서울",
-        "unsoldRate",
+        "parkingRatio",
         Array.from({ length: 30 }, (_, i) => i)
       ),
-      ["unsoldRate"]
+      ["parkingRatio"]
     );
-    expect(s["서울"].unsoldRate.mad).toBeGreaterThan(0);
+    expect(s["서울"].parkingRatio.mad).toBeGreaterThan(0);
   });
 });
 
@@ -163,10 +155,10 @@ describe("G2 변별력 게이트 — 이 설계의 구조적 방어선", () => {
 });
 
 describe("fav — 판정하는 줄은 오른쪽이 유리", () => {
-  // 세션652: 지금 목록에 낮을수록 좋은 판정 줄은 없다(미분양 등은 neutral) — 뒤집기 경로는 합성 스펙으로 지킨다.
+  // 세션652: 지금 목록에 낮을수록 좋은 판정 줄은 없다(소득부담 등은 neutral) — 뒤집기 경로는 합성 스펙으로 지킨다.
   it("낮을수록 좋은 판정 지표는 작은 쪽이 fav 높음 (합성 스펙)", () => {
-    const judgedLow = { ...unsoldSpec, neutral: false, goodWord: "적어요", badWord: "많아요" };
-    const stats = seoul("unsoldRate", 100); // 1..100
+    const judgedLow = { ...deviationSpec("pir")!, neutral: false, goodWord: "적어요", badWord: "많아요" };
+    const stats = seoul("pir", 100); // 1..100
     const few = computeDeviation(judgedLow, 5, "서울", stats);
     const many = computeDeviation(judgedLow, 95, "서울", stats);
     expect(few.fav!).toBeGreaterThan(many.fav!);
@@ -174,9 +166,9 @@ describe("fav — 판정하는 줄은 오른쪽이 유리", () => {
     expect(many.tone).toBe("bad");
   });
 
-  // 도움말 한 문장("오른쪽으로 길수록 이 단지 값이 크다")이 8줄 모두에 참인 근거 — 판정 줄이 뒤집히지 않는다.
+  // 도움말 한 문장("오른쪽으로 길수록 이 단지 값이 크다")이 7줄 모두에 참인 근거 — 판정 줄이 뒤집히지 않는다.
   //   낮을수록 좋은 판정 줄을 새로 넣으면 그 줄은 끝말·막대가 어긋난다(세션652 사고) → red.
-  it("8줄 모두 neutral 이거나 높을수록 좋은 줄이다 — '오른쪽 = 값이 큼'이 늘 참", () => {
+  it("7줄 모두 neutral 이거나 높을수록 좋은 줄이다 — '오른쪽 = 값이 큼'이 늘 참", () => {
     for (const f of OVERVIEW_DEVIATION_FIELDS) {
       expect(f.neutral === true || f.better === "high", f.field).toBe(true);
     }
@@ -194,10 +186,10 @@ describe("neutral 줄 — 평당가·전세가율은 판정 없이 값 그대로
     }
   });
 
-  // 세션652(사장님 결정 ② 값 그대로): 미분양·역세권·소득부담·관리비도 neutral. 옛 버그 = 낮을수록 좋은 줄을
-  //   뒤집어 "0.2%p 적어요" 막대가 "많다" 끝말 쪽으로 뻗었다 — 끝말 왼쪽이 늘 "값이 낮은" 쪽이어야 한다.
-  it("미분양·소득부담·관리비는 neutral + 끝말 낮다/높다, 역세권은 neutral + 가깝다/멀다", () => {
-    for (const field of ["unsoldRate", "pir", "avgMaintenanceCost"]) {
+  // 세션652(사장님 결정 ② 값 그대로): 역세권·소득부담·관리비도 neutral. 옛 버그 = 낮을수록 좋은 줄을
+  //   뒤집어 막대가 반대 끝말 쪽으로 뻗었다 — 끝말 왼쪽이 늘 "값이 낮은" 쪽이어야 한다.
+  it("소득부담·관리비는 neutral + 끝말 낮다/높다, 역세권은 neutral + 가깝다/멀다", () => {
+    for (const field of ["pir", "avgMaintenanceCost"]) {
       const spec = deviationSpec(field)!;
       expect(spec.neutral, field).toBe(true);
       expect([spec.lowWord, spec.highWord], field).toEqual(["낮다", "높다"]);
@@ -206,7 +198,7 @@ describe("neutral 줄 — 평당가·전세가율은 판정 없이 값 그대로
     expect([subwaySpec.lowWord, subwaySpec.highWord]).toEqual(["가깝다", "멀다"]);
   });
 
-  it.each([["unsoldRate"], ["subwayDist"], ["pir"], ["avgMaintenanceCost"]] as const)(
+  it.each([["subwayDist"], ["pir"], ["avgMaintenanceCost"]] as const)(
     "%s: 값이 높을수록 막대가 오른쪽(뒤집지 않음), 색은 늘 중립",
     (field) => {
       const spec = deviationSpec(field)!;
@@ -278,7 +270,6 @@ describe("neutral 줄 — 평당가·전세가율은 판정 없이 값 그대로
   });
 
   it("한가운데면 '평균 수준' + 중립 (판정하는 줄 — 주차)", () => {
-    const parkingSpec = deviationSpec("parkingRatio")!;
     const stats = seoul("parkingRatio", 101); // 중앙값 51
     const d = computeDeviation(parkingSpec, 51, "서울", stats);
     expect(d.text).toBe("평균 수준");
@@ -300,14 +291,14 @@ describe("deviationText — 값 슬롯 문장", () => {
     }
   });
 
-  // 세션652: 미분양·역세권은 neutral — good 인자와 무관하게 값의 방향만 말한다.
+  // 세션652: 전세가율·역세권은 neutral — good 인자와 무관하게 값의 방향만 말한다.
   it("이미 % 인 지표는 %p 로 말한다", () => {
-    expect(deviationText(unsoldSpec, 18, 15, false)).toBe("3%p 높음");
-    expect(deviationText(unsoldSpec, 12, 15, true)).toBe("3%p 낮음");
+    expect(deviationText(jeonseSpec, 18, 15, false)).toBe("3%p 높음");
+    expect(deviationText(jeonseSpec, 12, 15, true)).toBe("3%p 낮음");
   });
 
   it("%p 가 1 미만이면 소수 한 자리", () => {
-    expect(deviationText(unsoldSpec, 15.4, 15, false)).toBe("0.4%p 높음");
+    expect(deviationText(jeonseSpec, 15.4, 15, false)).toBe("0.4%p 높음");
   });
 
   it("거리는 2배 넘게 멀면 배수로 말한다", () => {
@@ -321,7 +312,7 @@ describe("deviationText — 값 슬롯 문장", () => {
 
   it("차이가 반올림해서 0 이면 '평균 수준' — neutral 줄은 '같음'", () => {
     expect(deviationText(priceSpec, 100.2, 100, true)).toBe("같음");
-    expect(deviationText(unsoldSpec, 15, 15, true)).toBe("같음");
+    expect(deviationText(jeonseSpec, 15, 15, true)).toBe("같음");
     expect(deviationText(deviationSpec("parkingRatio")!, 1.2, 1.2, true)).toBe("평균 수준");
   });
 
@@ -372,8 +363,14 @@ describe("deviationAriaLabel", () => {
 });
 
 describe("deviationFields 정의 자체의 불변식", () => {
-  it("카드 3줄은 팝업 8줄의 앞부분이다 — 읽는 법이 이어지게", () => {
-    expect(OVERVIEW_DEVIATION_FIELDS.slice(0, 3)).toEqual(CARD_DEVIATION_FIELDS);
+  it("카드 2줄은 팝업 7줄의 앞부분이다 — 읽는 법이 이어지게", () => {
+    expect(OVERVIEW_DEVIATION_FIELDS.slice(0, CARD_DEVIATION_FIELDS.length)).toEqual(CARD_DEVIATION_FIELDS);
+  });
+
+  // 세션719: 아는 47장 중 37장이 0% 라 "이 지역은 다 같아요"가 187세대 남은 단지에도 붙었다
+  it("미분양률은 견주지 않는다 — 카드 2줄 · 팝업 7줄", () => {
+    expect(OVERVIEW_DEVIATION_FIELDS.map((f) => f.field)).not.toContain("unsoldRate");
+    expect([CARD_DEVIATION_FIELDS.length, OVERVIEW_DEVIATION_FIELDS.length]).toEqual([2, 7]);
   });
 
   it("모든 필드가 better 방향을 갖는다", () => {
@@ -416,17 +413,15 @@ describe("전국 버킷 키가 실제 시도명과 겹치지 않는다", () => {
 // 세션719(👤 12-31 「추정하면 안 돼」) — 옛 주차 추정(분양 공고 주차대수 ÷ 세대수)을 뺐다.
 describe("주차 — 실측 비율이 없으면 미수집", () => {
   it("추정 재료가 있어도 값을 만들지 않는다", () => {
-    const parkingSpec = deviationSpec("parkingRatio")!;
     expect(parkingSpec).not.toHaveProperty("fallback");
     expect(computeDeviation(parkingSpec, null, "경기", null)).toMatchObject({ state: "missing", text: "미수집" });
     expect(formatDeviationValue(parkingSpec, 1.49)).toBe("1.49대/세대");
   });
 });
 
-describe("deviationInputsEqual — memo 비교 (세션576 · 689)", () => {
+describe("deviationInputsEqual — memo 비교 (세션576)", () => {
   const base = {
     pp: 1200,
-    unsoldRate: 4,
     subwayDist: 300,
     parkingRatio: null,
   };
@@ -434,40 +429,5 @@ describe("deviationInputsEqual — memo 비교 (세션576 · 689)", () => {
   it("필드 값이 바뀌면 '다르다', 아무것도 안 바뀌면 '같다'", () => {
     expect(deviationInputsEqual(OVERVIEW_DEVIATION_FIELDS, base, { ...base, pp: 1300 })).toBe(false);
     expect(deviationInputsEqual(OVERVIEW_DEVIATION_FIELDS, base, { ...base })).toBe(true);
-  });
-
-  // 세션689: 미분양 줄 끝 글자 재료(명단 비공개)만 바뀌어도 카드가 다시 그려져야 옛 「미수집」이 안 남는다
-  it("빈 줄 끝 글자 재료(unsoldListedHidden)만 바뀌어도 '다르다' — 카드 3줄 목록에서도", () => {
-    const u = { ...base, unsoldRate: null };
-    expect(deviationInputsEqual(CARD_DEVIATION_FIELDS, u, { ...u, unsoldListedHidden: true })).toBe(false);
-    expect(deviationInputsEqual(CARD_DEVIATION_FIELDS, u, { ...u })).toBe(true);
-  });
-});
-
-// 세션689 PR-3(👤 11/04 「'비공개'로」) — 미분양 줄이 비었고 명단 비공개면 끝 글자만 「비공개」
-describe("withMissingText — 빈 줄 끝 글자 (세션689)", () => {
-  const missing = computeDeviation(unsoldSpec, null, "대구", null);
-  it("명단 비공개면 「비공개」 · 상태·막대(missing)는 그대로 · 스크린리더도 같은 사실", () => {
-    const d = withMissingText(unsoldSpec, { unsoldListedHidden: true }, missing);
-    expect(d).toEqual({ ...missing, text: "비공개" });
-    expect(deviationAriaLabel(unsoldSpec, d, "대구", "")).toBe("미분양 비공개.");
-  });
-  it("칸 없음·false 면 지금 그대로 「미수집」 · 「자료가 아직 없습니다」", () => {
-    for (const v of [undefined, null, false, "true"]) {
-      const d = withMissingText(unsoldSpec, { unsoldListedHidden: v }, missing);
-      expect(d.text).toBe("미수집");
-      expect(deviationAriaLabel(unsoldSpec, d, "대구", "")).toBe("미분양 자료가 아직 없습니다.");
-    }
-  });
-  it("값이 있는 줄·missingText 없는 줄은 손대지 않는다", () => {
-    const ok = computeDeviation(
-      unsoldSpec,
-      4,
-      "경기",
-      computeRegionalStats(Array.from({ length: 21 }, (_, i) => ({ region: "경기", unsoldRate: i }) as unknown as Apt))
-    );
-    expect(withMissingText(unsoldSpec, { unsoldListedHidden: true }, ok)).toBe(ok);
-    const pm = computeDeviation(priceSpec, null, "대구", null);
-    expect(withMissingText(priceSpec, { unsoldListedHidden: true }, pm).text).toBe("미수집");
   });
 });

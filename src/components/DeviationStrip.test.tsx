@@ -16,7 +16,6 @@ function gyeonggiStats() {
       ({
         region: "경기",
         price: 30000 + i * 1000,
-        unsoldRate: i,
         subwayDist: 200 + i * 50,
       }) as unknown as Apt
   );
@@ -27,28 +26,27 @@ function gyeonggiStats() {
 function jejuFallbackStats() {
   const jeju = Array.from(
     { length: 10 },
-    (_, i) => ({ region: "제주", price: 20000 + i * 500, unsoldRate: i, subwayDist: 300 }) as unknown as Apt
+    (_, i) => ({ region: "제주", price: 20000 + i * 500, subwayDist: 300 }) as unknown as Apt
   );
   const gyeonggi = Array.from(
     { length: 15 },
-    (_, i) =>
-      ({ region: "경기", price: 40000 + i * 900, unsoldRate: i + 3, subwayDist: 500 + i * 30 }) as unknown as Apt
+    (_, i) => ({ region: "경기", price: 40000 + i * 900, subwayDist: 500 + i * 30 }) as unknown as Apt
   );
   return computeRegionalStats([...jeju, ...gyeonggi]);
 }
 
 function apt(over: Record<string, unknown> = {}): Apt {
-  return { region: "경기", price: 33000, unsoldRate: 4, subwayDist: 300, ...over } as unknown as Apt;
+  return { region: "경기", price: 33000, subwayDist: 300, ...over } as unknown as Apt;
 }
 
 describe("DeviationStrip — 블록 골격", () => {
   it("필드 수만큼 줄을 그린다", () => {
     render(<DeviationStrip apt={apt()} fields={CARD_DEVIATION_FIELDS} regionStats={gyeonggiStats()} />);
-    expect(screen.getAllByRole("img")).toHaveLength(3);
+    expect(screen.getAllByRole("img")).toHaveLength(2);
   });
 
-  it("팝업용 8줄도 같은 컴포넌트로 그린다 (카드에서 배운 읽는 법이 그대로 통해야 한다)", () => {
-    // 세션651: 전세가율 줄은 값이 없으면 안 그린다(hideWhenMissing) — 8줄을 보려면 값을 준다
+  it("팝업용 7줄도 같은 컴포넌트로 그린다 (카드에서 배운 읽는 법이 그대로 통해야 한다)", () => {
+    // 세션651: 전세가율 줄은 값이 없으면 안 그린다(hideWhenMissing) — 7줄을 보려면 값을 준다
     render(
       <DeviationStrip
         apt={apt({ complexJeonseRate: 72 })}
@@ -56,7 +54,7 @@ describe("DeviationStrip — 블록 골격", () => {
         regionStats={gyeonggiStats()}
       />
     );
-    expect(screen.getAllByRole("img")).toHaveLength(8);
+    expect(screen.getAllByRole("img")).toHaveLength(7);
   });
 
   // 세션651(사장님 결정): 같은 단지 전세가율은 값이 없는 이유가 미수집이 아니라 "같은 평수 전세·매매 각 3건 미만"
@@ -69,7 +67,7 @@ describe("DeviationStrip — 블록 골격", () => {
         regionStats={gyeonggiStats()}
       />
     );
-    expect(screen.getAllByRole("img")).toHaveLength(7);
+    expect(screen.getAllByRole("img")).toHaveLength(6);
     expect(screen.queryByRole("img", { name: /^전세가율/ })).toBeNull();
     expect(container.textContent).not.toContain("전세가율");
   });
@@ -121,7 +119,7 @@ describe("DeviationStrip — 높이 고정 (무한스크롤에서 스크롤이 �
 
     const empty = render(
       <DeviationStrip
-        apt={apt({ price: null, unsoldRate: null, subwayDist: 9999 })}
+        apt={apt({ price: null, subwayDist: 9999 })}
         fields={CARD_DEVIATION_FIELDS}
         regionStats={gyeonggiStats()}
       />
@@ -132,18 +130,18 @@ describe("DeviationStrip — 높이 고정 (무한스크롤에서 스크롤이 �
   it("결측이어도 '미수집'으로 자리를 지킨다 (행을 지우지 않는다)", () => {
     render(
       <DeviationStrip
-        apt={apt({ price: null, unsoldRate: null, subwayDist: 9999 })}
+        apt={apt({ price: null, subwayDist: 9999 })}
         fields={CARD_DEVIATION_FIELDS}
         regionStats={gyeonggiStats()}
       />
     );
-    expect(screen.getAllByText("미수집")).toHaveLength(3);
+    expect(screen.getAllByText("미수집")).toHaveLength(2);
   });
 
   it("stripHeight 는 줄 수만으로 결정된다", () => {
-    expect(stripHeight(3)).toBe(96); // 실측값과 일치 (헤더16+여백4+행22×3+간격5×2)
-    expect(stripHeight(8)).toBe(231);
-    expect(stripHeight(3)).toBe(stripHeight(3)); // 상태와 무관
+    expect(stripHeight(2)).toBe(69); // 헤더16+여백4+행22×2+간격5×1
+    expect(stripHeight(7)).toBe(204);
+    expect(stripHeight(2)).toBe(stripHeight(2)); // 상태와 무관
   });
 });
 
@@ -151,7 +149,7 @@ describe("DeviationStrip — 전국 폴백 배지", () => {
   it("지역 표본이 모자라 전국 기준을 썼으면 한 번만 알린다", () => {
     render(
       <DeviationStrip
-        apt={apt({ region: "제주", price: 21000, unsoldRate: 2, subwayDist: 300 })}
+        apt={apt({ region: "제주", price: 21000, subwayDist: 300 })}
         fields={CARD_DEVIATION_FIELDS}
         regionStats={jejuFallbackStats()}
       />
@@ -165,27 +163,24 @@ describe("DeviationStrip — 전국 폴백 배지", () => {
   });
 });
 
-// 세션689 PR-3(👤 11/04) — 명단 등재·수 비공개 카드: 미분양 줄 끝 글자 「비공개」, 빗금 막대는 그대로
-describe("DeviationStrip — 미분양 명단 비공개 (세션689)", () => {
-  it("「비공개」 1줄 + 나머지 빈 줄은 「미수집」 그대로 · 줄 수 그대로", () => {
-    render(
-      <DeviationStrip
-        apt={apt({ price: null, unsoldRate: null, subwayDist: 9999, unsoldListedHidden: true })}
-        fields={CARD_DEVIATION_FIELDS}
-        regionStats={gyeonggiStats()}
-      />
-    );
-    expect(screen.getAllByText("비공개")).toHaveLength(1);
-    expect(screen.getAllByText("미수집")).toHaveLength(2);
-    expect(screen.getAllByRole("img")).toHaveLength(3);
-    expect(screen.getByRole("img", { name: "미분양 비공개." })).toBeTruthy();
-  });
+// 세션719 — 미분양률은 견주지 않는다. 값이 있든 명단 비공개든 막대 줄이 없다(말은 카드 칩이 한다).
+describe("DeviationStrip — 미분양 줄 없음", () => {
+  it.each([[{ unsoldRate: 16.4 }], [{ unsoldRate: 0 }], [{ unsoldRate: null, unsoldListedHidden: true }]])(
+    "%o",
+    (over) => {
+      const { container } = render(
+        <DeviationStrip apt={apt(over)} fields={OVERVIEW_DEVIATION_FIELDS} regionStats={gyeonggiStats()} />
+      );
+      expect(container.textContent).not.toMatch(/미분양|비공개/);
+      expect(screen.queryByRole("img", { name: /미분양/ })).toBeNull();
+    }
+  );
 });
 
 describe("DeviationStrip — 통계가 없을 때", () => {
   it("regionStats 가 null 이면 전부 미수집으로 그린다 (크래시 0)", () => {
     render(<DeviationStrip apt={apt()} fields={CARD_DEVIATION_FIELDS} regionStats={null} />);
-    expect(screen.getAllByText("미수집")).toHaveLength(3);
+    expect(screen.getAllByText("미수집")).toHaveLength(2);
   });
 });
 
@@ -270,7 +265,7 @@ describe("DeviationStrip — 평당가·전세가율 줄은 판정 없이 (세�
     }
   );
 
-  // 세션652(사장님 결정 ② 값 그대로): 카드 3줄은 모두 neutral — 도움말은 "오른쪽 = 값이 큼" 한 규칙, "유리" 없음.
+  // 세션652(사장님 결정 ② 값 그대로): 카드 2줄은 모두 neutral — 도움말은 "오른쪽 = 값이 큼" 한 규칙, "유리" 없음.
   it("카드 도움말: '오른쪽으로 길수록 값이 크다' 한 규칙 — '유리'·판정 줄 안내 없음", () => {
     render(<DeviationStrip apt={apt()} fields={CARD_DEVIATION_FIELDS} regionStats={gyeonggiStats()} />);
     fireEvent.click(screen.getByRole("button", { name: /지역 비교 풀이 보기/ }));
@@ -300,7 +295,7 @@ describe("DeviationStrip — 상세 종합 탭 색 뜻 한 줄 · 이름 칸 폭
     );
   });
 
-  it("판정 줄이 없는 목록(카드 3줄)이면 파랑·주황 절을 빼고, 카드에는 아예 안 그린다", () => {
+  it("판정 줄이 없는 목록(카드 2줄)이면 파랑·주황 절을 빼고, 카드에는 아예 안 그린다", () => {
     expect(deviationLegendText(CARD_DEVIATION_FIELDS)).not.toMatch(/파랑|주황/);
     render(<DeviationStrip apt={apt()} fields={CARD_DEVIATION_FIELDS} regionStats={gyeonggiStats()} />);
     expect(screen.queryByTestId("deviation-legend")).toBeNull();

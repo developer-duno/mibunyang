@@ -27,6 +27,7 @@ import { SchoolInfo } from "@/components/detail/SchoolInfo";
 import { PresaleTimeline, isMoveInPast, fmtRate } from "@/components/charts/PresaleTimeline";
 import { PresaleInfo } from "@/components/detail/PresaleInfo";
 import { UnsoldEventCard } from "@/components/detail/UnsoldEventCard";
+import { DataSectionBlock } from "@/components/detail/DataSectionBlock";
 import { BuildingInfoCard } from "@/components/detail/BuildingInfoCard";
 import { LocationEnvBlock } from "@/components/detail/LocationEnvBlock";
 import { transportFacts, busStopsText } from "@/components/detail/TransportCard";
@@ -106,6 +107,10 @@ function refBasic(m) {
   const s = FIELD_META.unsold.fmt(m.unsold, m);
   const uu = [u !== "정보 없음" ? `총 ${u}` : null, s !== "—" && s !== "미수집" ? `미분양 ${s}` : null].filter(Boolean);
   if (uu.length) out.push(uu.join(" · "));
+  // 시군구 공식 합계 줄(세션719) — 종합 탭 격자가 그린 그대로
+  const gu = draw(<DataSectionBlock section={{ title: "단지", grid: ["id", "unsold"] }} apt={m} defaultOpen />);
+  const guRow = gu.querySelector('[data-testid="gu-unsold"]');
+  if (guRow) out.push([...guRow.children].map((c) => c.textContent).join(" "));
   const mi = fmtMoveIn(m.completion, m.presaleMoveIn);
   if (mi !== "-") out.push(`입주: ${mi}`);
   if (m.builder) {
@@ -463,6 +468,25 @@ describe("규칙 — 빈 줄·빈 절·빈칸 글자", () => {
     const cb = N.basicLinesNode(c);
     expect(cb.find((l) => l.startsWith("총 "))).not.toContain("미분양");
     expect(cb).toContain("입주: 2023년 11월");
+  });
+  it("세션719 단지 수를 모르면 시군구 공식 합계 한 줄 — 상세 화면과 같은 글자, 알거나 합계가 없으면 줄 없음", () => {
+    const gu = { gu: "수원시 권선구", guUnsold: 14, guUnsoldPlace: "수원시", guUnsoldMonth: "202610" };
+    const unknown = { ...base, ...gu, unsold: null, unsoldRate: null, unsoldSource: null };
+    expect(N.basicLinesNode(unknown)).toContain("수원시 전체 미분양 14세대 · 국토교통부 2026년 10월");
+    const cases = [
+      unknown,
+      { ...unknown, guUnsoldMonth: null },
+      { ...unknown, guUnsold: 0 },
+      { ...unknown, guUnsold: null, guUnsoldPlace: null },
+      { ...unknown, unsold: 72, unsoldSource: "applyhome" },
+      { ...unknown, unsold: 0 },
+      { ...unknown, unsoldSource: "govlist", unsoldListedHidden: true },
+    ];
+    const shown = cases.map((m) => {
+      expect(N.buildAptSections(m)).toEqual(refSections(m));
+      return all(m).includes("수원시 전체 미분양");
+    });
+    expect(shown).toEqual([true, true, true, false, false, false, false]);
   });
   it("세션689 명단 등재·비공개 — 「총 N세대 · 미분양 비공개 (대구시 2026년 9월말 명단)」 · 같음 시험(refSections)도 통과", () => {
     const d = {

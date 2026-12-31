@@ -213,7 +213,8 @@ export function buildCardChips(apt: Apt, res: ScoringResult, opts: BuildChipsOpt
 
   /* ── status: 이 단지가 지금 어떤 상태인가 ── */
   const presaleStage = a.presaleStage as string | undefined;
-  if (presaleStage) {
+  // 네이버 「미분양」 단계는 낡은 채 남은 것이 있다 — 미분양 기록 판정이 없는 단지(null)에는 안 단다. 칸이 없는 옛 자료는 그대로 단다.
+  if (presaleStage && !(presaleStage === "미분양" && a.unsoldRecord === null)) {
     const tone: ChipTone = presaleStage === "분양중" ? "green" : presaleStage === "분양예정" ? "blue" : "purple";
     out.push({ id: "presaleStage", text: presaleStage, tone, layer: "status" });
   }

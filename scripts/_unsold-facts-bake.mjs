@@ -2,7 +2,7 @@
 /**
  * 화면 자료를 구울 때 미분양 칸을 「사실」만 남기고 근거 칸을 붙인다 (세션719). 규칙은 `src/utils/unsoldFacts.mjs`.
  * 붙이는 칸: `unsoldRecord`(첫 목록 근거) · `reofferYear`(마지막 다시 모집의 해) · `guUnsold`·`guUnsoldPlace`·`guUnsoldMonth`(시군구 공식 합계와
- * 그 합계가 가리키는 곳 이름·기준월) · `sidoUnsold`(시도 공식 합계 — 홈 막대).
+ * 그 합계가 가리키는 곳 이름·기준월) · `sidoUnsold`(시도 공식 합계 — 홈 막대) · `unsoldEstimated`(추정이라 지운 단지에만 true — 관리자 점수표).
  */
 import {
   hideEstimatedUnsold,
@@ -94,6 +94,7 @@ export function attachUnsoldFacts(apartments, { events, regions, guUnsoldMonth, 
     const gu = guOfficialUnsold(official, a);
     return {
       ...a,
+      ...(a !== raw && { unsoldEstimated: true }),
       unsoldRecord: unsoldRecordOf(a, byId, now),
       reofferYear: reofferYearOf(a, byId),
       guUnsold: gu?.total ?? null,

@@ -284,6 +284,32 @@ describe("AptCard", () => {
     expect(screen.getByText("분양중")).toBeTruthy();
   });
 
+  // 세션719: 네이버 「미분양」 단계는 낡은 채 남은 것이 있다 — 기록 판정이 없는 단지에는 칩을 안 단다
+  it("「미분양」 단계 칩은 미분양 기록이 있을 때만 — 칸이 없는 옛 자료는 그대로, 다른 단계도 그대로", () => {
+    const chip = (/** @type {any} */ over) => {
+      const { unmount } = render(
+        <AptCard {...makeProps({ apt: makeApt({ unsold: null, unsoldRate: null, ...over }) })} />
+      );
+      const shown = screen.queryByText(over.presaleStage) != null;
+      unmount();
+      return shown;
+    };
+    expect(chip({ presaleStage: "미분양", unsoldRecord: null })).toBe(false);
+    expect(chip({ presaleStage: "미분양", unsoldRecord: "naver" })).toBe(true);
+    expect(chip({ presaleStage: "미분양", unsoldRecord: undefined })).toBe(true);
+    expect(chip({ presaleStage: "분양중", unsoldRecord: null })).toBe(true);
+  });
+
+  it("미분양 기록 판정만 바뀌어도 「미분양」 칩이 따라 바뀐다(memo)", () => {
+    const props = makeProps({
+      apt: makeApt({ unsold: null, unsoldRate: null, presaleStage: "미분양", unsoldRecord: null }),
+    });
+    const { rerender } = render(<AptCard {...props} />);
+    expect(screen.queryByText("미분양")).toBeNull();
+    rerender(<AptCard {...props} apt={{ ...props.apt, unsoldRecord: "naver" }} />);
+    expect(screen.getByText("미분양")).toBeInTheDocument();
+  });
+
   it("presaleStage가 null이면 분양 배지 미표시", () => {
     render(<AptCard {...makeProps({ apt: makeApt({ presaleStage: null }) })} />);
     expect(screen.queryByText("분양중")).toBeNull();

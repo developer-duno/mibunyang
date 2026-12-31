@@ -22,9 +22,9 @@ const FACT_SOURCES = new Set(["applyhome", "govlist", "hold"]);
 const RECENT_MONTHS = 6;
 
 /**
- * 네이버 「미분양」 단계를 기록으로 치는 두 경계. 네이버 분양 수집은 2026-12-26 에 꺼졌다 —
- * 그 전 마지막 회차들(2026-12)에서 본 단계만 치고, 그 뒤로는 RECENT_MONTHS 가 지나면 저절로 빠진다(2027-06).
- * 다시 켜면 이 두 값은 그대로 두어도 된다. 준공이 2024-01 전이면 단계 글자가 낡은 채 남은 것이라 치지 않는다.
+ * 네이버 「미분양」 단계를 기록으로 치는 두 경계. 분양 정보 수집(`naver-presale.mjs`)은 계속 돈다
+ * (2026-12-26 에 끈 것은 매물 창구 — `_naver-land.mjs`). 2026-12 뒤에 본 단계만 치고, 본 지 RECENT_MONTHS 가 지나면
+ * 빠진다 — 이 수집이 멈추면 여섯 달 뒤 저절로 다 빠진다. 준공이 2024-01 전이면 단계 글자가 낡은 채 남은 것이라 치지 않는다.
  */
 const NAVER_SEEN_FROM = "2026-12";
 const NAVER_COMPLETION_FROM = "202401";
@@ -160,6 +160,17 @@ export function officialUnsoldSource(month) {
 }
 
 /**
+ * 공식 합계 한 줄 — 상세·단지 정적 장·지역 허브가 같은 글을 쓴다. 곳 이름이나 합계가 없으면 null.
+ * @param {string | null | undefined} place 합계가 가리키는 곳 @param {number | null | undefined} total @param {unknown} month
+ * @returns {{ label: string, total: string, value: string } | null}
+ */
+export function officialUnsoldText(place, total, month) {
+  if (total == null || !place) return null;
+  const text = `${Number(total).toLocaleString("ko-KR")}세대`;
+  return { label: `${place} 전체 미분양`, total: text, value: `${text} · ${officialUnsoldSource(month)}` };
+}
+
+/**
  * 단지 수를 모를 때만 보여 주는 시군구 공식 합계 — 단지 수·명단 비공개·완판 확인이 있으면 null.
  * @param {Apt | null | undefined} apt
  * @returns {{ label: string, value: string, chip: string } | null}
@@ -168,13 +179,8 @@ export function officialUnsoldSource(month) {
 export function guUnsoldText(apt) {
   if (apt == null || apt.unsold != null || countsAsUnsold(apt)) return null;
   // 이름은 단지의 구(gu)가 아니라 합계가 가리키는 곳 — 수원시 권선구 단지라도 통계는 「수원시」 하나다
-  if (apt.guUnsold == null || !apt.guUnsoldPlace) return null;
-  const label = `${apt.guUnsoldPlace} 전체 미분양`;
-  const total = `${Number(apt.guUnsold).toLocaleString("ko-KR")}세대`;
+  const t = officialUnsoldText(apt.guUnsoldPlace, apt.guUnsold, apt.guUnsoldMonth);
+  if (!t) return null;
   const m = readMonth(apt.guUnsoldMonth);
-  return {
-    label,
-    value: `${total} · ${officialUnsoldSource(apt.guUnsoldMonth)}`,
-    chip: `${label} ${total}${m ? ` (${m.month}월)` : ""}`,
-  };
+  return { label: t.label, value: t.value, chip: `${t.label} ${t.total}${m ? ` (${m.month}월)` : ""}` };
 }

@@ -31,7 +31,7 @@ import {
 } from "../src/utils/aptStaticBody.mjs";
 import { DETAIL_BUCKET_COUNT, detailBucketName } from "../src/utils/bucketHash.mjs";
 // 미분양 상태 판정·문구표(세션689 PR-3) — 화면(목록 필터·카드 칩·상세)과 같은 구현을 쓴다(복사 금지).
-import { inUnsoldList } from "../src/utils/unsoldFacts.mjs";
+import { inUnsoldList, officialUnsoldText } from "../src/utils/unsoldFacts.mjs";
 import { UNSOLD_STATE_LABEL, unsoldListSource, unsoldStateOf } from "../src/utils/unsoldState.mjs";
 
 export { fmtMoveInNode, fmtPriceNode, hubUnitsText };
@@ -909,8 +909,17 @@ export function guStatLine(gu, apts) {
   return vals.size === 1 ? `${gu} 합계출산율 ${[...vals][0]}명` : "";
 }
 
-/** 허브 제목 꼴(결정 34) @param {string} place @param {number} n @param {number} m */
-const hubTitle = (place, n, m) => `${place} 분양·미분양 아파트 ${n}곳 (미분양 기록 ${m}곳)`;
+/** 허브 본문의 공식 합계 줄 — 합계가 없으면 빈 글자. @param {string | null | undefined} place @param {number | null | undefined} total @param {unknown} month @returns {string} */
+const hubOfficialHtml = (place, total, month) => {
+  const t = officialUnsoldText(place, total, month);
+  return t ? `<p>${esc(`${t.label} ${t.value}`)}</p>` : "";
+};
+
+/** 단지 줄이 있는 허브의 설명 글 끝 — 공식 합계 줄이 본문에 있을 때만 그 수를 약속한다. @param {string} officialHtml @returns {string} */
+const hubDescTail = (officialHtml) => `단지별 분양가·입주 시기${officialHtml ? "와 공식 미분양 세대수" : ""}`;
+
+/** 허브 제목 꼴(결정 34) — 미분양 기록이 0곳이면 괄호를 뺀다. @param {string} place @param {number} n @param {number} m */
+const hubTitle = (place, n, m) => `${place} 분양·미분양 아파트 ${n}곳${m > 0 ? ` (미분양 기록 ${m}곳)` : ""}`;
 
 // 폴더 이름으로 못 쓰는 구 이름 판정(badDirName)은 src/utils/nearbyComplexes.mjs 에서 가져온다 —
 // 단지 장 경로 줄이 "그 구 허브가 있나"를 같은 함수로 판정해야 한다(세션671).
@@ -1028,12 +1037,16 @@ export function buildRegionPages(template, list) {
   const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   const sidos = [...bySido.keys()].sort((x, y) => SIDO_LIST.indexOf(x) - SIDO_LIST.indexOf(y));
 
+  // 공식 합계의 기준월 — 굽기가 모든 카드에 같은 달을 붙인다(합계 없는 카드는 빈칸 · 홈 막대와 같은 방식)
+  const officialMonth = list.find((a) => a?.guUnsoldMonth)?.guUnsoldMonth;
+
   for (const sido of sidos) {
     const s = /** @type {NonNullable<ReturnType<typeof bySido.get>>} */ (bySido.get(sido));
     const sidoPath = regionHubPath(sido);
     const sidoUrl = `${ORIGIN}${sidoPath}`;
     const stat = sidoStatLine(sido, s.all);
     const statHtml = stat ? `<p>${esc(stat)}</p>` : "";
+    const sidoOfficialHtml = hubOfficialHtml(sido, s.all.find((a) => a.sidoUnsold != null)?.sidoUnsold, officialMonth);
 
     // ── 구 허브 ──
     const gus = [...s.byGu.entries()].sort((x, y) => y[1].length - x[1].length || byName(x[0], y[0]));
@@ -1047,12 +1060,15 @@ export function buildRegionPages(template, list) {
       const path = regionHubPath(sido, gu);
       const url = `${ORIGIN}${path}`;
       const names = sorted.slice(0, 3).map((a) => String(a.name));
-      const desc = `${title} — ${names.join("·")}${n > 3 ? " 등" : ""} 단지별 분양가·미분양 세대·입주 시기.`;
+      const official = apts.find((a) => a.guUnsold != null);
+      const officialHtml = hubOfficialHtml(official?.guUnsoldPlace, official?.guUnsold, officialMonth);
+      const desc = `${title} — ${names.join("·")}${n > 3 ? " 등" : ""} ${hubDescTail(officialHtml)}.`;
       const noindex = n <= HUB_NOINDEX_MAX;
       const body = hubBody(
         `<nav aria-label="breadcrumb"><a href="/">전국</a> › <a href="${esc(sidoPath)}">${esc(sido)}</a> › ${esc(gu)}</nav>` +
           `<h1>${esc(title)}</h1>` +
           (guStat ? `<p>${esc(guStat)}</p>` : "") +
+          officialHtml +
           `<ul>${sorted.map(hubAptLine).join("")}</ul>` +
           `<p><a href="${esc(sidoPath)}">${esc(sido)} 전체 보기 ›</a></p>` +
           `<p><a href="/">전국 목록으로 ›</a></p>`,
@@ -1088,11 +1104,12 @@ export function buildRegionPages(template, list) {
     const noGuSorted = [...s.noGu].sort(hubAptOrder);
     const lead = gus.length > 0 ? gus.slice(0, 3).map(([gu]) => gu) : noGuSorted.slice(0, 3).map((a) => String(a.name));
     const leadMore = (gus.length > 0 ? gus.length : noGuSorted.length) > 3 ? " 등" : "";
-    const desc = `${title} — ${lead.join("·")}${leadMore} ${gus.length > 0 ? "시군구별 단지 수와 목록" : "단지별 분양가·미분양 세대·입주 시기"}.`;
+    const desc = `${title} — ${lead.join("·")}${leadMore} ${gus.length > 0 ? "시군구별 단지 수와 목록" : hubDescTail(sidoOfficialHtml)}.`;
     const body = hubBody(
       `<nav aria-label="breadcrumb"><a href="/">전국</a> › ${esc(sido)}</nav>` +
         `<h1>${esc(title)}</h1>` +
         statHtml +
+        sidoOfficialHtml +
         (gus.length > 0 ? `<h2>시군구</h2><ul>${guItems}</ul>` : "") +
         (noGuSorted.length > 0 ? `<h2>${esc(sido)} 단지</h2><ul>${noGuSorted.map(hubAptLine).join("")}</ul>` : "") +
         `<p><a href="/">전국 목록으로 ›</a></p>`,

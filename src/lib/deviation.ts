@@ -23,7 +23,7 @@ export type Deviation = {
   state: "ok" | "sparse" | "uniform" | "missing";
   /**
    * 0~100. 판정하는 줄은 **클수록 유리**(낮을수록 좋은 지표는 뒤집는다), `neutral` 줄은 백분위 그대로
-   * (클수록 값이 큼). 지금 8줄은 둘 다 "막대가 오른쪽일수록 값이 큼"이다 — 남은 판정 줄(주차·전용률)이
+   * (클수록 값이 큼). 지금 7줄은 둘 다 "막대가 오른쪽일수록 값이 큼"이다 — 남은 판정 줄(주차·전용률)이
    * 모두 높을수록 좋은 줄이라 뒤집히지 않는다(세션652).
    */
   fav: number | null;
@@ -34,9 +34,6 @@ export type Deviation = {
   /** 지역 표본이 모자라 전국 기준으로 그렸는가 → 회색 `전국` 배지 */
   nationalFallback: boolean;
 };
-
-/** 값이 빈 줄의 기본 끝 글자 — spec `missingText` 가 아는 사실을 주면 그 글자로 바뀐다(`withMissingText`) */
-const MISSING_TEXT = "미수집";
 
 /** 이 안이면 "평균 수준"으로 본다 (백분위 50 기준 ±3) */
 const NEUTRAL_BAND = 3;
@@ -112,7 +109,7 @@ export function computeDeviation(
   const missing: Deviation = {
     state: "missing",
     fav: null,
-    text: MISSING_TEXT,
+    text: "미수집",
     tone: "neutral",
     nationalFallback: false,
   };
@@ -172,21 +169,7 @@ export function computeDeviation(
   };
 }
 
-/**
- * 값이 빈 줄(`missing`)의 끝 글자 — spec 에 `missingText` 가 있고 그 재료가 사실을 알려 주면 「미수집」 대신 그 글자
- * (세션689 PR-3 · 미분양 줄 「비공개」). 상태·막대 모양(회색 빗금)은 그대로. 그 밖의 상태·spec 은 받은 그대로 돌려준다.
- */
-export function withMissingText(spec: DeviationFieldSpec, apt: Record<string, unknown>, dev: Deviation): Deviation {
-  if (dev.state !== "missing" || !spec.missingText) return dev;
-  const text = spec.missingText.text(...spec.missingText.from.map((f) => apt[f]));
-  return text ? { ...dev, text } : dev;
-}
-
-/**
- * 편차 줄들이 읽는 입력이 두 단지에서 같은가 — memo 비교 함수용.
- *
- * 필드 값과 빈 줄 끝 글자 재료(`missingText.from`)를 같은 순회에서 본다 — 재료만 바뀐 단지가 옛 화면으로 남지 않게.
- */
+/** 편차 줄들이 읽는 입력이 두 단지에서 같은가 — memo 비교 함수용. */
 export function deviationInputsEqual(
   fields: readonly DeviationFieldSpec[],
   a: Record<string, unknown>,
@@ -194,10 +177,6 @@ export function deviationInputsEqual(
 ): boolean {
   for (const f of fields) {
     if (a[f.field] !== b[f.field]) return false;
-    // 세션689: 빈 줄 끝 글자 재료(`missingText.from` — 미분양 줄 「비공개」)도 같은 순회에서 본다
-    for (const dep of f.missingText?.from ?? []) {
-      if (a[dep] !== b[dep]) return false;
-    }
   }
   return true;
 }
@@ -218,8 +197,7 @@ export function deviationAriaLabel(
   const where = dev.nationalFallback ? "전국" : regionLabel;
   switch (dev.state) {
     case "missing":
-      // 세션689: 끝 글자가 아는 사실(`withMissingText` — 「비공개」)이면 「자료가 아직 없습니다」는 거짓이라 그 사실을 읽는다
-      return dev.text === MISSING_TEXT ? `${spec.label} 자료가 아직 없습니다.` : `${spec.label} ${dev.text}.`;
+      return `${spec.label} 자료가 아직 없습니다.`;
     case "sparse":
       return `${spec.label} ${formattedValue}. ${where}에 비교할 단지가 적어 견주지 못했습니다.`;
     case "uniform":

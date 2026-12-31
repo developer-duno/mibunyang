@@ -4,7 +4,7 @@ import { gotoListTab, stubApartmentsWith, stubProxyApis } from "./helpers";
 
 // 세션689 PR-3(설계서 docs/superpowers/plans/2026-11-01-govlist-unsold-source.md §6 · 👤 Q7·Q8·11/04) —
 // 지자체 명단 등재·수 비공개 카드가 ① 기본 목록(「미분양 기록이 없는 단지도 보기」 꺼짐 = hideNoUnsold)에 남고
-// ② 칩 「미분양 수 비공개 · 대구시 9월 명단」 ③ 편차 막대 미분양 줄 끝 글자 「비공개」를 그리는지 실제 화면으로 본다.
+// ② 칩 「미분양 수 비공개 · 대구시 9월 명단」 ③ 편차 막대에 미분양 줄이 없는지(세션719) 실제 화면으로 본다.
 // 픽스처 = CI 공용 목록(운영 응답에서 고른 8곳)에 두류 꼴 한 장을 덧붙인 것 — 운영 DB 에는 아직 그 칸이 없다.
 
 const CI_LIST = JSON.parse(readFileSync(new URL("./fixtures/apartments-ci.json", import.meta.url), "utf8")) as {
@@ -49,10 +49,11 @@ test.describe("지자체 명단 등재 · 수 비공개 카드 (세션689)", () 
     await gotoListTab(page);
   });
 
-  test("기본 목록에 남고 칩·막대 끝 글자가 「비공개」를 말한다", async ({ page }) => {
+  test("기본 목록에 남고 칩이 「비공개」를 말한다 · 편차 막대에는 미분양 줄이 없다", async ({ page }) => {
     const card = page.getByTestId("apt-card").filter({ hasText: NAME });
     await expect(card).toHaveCount(1, { timeout: 15000 });
     await expect(card).toContainText("미분양 수 비공개 · 대구시 9월 명단");
-    await expect(card.getByRole("img", { name: "미분양 비공개." })).toHaveCount(1);
+    await expect(card.getByRole("img", { name: /^역세권/ })).toHaveCount(1);
+    await expect(card.getByRole("img", { name: /^미분양/ })).toHaveCount(0);
   });
 });

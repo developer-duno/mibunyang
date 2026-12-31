@@ -32,11 +32,12 @@ describe("attachUnsoldFacts", () => {
     const [a, b, c] = attachUnsoldFacts(cards, SRC);
     expect(a).toEqual({
       id: "a", region: "경기", gu: "평택시", unsold: null, unsoldRate: null, unsoldSource: null,
-      unsoldRecord: null, reofferYear: null,
+      unsoldEstimated: true, unsoldRecord: null, reofferYear: null,
       guUnsold: 3125, guUnsoldPlace: "평택시", guUnsoldMonth: "202610", sidoUnsold: 13001,
     });
     expect(b).toMatchObject({ unsold: null, unsoldRecord: "reoffer", reofferYear: 2026, guUnsold: 12 });
     expect(c).toMatchObject({ unsold: 72, unsoldRate: 5, unsoldSource: "applyhome", unsoldRecord: "fact" });
+    expect(c).not.toHaveProperty("unsoldEstimated"); // 지운 단지에만 붙는다
     expect(cards[0].unsold).toBe(39); // 입력은 안 바꾼다
   });
 

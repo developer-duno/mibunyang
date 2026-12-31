@@ -141,6 +141,8 @@ export interface Apt {
   // 세션719 — 굽기(scripts/_unsold-facts-bake.mjs)가 붙이는 칸. 그 전에 구운 JSON 에는 없다(undefined).
   /** 첫 목록에 드는 근거 — 판정은 src/utils/unsoldFacts.mjs `inUnsoldList` */
   unsoldRecord?: "fact" | "reoffer" | "naver" | null;
+  /** 추정한 수라 굽기가 지웠다(지운 단지에만 true) — 관리자 점수표 한 줄에만 쓴다 */
+  unsoldEstimated?: boolean;
   /** 가장 최근 추가 모집 공고의 해 */
   reofferYear?: number | null;
   /** 그 시군구 전체 미분양(국토교통부 공식 합계 — 이 단지의 수가 아니다) */

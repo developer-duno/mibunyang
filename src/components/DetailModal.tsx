@@ -165,9 +165,9 @@ export const DetailModal = memo(function DetailModal({
   // 비로그인 점수 블라인드 (단계 2-A). 세션 503(2-B)이 상세 게이트를 없애면서 이 분기가 실제로
   // 켜졌다 — 이제 비로그인·검색엔진이 여기까지 도달한다(그 전까지는 도달 자체가 불가능했다).
   const blind = !isLoggedIn;
-  // 종합 탭 편차 스트립 8줄 (세션 487 PR-4) — 카드와 **같은 컴포넌트**, 트랙만 넓다.
+  // 종합 탭 편차 스트립 7줄 (세션 487 PR-4) — 카드와 **같은 컴포넌트**, 트랙만 넓다.
   // 카드에서 배운 읽는 법("오른쪽으로 길수록 값이 큼" — 세션652)이 팝업에서 그대로 통해야 하기 때문.
-  // 지역 분포가 있어야만 그린다(없으면 "미수집" 8줄짜리 빈 블록). 다른 차트·서랍은 이 값을
+  // 지역 분포가 있어야만 그린다(없으면 "미수집" 7줄짜리 빈 블록). 다른 차트·서랍은 이 값을
   // 안 쓰므로 세션 505 에 게이트를 걷어냈다 — 되돌림용 플래그도 같이 졸업.
   const showDeviation = regionStats != null;
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -615,8 +615,8 @@ export const DetailModal = memo(function DetailModal({
             세션508 PR-3a A1: 강점/보완 요약 줄은 위 판정 한 줄로 이관 — 이제 막대만 그린다. */}
                 {profile && !blind && <ProfileWeightBar weights={PROFILES[profile].w} cats={res.cats} />}
 
-                {/* 요약 시각화 — "이 단지 vs 같은 지역 한가운데 값" 8줄 (세션 487 PR-4).
-                  카드의 3줄과 같은 컴포넌트라 읽는 법이 그대로 이어진다. 트랙만 넓다.
+                {/* 요약 시각화 — "이 단지 vs 같은 지역 한가운데 값" 7줄 (세션 487 PR-4).
+                  카드의 2줄과 같은 컴포넌트라 읽는 법이 그대로 이어진다. 트랙만 넓다.
                   세션508 PR-3a A4: 미니카드 뒤로 이동(위 주석 참조). apt 는 raw(mergedApt 아님) —
                   detail 버킷(staticDataApi.ts:63-73)에 이 컴포넌트가 읽는 필드가 없어 값이 안
                   바뀐다(전수 grep 확인, v1 의 "PresaleInfo 만 raw" 단정은 오류였다). */}
@@ -835,6 +835,7 @@ export const DetailModal = memo(function DetailModal({
                   competitionApplicants={(mergedApt ?? apt).competitionApplicants as number | null}
                   moveIn={(mergedApt ?? apt).presaleMoveIn as string | null}
                   completion={(mergedApt ?? apt).completion as string | null}
+                  fetchedAt={(mergedApt ?? apt).presaleFetchedAt as string | null}
                 />
                 {/* 세션508 PR-3a A5: raw apt → mergedApt ?? apt 통일. ⚠️ 다만 **값이 바뀌지는 않는다** —
                   이 컴포넌트가 읽는 건 presale* 계열인데 detail 버킷(staticDataApi.ts:63-73)엔 그 필드가

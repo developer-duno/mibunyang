@@ -1,5 +1,4 @@
 import { fmtPrice } from "@/lib/format";
-import { UNSOLD_DEVIATION_HIDDEN_TEXT } from "@/utils/unsoldState.mjs";
 
 /**
  * 편차 스트립에 그릴 필드 정의 — 라벨·유불리 방향·양끝 한글 끝말·문장 조각을 한곳에 모은다.
@@ -17,7 +16,7 @@ import { UNSOLD_DEVIATION_HIDDEN_TEXT } from "@/utils/unsoldState.mjs";
 export type DeviationUnit =
   /** 비율 차이를 % 로: 분양가·관리비처럼 "얼마나 싼가" */
   | "percent"
-  /** 이미 % 인 지표라 차이를 %p 로: 미분양률·전세가율·전용률 */
+  /** 이미 % 인 지표라 차이를 %p 로: 전세가율·전용률 */
   | "percentPoint"
   /** 거리처럼 배수가 자연스러운 것: 2배 넘게 멀면 "N배 멂" */
   | "ratio";
@@ -44,8 +43,8 @@ export type DeviationFieldSpec = {
    * 공인 기준이 없다). 켜면 `lib/deviation.ts` 가 ① 막대를 뒤집지 않고(오른쪽 = 값이 높음, `better` 무시)
    * ② 색을 중립 하나로 ③ 값 문구를 산술 방향 말(`12% 낮음`·`3%p 높음`·`같음`)로 적는다.
    * `goodWord`/`badWord` 는 이 줄에서 쓰지 않는다. 끝말도 `낮다`/`높다` 로 둔다.
-   * 세션652(사장님 결정 ② 값 그대로): 미분양·역세권·소득부담·관리비도 켰다 — 낮을수록 좋은 줄을 뒤집으면
-   *   끝말(왼쪽 = 값이 낮음)과 막대(오른쪽 = 유리)가 어긋나 "0.2%p 적어요" 막대가 "많다" 쪽으로 뻗었다.
+   * 세션652(사장님 결정 ② 값 그대로): 역세권·소득부담·관리비도 켰다 — 낮을수록 좋은 줄을 뒤집으면
+   *   끝말(왼쪽 = 값이 낮음)과 막대(오른쪽 = 유리)가 어긋난다.
    */
   neutral?: boolean;
   /**
@@ -68,25 +67,17 @@ export type DeviationFieldSpec = {
    * 그 비용을 치를 이유가 없어 단위만 여기 적어 둔다.
    */
   valueUnit: string;
-  /**
-   * 이 단지 값이 비었을 때(`missing`) 끝 글자를 「미수집」 대신 **아는 사실**로 바꾼다(세션689 PR-3 · 👤 11/04 「'비공개'로」).
-   * 값이 없는 이유를 우리가 알 때만 쓴다 — 미분양 줄: 지자체 명단에 올라 있으나 수는 비공개(`unsoldListedHidden`)면
-   * 「비공개」. `text` 는 `from` 에 적은 필드 값을 그 순서대로 받아 글자 또는 null(null 이면 「미수집」 그대로).
-   * 막대 모양(회색 빗금)·상태(`missing`)는 그대로이고 글자만 바뀐다. `AptCard` memo 비교도 같은 `from` 을 돈다
-   * (`deviationInputsEqual` — 재료만 바뀐 카드가 옛 글자로 남지 않게).
-   */
-  missingText?: {
-    from: readonly string[];
-    text: (..._values: unknown[]) => string | null;
-  };
 };
 
 /**
- * 카드에 넣는 3줄. "싼가 / 안 팔리나 / 교통 되나" 에 하나씩 답한다.
- * 순서 고정 — 30장을 세로로 훑을 때 "세 번째 줄은 역세권"이 학습되게 한다.
+ * 카드에 넣는 2줄. "싼가 / 교통 되나" 에 하나씩 답한다.
+ * 순서 고정 — 30장을 세로로 훑을 때 "두 번째 줄은 역세권"이 학습되게 한다.
  *
- * 선정 근거(2026-08-03 재실측): price 94.8% · unsoldRate 84.4% ·
- * subwayDist 82.9%(센티널 270건 제외). 전부 17개 시도에서 지역 기준값 산출 가능.
+ * 선정 근거(2026-08-03 재실측): price 94.8% · subwayDist 82.9%(센티널 270건 제외).
+ * 전부 17개 시도에서 지역 기준값 산출 가능.
+ *
+ * ⚠️ 미분양률은 넣지 않는다(세션719) — 추정을 빼면 비율을 아는 카드가 47장뿐이고 그중 37장이 0 이라,
+ *    187세대가 남은 단지에도 "이 지역은 다 같아요"가 붙었다.
  */
 export const CARD_DEVIATION_FIELDS: readonly DeviationFieldSpec[] = [
   {
@@ -117,25 +108,6 @@ export const CARD_DEVIATION_FIELDS: readonly DeviationFieldSpec[] = [
     neutral: true,
   },
   {
-    // 세션652(사장님 결정 ② 값 그대로): 재는 것 = 같은 지역 분양 단지 미분양률 분포 안의 백분위와 한가운데 값과의
-    //   차이 %p. "적어요/많아요"·파랑/주황을 빼고 `neutral` — 막대는 미분양률이 높을수록 오른쪽, 끝말도 낮다/높다.
-    field: "unsoldRate",
-    valueUnit: "%",
-    label: "미분양",
-    better: "low",
-    lowWord: "낮다",
-    highWord: "높다",
-    unit: "percentPoint",
-    goodWord: "낮음",
-    badWord: "높음",
-    neutral: true,
-    // 세션689 PR-3(👤 11/04): 지자체 명단 등재·수 비공개면 「미수집」이 거짓 — 「비공개」(글자 = unsoldState.mjs).
-    missingText: {
-      from: ["unsoldListedHidden"],
-      text: (hidden) => (hidden === true ? UNSOLD_DEVIATION_HIDDEN_TEXT : null),
-    },
-  },
-  {
     // 세션652(사장님 결정 ② 값 그대로): 재는 것 = 가장 가까운 역까지 거리의 백분위와 한가운데 값과의 차이.
     //   `neutral` — 막대는 역에서 멀수록 오른쪽. 거리라 끝말은 가깝다/멀다(사실), 값 문구는 `41% 가까움`·`3배 멂`.
     field: "subwayDist",
@@ -153,7 +125,7 @@ export const CARD_DEVIATION_FIELDS: readonly DeviationFieldSpec[] = [
 ];
 
 /**
- * 팝업 종합 탭에 넣는 8줄 = 카드 3줄 + 5줄. 카드와 **같은 컴포넌트**를 쓰고 트랙만 넓다
+ * 팝업 종합 탭에 넣는 7줄 = 카드 2줄 + 5줄. 카드와 **같은 컴포넌트**를 쓰고 트랙만 넓다
  * — 카드에서 배운 읽는 법이 팝업에서 그대로 통해야 하기 때문이다.
  *
  * ⚠️ `supplyRatio` 는 영구 제외 — 재실측 채움률 **0.0%**(1,581행 전부 null).

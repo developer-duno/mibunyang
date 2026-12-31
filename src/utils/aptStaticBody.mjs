@@ -16,6 +16,7 @@
  */
 
 import { unsoldFieldLabel } from "./unsoldState.mjs";
+import { guUnsoldText } from "./unsoldFacts.mjs";
 
 /** 상세 창 종합 탭 맨 아래 출처 글 — 원본 `src/components/DetailModal.tsx` 출처 footer(글자 그대로 · 시험이 소스 대조) */
 export const SOURCE_TEXT =
@@ -949,6 +950,8 @@ export function basicLinesNode(a) {
   const unsoldKnown = unsold !== "—" && unsold !== "미수집";
   const uu = [units !== "정보 없음" ? `총 ${units}` : null, unsoldKnown ? `미분양 ${unsold}` : null].filter(Boolean);
   if (uu.length) out.push(uu.join(" · "));
+  const guUnsold = guUnsoldText(a);
+  if (guUnsold) out.push(`${guUnsold.label} ${guUnsold.value}`);
   const moveIn = fmtMoveInNode(a.completion, a.presaleMoveIn);
   if (moveIn !== "-") out.push(`입주: ${moveIn}`);
   if (a.builder) out.push(`시공사: ${String(a.builder)}`);

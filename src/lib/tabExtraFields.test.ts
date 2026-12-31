@@ -32,6 +32,7 @@ const INTENTIONALLY_UNRENDERED: Record<string, string> = {
   id: "내부 식별자 — 손님에게 의미 0 (관리자 표에는 그대로 있음)",
   naverNearbyAvg: "바로 위 '네이버 주변 중위가'와 같은 이야기 (세션 505, 관리자 표에는 그대로 있음)",
   lastUnsoldEventAt: "첫 분양 공고일 — 「마지막」 추가 모집 날짜로 잘못 읽혔다, 카드는 reofferYear 의 해만 (세션719)",
+  unsoldRate: "편차 줄에서 뺐다 — 아는 47장 중 37장이 0%, 손님 표면은 카드 경고 칩·점수 탭 (세션719)",
   schoolScore: "점수 재료 — 손님 표현은 등급(schoolGrade) 쪽이다 (세션 505)",
   isRegulated: "규제 이야기는 종합 탭 규제현황·분양 카드 '공고 당시 규제'가 자기 출처로 한다 (세션 505)",
   // 혜택 9종: 실측 채움률 전부 0.0%. 손님 표면은 종합 탭 혜택 칩(benefits)·카드 할인 배지 (세션 505 Q1 승인)
@@ -471,8 +472,8 @@ describe("차트가 이미 보여준 필드 — 손 목록이 차트와 어긋�
   it("헤더·카드·차트가 이미 말한 값은 서랍에 없다", () => {
     const gone = [
       "pp", // 편차 스트립 1번째 줄
-      "unsoldRate", // 〃 2번째
-      "subwayDist", // 〃 3번째 (+거리 점 그림)
+      "unsoldRate", // 세션719 에 편차 줄에서 빼면서 INTERNAL_ONLY_FIELDS 로
+      "subwayDist", // 편차 스트립 2번째 (+거리 점 그림)
       "jeonseRate", // 옛 편차 스트립 4번째 — 세션609 라) 에 같은 단지 값으로 바뀌어 INTERNAL_ONLY_FIELDS 로
       "pir", // 〃 5번째
       "parkingRatio", // 〃 6번째

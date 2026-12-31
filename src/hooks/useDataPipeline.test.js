@@ -602,6 +602,22 @@ describe("useDataPipeline", () => {
       expect(total).toBe(1); // known(입주완료) 1건만 — unknown 은 어느 키에도 안 들어간다
       expect(Object.keys(moveInCounts).sort()).toEqual(["미입주", "입주완료", "입주예정"].sort());
       expect(moveInCounts["입주완료"]).toBe(1);
+      expect(counts?.moveInTotal).toBe(2); // 「전체 (N)」은 모르는 단지까지(세션719)
+    });
+
+    it("「전체 (N)」 = 그 화면 목록의 수 — 다른 필터가 걸리면 그것을 지난 수, 입주 필터는 안 본다", () => {
+      const apts = [
+        makeApt({ id: "a", region: "서울", completion: "202001", unsold: 3 }),
+        makeApt({ id: "b", region: "서울", completion: "202001", unsold: null, unsoldRecord: "reoffer" }),
+        makeApt({ id: "c", region: "서울", completion: "202001", unsold: null, unsoldRecord: null }),
+        makeApt({ id: "d", region: "경기", completion: "202001", unsold: null, unsoldRecord: null }),
+      ];
+      const total = (/** @type {any} */ o) =>
+        renderPipeline({ apartments: apts, ...o }).result.current.filterOptionCounts?.moveInTotal;
+      expect(total({})).toBe(4);
+      expect(total({ hideNoUnsold: true })).toBe(2);
+      expect(total({ filterRegion: "서울" })).toBe(3);
+      expect(total({ filterRegion: "서울", moveInFilter: "미입주" })).toBe(3);
     });
 
     // 👤 D3(세션691 11/04 · 세션692 PR-4) — 준공 지난 명단 비공개 단지는 「미입주」 필터 목록·개수 배지 둘 다에 든다.
