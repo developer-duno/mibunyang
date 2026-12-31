@@ -34,7 +34,7 @@
       "readers": [
         "그집얼마"
       ],
-      "note": "미분양 단독 쓰기(수십 개 수집기 · 표가 넓어 칸 단위 생략). 그집얼마는 Apartment 모델 59칸을 읽는다(db_only 52칸은 그집얼마 미사용). 새 칸 sgis_emd_cd·sgis_mapped_at = sgis-map-emd.mjs(화요일). FK 자식 10개 표가 ON DELETE CASCADE(+ unsold_gov_list.apartment_id·bld_register_title.apartment_id 는 ON DELETE SET NULL — 세션687·722, 원문 행은 남김). 세션687(마이그 20261102000000): unsold_source CHECK 허용값에 'govlist'(지자체 단지별 미분양 명단) 추가 · 새 칸 unsold_listed_as_of DATE(명단 등재 확인 기준월) · unsold_listed_total INT(명단 총분양 Σ — govlist 행에만) — 둘 다 NULL 허용, 쓰는 곳 = scripts/collectors/collect-unsold-govlist.mjs(--apply · 첫 반영 2026-11-04 대구 9월말 명단 35행, 이후 로컬 러너 매달 8일 자동 반영 — 세션693 PR-4b) + scripts/backfill-unsold-source.mjs(hold↔govlist op). 그집얼마 코드에서 unsold_source 를 읽는 곳 0건(11/02 확인) — 첫 반영 쪽지 = 그집얼마 메모리 handoff_from_mibunyang_2026-11-04_govlist_first_apply.md. 세션722(마이그 20270105000000): 새 칸 use_approved_on DATE(건축물대장으로 확인된 사용승인일) · use_approved_src TEXT(CHECK NULL 또는 'bldrgst' — 날짜가 있으면 필수) · use_approved_checked_at TIMESTAMPTZ(마지막으로 대장을 본 때) · use_approved_basis JSONB(근거·판정) — 넷 다 NULL 허용, 쓰는 곳 = scripts/collectors/collect-building-register.mjs. completion 은 그대로(뜻 = 입주 예정 달)."
+      "note": "미분양 단독 쓰기(수십 개 수집기 · 표가 넓어 칸 단위 생략). 그집얼마는 Apartment 모델 59칸을 읽는다(db_only 52칸은 그집얼마 미사용). 새 칸 sgis_emd_cd·sgis_mapped_at = sgis-map-emd.mjs(화요일). FK 자식 10개 표가 ON DELETE CASCADE(+ unsold_gov_list.apartment_id·bld_register_title.apartment_id·applyhome_reoffer_notices.apartment_id 는 ON DELETE SET NULL — 세션687·722·723, 원문 행은 남김). 세션687(마이그 20261102000000): unsold_source CHECK 허용값에 'govlist'(지자체 단지별 미분양 명단) 추가 · 새 칸 unsold_listed_as_of DATE(명단 등재 확인 기준월) · unsold_listed_total INT(명단 총분양 Σ — govlist 행에만) — 둘 다 NULL 허용, 쓰는 곳 = scripts/collectors/collect-unsold-govlist.mjs(--apply · 첫 반영 2026-11-04 대구 9월말 명단 35행, 이후 로컬 러너 매달 8일 자동 반영 — 세션693 PR-4b) + scripts/backfill-unsold-source.mjs(hold↔govlist op). 그집얼마 코드에서 unsold_source 를 읽는 곳 0건(11/02 확인) — 첫 반영 쪽지 = 그집얼마 메모리 handoff_from_mibunyang_2026-11-04_govlist_first_apply.md. 세션722(마이그 20270105000000): 새 칸 use_approved_on DATE(건축물대장으로 확인된 사용승인일) · use_approved_src TEXT(CHECK NULL 또는 'bldrgst' — 날짜가 있으면 필수) · use_approved_checked_at TIMESTAMPTZ(마지막으로 대장을 본 때) · use_approved_basis JSONB(근거·판정) — 넷 다 NULL 허용, 쓰는 곳 = scripts/collectors/collect-building-register.mjs. completion 은 그대로(뜻 = 입주 예정 달). 세션723(마이그 20270108000000): 새 칸 reoffer_notice_count INT(그 행에 짝이 된 청약홈 추가 모집 공고 수) · reoffer_last_notice_on DATE(가장 새 공고일) · reoffer_last_shortfall INT(가장 새 공고의 주택형별 모자람 합 · 0 = 접수가 다 참) — 셋 다 NULL 허용(NULL = 아직 계산 안 함 또는 모름), 쓰는 곳 = assign-reoffer-unsold.mjs --only=counts(PR-3b — 아직 없음, 지금은 전부 NULL)."
     },
     "api_quota_log": {
       "owner": "mibunyang"
@@ -45,6 +45,14 @@
     },
     "applyhome_events": {
       "owner": "mibunyang"
+    },
+    "applyhome_reoffer_cmpet": {
+      "owner": "mibunyang",
+      "note": "미분양 소유(세션723 · 마이그 20270108000000) — 청약홈 추가 모집 경쟁률(무순위·임의공급 두 창구) 주택형 한 줄 = 한 행 · raw JSONB 줄 통째 · UNIQUE(channel, house_manage_no, house_ty) · FK (channel, house_manage_no) → applyhome_reoffer_notices ON DELETE CASCADE · 서비스 전용(RLS 켬·정책 0·service_role 만 S/I/U/D +시퀀스) · 그집얼마 읽기 없음 · 쓰는 곳 = scripts/collectors/collect-applyhome-notices.mjs(PR-2 — 아직 없음, 표는 빈 채). 설계서 docs/superpowers/specs/2027-01-01-applyhome-reoffer-notices-design.md §2-1."
+    },
+    "applyhome_reoffer_notices": {
+      "owner": "mibunyang",
+      "note": "미분양 소유(세션723 · 마이그 20270108000000) — 청약홈 추가 모집 공고(무순위·임의공급 두 창구) 원문 한 건 = 한 행 · raw JSONB 줄 통째 · UNIQUE(channel, house_manage_no) · apartment_id 는 ON DELETE SET NULL · 서비스 전용(RLS 켬·정책 0·service_role 만 S/I/U/D +시퀀스) · 그집얼마 읽기 없음 · 쓰는 곳 = scripts/collectors/collect-applyhome-notices.mjs(원문, PR-2) · assign-reoffer-match.mjs(짝 칸, PR-3) — 둘 다 아직 없음, 표는 빈 채. 설계서 docs/superpowers/specs/2027-01-01-applyhome-reoffer-notices-design.md §2-1."
     },
     "applyhome_unit_supply": {
       "owner": "mibunyang",
