@@ -19,7 +19,8 @@
  *   (날짜가 빈칸이고 출처·본 때가 이전 값 그대로인 행만). ① 이 실패하면 ② 를 하지 않는다. 0줄 응답은 넣을 줄이 없어 옛 batch 를 그대로 둔다(근거 칸에만 `no_rows`).
  *   같은 지번에 더 나중에 받은 batch 가 있으면(늦게 반영한 승인 파일) 원문은 안 바꾼다.
  * - **본 때를 적을 때마다 `apartments.updated_at` 이 오른다**(날짜를 못 쓴 행도 · 매주) — 그 칸을 읽는 관리비 수집 차례, 최신순 정렬, `api/supabase/apartments.ts` 의 최신 시각이 함께 움직인다.
- * - 표식(`collector_runs.error_message`): `BLDRGST_WROTE 확인 n · 본 때만 m` · `BLDRGST_REVIEW n`(남의 건물·검수할 것·날짜 갈림·아파트 줄 없음·확인 풀림) · `BLDRGST_NO_ROWS n` · `BLDRGST_NO_APT_ROWS n` · `BLDRGST_NO_LOT n`(물을 지번 없음 — 산·블록) ·
+ * - 표식(`collector_runs.error_message`): `BLDRGST_WROTE 확인 n · 본 때만 m` · `BLDRGST_REVIEW n`(남의 건물·검수할 것·날짜 갈림·아파트 줄 없음·확인 풀림) · `BLDRGST_LOW_SIM n`(저장은 했지만 이름이 덜 닮음) · `BLDRGST_NO_ROWS n` · `BLDRGST_NO_APT_ROWS n` · `BLDRGST_NO_LOT n`(물을 지번 없음 — 산·블록) ·
+ *   `BLDRGST_DECISION_IGNORED n`(근거 모자란 검수 판정 — 그 단지는 날짜를 안 씀) · `BLDRGST_REJECTED_BUT_DATED n`·`BLDRGST_ACTIVE_BUT_DATED n`(이미 적힌 날짜가 검수 판정과 어긋남) ·
  *   `BLDRGST_BAD_COMPLETION n` · `BLDRGST_BUDGET …` · 실패 `BLDRGST_STOP`·`BLDRGST_FETCH_FAIL`·`BLDRGST_FIRST_NEEDS_APPROVAL`·`BLDRGST_BREAKER`·`BLDRGST_PLAN_MISMATCH`·`BLDRGST_WRITE`·`BLDRGST_ERROR`.
  * - 대지구분은 0(대지)으로만 부른다. 산·블록 번지는 물을 지번이 없는 것으로 남는다.
  * - 러너에는 아직 없다(PR-B — 첫 회차를 손으로 돌린 뒤 맥미니 주 1회).
@@ -31,7 +32,7 @@ import { ROOT, createReporter, getSupabase, kstDayOf, loadEnv, log, logError, re
 import { REQUEST_DELAY, createKaptFailureGate, molitApiCall } from "./_molit-api.mjs";
 import { pickBundleUnits } from "./_same-complex.mjs";
 import { buildEmdCodes, govlistLot, isApproved, judgeTitles, lotOf, parseBldDecisions, pickAttempt } from "./_bldrgst-match.mjs";
-import { breaker, buildBackup, buildPlanRow, buildTitleRows, classifyApproved, decisionsRev, firstRunDone, lotOrder, lowSimRows, reviewRows, samePlanRow, selectTargets, summarize } from "./_bldrgst-plan.mjs";
+import { LOW_SIM, LOW_SIM_FIRST, breaker, buildBackup, buildPlanRow, buildTitleRows, classifyApproved, decisionsRev, firstRunDone, lotOrder, lowSimRows, reviewRows, samePlanRow, selectTargets, summarize } from "./_bldrgst-plan.mjs";
 
 /** @typedef {import("./_bldrgst-match.mjs").Lot} Lot */
 /** @typedef {import("./_bldrgst-match.mjs").BldDecision} BldDecision */
@@ -234,7 +235,7 @@ export async function planApartment(a, { units, todayKst, decisions, dealLots, g
     if (attempts.some((x) => isApproved(x.judgement.verdict))) break;
   }
   const tried = attempts.map((x) => ({ src: x.result.lot.src, key: x.result.lot.key, verdict: x.judgement.verdict }));
-  return { row: buildPlanRow(a, pickAttempt(attempts), { tried, checkedAt, rev: decisionsRev(decisions) }), results: attempts.map((x) => x.result) };
+  return { row: buildPlanRow(a, pickAttempt(attempts), { tried, checkedAt, rev: decisionsRev(decisions), ignored: decisions.some((d) => d.status === "ignored") }), results: attempts.map((x) => x.result) };
 }
 
 /**
@@ -283,7 +284,7 @@ async function run(args, deps, { now, apiKey, rpt, sb, markers, state, finish })
   /** @type {Map<string, BldDecision[]>} */ const decisions = new Map();
   let ignored = 0;
   const warn = (/** @type {string} */ msg) => { ignored++; logError(PHASE, msg); };
-  for (const d of parseBldDecisions(JSON.parse(readFileSync(deps.decisionsPath ?? DECISIONS_PATH, "utf8")), warn)) push(decisions, d.apartment_id, d);
+  for (const d of parseBldDecisions(JSON.parse(readFileSync(deps.decisionsPath ?? DECISIONS_PATH, "utf8")), kstDayOf(now), warn)) push(decisions, d.apartment_id, d);
   const artifactsRoot = deps.artifactsRoot ?? resolve(ROOT, ".omc/artifacts/building-register");
   if (ignored) markers.push(`BLDRGST_DECISION_IGNORED ${ignored}(근거 출처 부족)`);
   if (!args.applyFrom && !apiKey) throw new Error("MOLIT_KEY 가 없습니다");
@@ -371,21 +372,24 @@ async function run(args, deps, { now, apiKey, rpt, sb, markers, state, finish })
   const summary = summarize(plan), br = breaker(summary);
   const noLot = plan.filter((r) => r.after.basis.q_key == null).length;
   const rowsOf = (/** @type {string} */ k) => lots.get(k)?.rows ?? [];
-  const review = reviewRows(plan, rowsOf), lowSim = lowSimRows(plan, rowsOf);
+  const lowSimBelow = firstRunDone(apts, now) ? LOW_SIM : LOW_SIM_FIRST;
+  const review = reviewRows(plan, rowsOf), lowSim = lowSimRows(plan, rowsOf, lowSimBelow);
   // 평시에는 확인이 풀리는 행만 빼고 쓴다 — 한 행 때문에 회차 전체를 막지 않는다(승인 파일로는 쓴다)
   const unconfirmHeld = approved ? [] : plan.filter((r) => r.action === "write_unconfirm").map((r) => r.id);
   // 이미 날짜가 적힌 단지에 「남의 건물」 판정이 더해졌다 — 수집기는 적힌 날짜를 안 바꾸므로 검수 뒤 `--undo` 로 푼다
   const rejectedButDated = apts.filter((a) => a.use_approved_on != null && (decisions.get(a.id) ?? []).some((d) => d.status === "rejected" && (d.q_key == null || d.q_key === a.use_approved_basis?.q_key))).map((a) => a.id);
+  // 날짜는 이미 적혔는데 검수로 정한 지번(근거가 모자란 것도)은 다른 곳이다 — 저절로 안 바뀌므로 같은 길로 푼다
+  const activeButDated = apts.filter((a) => a.use_approved_on != null && (decisions.get(a.id) ?? []).some((d) => d.status !== "rejected" && d.q_key != null && d.q_key !== a.use_approved_basis?.q_key)).map((a) => a.id);
   const rawText = JSON.stringify([...lots.values()]);
   const impact = {
     kind: "bldrgst-impact", generatedAt: runNow.toISOString(), phase: PHASE, mode: args.dryRun ? "dry-run" : "apply", externalCalls: state.calls, targets: { total: targets.length, seen: plan.length, ...(picked?.counts ?? {}) },
-    budgetHit, stopped: stopped || null, interrupted: rpt.interrupted(), summary, noLot, breaker: br, review, lowSim, unconfirmHeld, rejectedButDated, failed, rawSha256: sha256(rawText), plan,
+    budgetHit, stopped: stopped || null, interrupted: rpt.interrupted(), summary, noLot, breaker: br, review, lowSim, lowSimBelow, unconfirmHeld, rejectedButDated, activeButDated, failed, rawSha256: sha256(rawText), plan,
   };
   const impactPath = args.impactOut ?? resolve(artifactsRoot, `impact-${stamp(now)}.json`);
   mkdirSync(dirname(impactPath), { recursive: true });
   writeFileSync(`${impactPath}.raw.json`, rawText, "utf8");
   writeFileSync(impactPath, JSON.stringify(impact, null, 2), "utf8");
-  log(PHASE, `[전이표] 본 단지 ${plan.length} · 판정 ${JSON.stringify(summary.byVerdict)} · 쓸 것 ${JSON.stringify(summary.byAction)} · 확인된 지번 출처 ${JSON.stringify(summary.confirmedByLotSrc)} · 검수할 것 ${review.length} · 확인됐지만 이름이 덜 닮음 ${lowSim.length} · 확인 풀림(안 씀) ${unconfirmHeld.length} · 실패 ${failed.length}`);
+  log(PHASE, `[전이표] 본 단지 ${plan.length} · 판정 ${JSON.stringify(summary.byVerdict)} · 쓸 것 ${JSON.stringify(summary.byAction)} · 확인된 지번 출처 ${JSON.stringify(summary.confirmedByLotSrc)} · 검수할 것 ${review.length} · 확인됐지만 이름이 덜 닮음(${lowSimBelow} 미만) ${lowSim.length} · 확인 풀림(안 씀) ${unconfirmHeld.length} · 실패 ${failed.length}`);
   log(PHASE, `[IMPACT] ${impactPath}`);
   if (br.tripped) log(PHASE, `[차단기] ${br.reasons.join(" / ")}${args.dryRun ? " — 경고(미리보기)" : ""}`);
 
@@ -400,7 +404,7 @@ async function run(args, deps, { now, apiKey, rpt, sb, markers, state, finish })
   }
   if (unconfirmHeld.length) markers.push(`BLDRGST_UNCONFIRM_HELD ${unconfirmHeld.length}(${unconfirmHeld.slice(0, 10).join(",")})`);
   if (budgetHit) markers.push(`BLDRGST_BUDGET ${args.budgetCalls}회에서 멈춤 — 남은 ${targets.length - plan.length - failed.length}곳은 다음 회차`);
-  for (const [k, n] of /** @type {const} */ ([["REVIEW", review.length], ["NO_ROWS", summary.byVerdict.no_rows], ["NO_APT_ROWS", summary.byVerdict.no_apt_rows], ["NO_LOT", noLot], ["BAD_COMPLETION", picked?.counts.bad_completion ?? 0], ["REJECTED_BUT_DATED", rejectedButDated.length]])) if (n) markers.push(`BLDRGST_${k} ${n}`);
+  for (const [k, n] of /** @type {const} */ ([["REVIEW", review.length], ["LOW_SIM", lowSim.length], ["NO_ROWS", summary.byVerdict.no_rows], ["NO_APT_ROWS", summary.byVerdict.no_apt_rows], ["NO_LOT", noLot], ["BAD_COMPLETION", picked?.counts.bad_completion ?? 0], ["REJECTED_BUT_DATED", rejectedButDated.length], ["ACTIVE_BUT_DATED", activeButDated.length]])) if (n) markers.push(`BLDRGST_${k} ${n}`);
   if (args.dryRun) {
     if (markers.length) log(PHASE, `[표식] ${markers.join(" · ")}`);
     await finish("success", 0, 0);
@@ -474,6 +478,9 @@ async function undoRun(path, { sb, rpt, markers, finish }) {
   // 수집기는 날짜가 빈칸인 행만 고치므로 역계획에 날짜가 있을 수 없다 — 있으면 손댄 파일이거나 다른 파일이다
   const dated = j.rows.filter((/** @type {any} */ r) => r.after?.on != null);
   if (dated.length) throw new Error(`--undo: 날짜를 새로 적는 줄이 ${dated.length}개 있습니다(${dated[0].id}) — 되돌리기는 날짜를 비우기만 합니다`);
+  // 「확인됨」 표시(출처)를 되살리는 것은 날짜가 갈려 확인만 됐던 행(승인해 푼 것을 되돌릴 때)뿐이다
+  const claims = j.rows.filter((/** @type {any} */ r) => r.after?.src != null && r.after.basis?.verdict !== "dates_split");
+  if (claims.length) throw new Error(`--undo: 확인 출처를 적는 줄이 ${claims.length}개 있습니다(${claims[0].id}) — 되돌리기는 확인을 만들지 않습니다`);
   let ok = 0, race = 0, fail = 0;
   for (const r of j.rows) {
     if (rpt.interrupted()) break;

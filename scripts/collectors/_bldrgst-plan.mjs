@@ -35,8 +35,10 @@ export const REVIEW_DAYS = 180;
 export const BREAKER_MAX_CONFIRM = 100;
 /** 첫 회차가 끝났다고 보는 비율 — 대상 창 안의 행 가운데 대장을 본 행. 몇 행만 승인해 쓴 뒤 승인 없는 평시 회차가 열리지 않게 한다. */
 export const FIRST_RUN_SEEN_RATIO = 0.5;
-/** 확인됐지만 이름이 이만큼도 안 닮은 행은 전이표에 따로 낸다(문턱 0.4 와 함께 검수할 자리). */
+/** 확인됐지만 이름이 이만큼도 안 닮은 행은 전이표와 표식에 따로 낸다(저장은 한다) — 평시. */
 export const LOW_SIM = 0.75;
+/** 첫 회차(승인 전 미리보기)는 넓게 — 「파크 ↔ 포레」 0.833 처럼 같은 브랜드의 다른 단지가 0.75 와 0.95 사이에 있다. */
+export const LOW_SIM_FIRST = 0.95;
 
 /** 이 단지의 검수 판정 지문 — 판정이 더해지거나 바뀌면 달라져 다시 본다. 판정이 없으면 null. @param {ReadonlyArray<BldDecision>} decisions 그 단지 것만 */
 export const decisionsRev = (decisions) => (decisions.length ? createHash("sha256").update(JSON.stringify(decisions)).digest("hex").slice(0, 12) : null);
@@ -111,17 +113,18 @@ export const fourOf = (a) => ({ on: a.use_approved_on ?? null, src: a.use_approv
 /**
  * 판정 → 쓸 값. 확인된 행만 출처를 적고, 모든 동의 날짜가 같을 때만 날짜를 적는다. 떨어진 행은 본 때·근거만.
  * 전에 「확인됨」(날짜 갈림)이던 행이 이번에 떨어지면 출처도 비운다(`write_unconfirm` — 승인 파일로만 쓴다).
+ * `ignored`(근거가 모자란 검수 판정이 있음)면 게이트를 다 지났어도 `needs_review` — 저장하면 근거를 채운 뒤에도 다른 지번의 날짜가 남는다.
  * @param {AptRow} a @param {{ result: LotResult; judgement: Judgement } | null} picked null = 물을 지번이 없었다
- * @param {{ tried: Array<{ src: string; key: string; verdict: Verdict }>; checkedAt: string; rev: string | null }} meta
+ * @param {{ tried: Array<{ src: string; key: string; verdict: Verdict }>; checkedAt: string; rev: string | null; ignored?: boolean }} meta
  * @returns {PlanRow}
  */
-export function buildPlanRow(a, picked, { tried, checkedAt, rev }) {
+export function buildPlanRow(a, picked, { tried, checkedAt, rev, ignored = false }) {
   const j = picked?.judgement ?? null;
-  const verdict = j?.verdict ?? "no_rows";
-  const why = j ? j.why : "물을 지번이 없음(지번 빈칸·산·블록)";
+  const verdict = ignored ? "needs_review" : j?.verdict ?? "no_rows";
+  const why = ignored ? "검수 판정의 근거가 모자람" : j ? j.why : "물을 지번이 없음(지번 빈칸·산·블록)";
   const before = fourOf(a);
   /** @type {Four} */ const after = {
-    on: j?.use_approved_on ?? null, src: isApproved(verdict) ? "bldrgst" : null, checked_at: checkedAt,
+    on: ignored ? null : j?.use_approved_on ?? null, src: isApproved(verdict) ? "bldrgst" : null, checked_at: checkedAt,
     basis: {
       verdict, why, bld_nm: j?.bld_nm ?? null, name_sim: j?.name_sim ?? null, units_sum: j?.units_sum ?? null, our_units: j?.our_units ?? null, dong_count: j?.dong_count ?? null,
       date_min: j?.date_min ?? null, date_max: j?.date_max ?? null, date_kinds: j?.date_kinds ?? null, lot_src: picked?.result.lot.src ?? null, q_key: picked?.result.lot.key ?? null,
@@ -163,8 +166,8 @@ const listRow = (r, rowsOf) => ({ id: r.id, name: r.name, region: r.region, gu: 
     tried: r.after.basis.tried, titles: r.after.basis.q_key == null ? [] : titleList(rowsOf(r.after.basis.q_key)) });
 /** 검수할 것 — 남의 건물·검수할 것·날짜 갈림·아파트 줄 없음(연립·주거용 오피스텔은 검수 판정으로만 확인된다)·확인 풀림. @param {ReadonlyArray<PlanRow>} plan @param {RowsOf} rowsOf */
 export const reviewRows = (plan, rowsOf) => plan.filter((r) => ["other_building", "needs_review", "dates_split", "no_apt_rows"].includes(r.verdict) || r.action === "write_unconfirm").map((r) => listRow(r, rowsOf));
-/** 날짜를 쓰지만 이름이 덜 닮은 행(`LOW_SIM` 미만) — 승인 전에 검수한다. @param {ReadonlyArray<PlanRow>} plan @param {RowsOf} rowsOf */
-export const lowSimRows = (plan, rowsOf) => plan.filter((r) => r.verdict === "ok" && (r.after.basis.name_sim ?? 0) < LOW_SIM).map((r) => listRow(r, rowsOf));
+/** 날짜를 쓰지만 이름이 덜 닮은 행(`below` 미만) — 승인 전에 검수한다. @param {ReadonlyArray<PlanRow>} plan @param {RowsOf} rowsOf @param {number} [below] */
+export const lowSimRows = (plan, rowsOf, below = LOW_SIM) => plan.filter((r) => r.verdict === "ok" && (r.after.basis.name_sim ?? 0) < below).map((r) => listRow(r, rowsOf));
 
 /** 평시 차단기(승인 파일로 쓸 땐 행마다 승인과 맞대므로 쓰지 않는다). 확인이 풀리는 행은 회차를 막지 않고 그 행만 안 쓴다(수집기). @param {ReturnType<typeof summarize>} s */
 export function breaker(s) {

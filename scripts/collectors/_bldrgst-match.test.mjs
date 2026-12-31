@@ -112,12 +112,13 @@ describe("게이트 ② — 이름 문턱(표본 60곳)", () => {
 describe("게이트 ② — 이름은 닮았는데 차수·단지·블록이 다르면 검수한다", () => {
   it.each([
     ["사송더샵데시앙2차", "사송더샵데시앙"], ["사송더샵데시앙", "사송더샵데시앙 2차"], ["의정부역 파밀리에Ⅱ", "의정부역 파밀리에Ⅰ"], ["센텀파크 II", "센텀파크 I"], ["센텀파크Ⅱ", "센텀파크"], ["사송더샵데시앙2차", "사송더샵데시앙Ⅰ"],
+    ["테넌바움294Ⅱ", "테넌바움294"], ["테넌바움294Ⅱ", "테넌바움294Ⅰ"], ["운서SKVIEWⅡ", "운서SKVIEWⅠ"], ["운서SKVIEW", "운서SKVIEWⅡ"], ["테넌바움294Ⅳ", "테넌바움294"], ["운서SKVIEWⅠ", "운서SKVIEWⅤ"], ["운서SKVIEWⅠ", "운서SKVIEWII"], ["데시앙(새나루마을 2차)", "데시앙"],
     ["푸르지오 2차 1단지", "푸르지오 1차 1단지"], ["푸르지오 2단지", "푸르지오"], ["호반써밋 B블록", "호반써밋 A블록"], ["호반써밋 A2BL", "호반써밋"],
   ])("%s ↔ %s → needs_review(세대 수가 같아도)", (ours, theirs) => {
     expect(nameSimilarity(ours, theirs)).toBeGreaterThanOrEqual(NAME_MIN_SIM);
     expect(judgeTitles([row({ bldNm: theirs })], { ...uj, name: ours })).toMatchObject({ verdict: "needs_review", use_approved_on: null, why: "이름은 닮았으나 차수·단지·블록 표시가 다름" });
   });
-  it.each([["의정부역 파밀리에Ⅰ", "의정부역 파밀리에"], ["넥스티엘Ⅱ", "넥스티엘2차"], ["힐스테이트 2차", "힐스테이트 2차아파트"], ["용인 경남아너스빌 디센트 H2BL(2단지)", "용인 경남아너스빌 디센트 2단지"], ["현대 아이파크 3회차", "현대 아이파크"]])("%s ↔ %s → 같은 것", (ours, theirs) => {
+  it.each([["의정부역 파밀리에Ⅰ", "의정부역 파밀리에"], ["의정부역 파밀리에", "의정부역 파밀리에Ⅰ"], ["테넌바움294Ⅰ", "테넌바움294"], ["테넌바움294Ⅱ", "테넌바움294II"], ["더샵 데시앙(2차)", "더샵 데시앙"], ["더샵 데시앙 ( 12차 )", "더샵 데시앙"], ["현대 아이파크 무순위 2차", "현대 아이파크"], ["호반써밋 A02BL", "호반써밋 A2BL"], ["넥스티엘Ⅱ", "넥스티엘2차"], ["힐스테이트 2차", "힐스테이트 2차아파트"], ["용인 경남아너스빌 디센트 H2BL(2단지)", "용인 경남아너스빌 디센트 2단지"], ["현대 아이파크 3회차", "현대 아이파크"]])("%s ↔ %s → 같은 것", (ours, theirs) => {
     expect(phaseDoubt(ours, theirs)).toBe(false);
     expect(judgeTitles([row({ bldNm: theirs })], { ...uj, name: ours }).verdict).toBe("ok");
   });
@@ -128,6 +129,11 @@ describe("게이트 ② — 이름은 닮았는데 차수·단지·블록이 다
     for (const w of ["공공분양", "민간임대", "임대", "분양", "주상복합", "아파트", "오피스텔", "도시형 생활주택", "주거용 오피스텔", "민간임대아파트"]) expect(nameSimilarity(`가나 아파트(${w})`, `다라마을(${w})`)).toBeLessThan(NAME_MIN_SIM);
     expect(judgeTitles([row({ bldNm: "다라마을(공공분양)" })], { ...uj, name: "가나 아파트(공공분양)" }).verdict).toBe("other_building");
     expect(nameSimilarity("고양지축 A-1블록(새나루 임대아파트)", "새나루 임대아파트")).toBe(1);
+  });
+  it("똑같이 닮은 이름이 둘이면 표시가 맞는 쪽으로 본다(줄 차례와 상관없이)", () => {
+    const two = ["센텀파크 2단지", "센텀파크"].map((bldNm) => row({ bldNm, hhldCnt: 41 }));
+    expect(new Set(two.map((r) => nameSimilarity("센텀파크", r.bldNm)))).toEqual(new Set([1]));
+    for (const rows of [two, [...two].reverse()]) expect(judgeTitles(rows, { ...uj, name: "센텀파크" })).toMatchObject({ verdict: "ok", bld_nm: "센텀파크" });
   });
   it("대장 이름이 여럿이면 가장 닮은 것으로 · 이름이 빈칸이면 통과시키지 않는다", () => {
     const j = judgeTitles([row({ hhldCnt: 41, bldNm: "관리동" }), row({ hhldCnt: 41 })], uj);
@@ -208,34 +214,41 @@ describe("여러 지번의 결과 고르기", () => {
 });
 
 describe("검수 판정 파일", () => {
-  const base = { apartment_id: "ah-1", q_key: UIJEONGBU, mgm_bldrgst_pk: null, status: "active", names: ["가"], why: "이름이 바뀜", decided_at: "2026-12-31", evidence: [{ source: "네이버 단지 표", value: "준공 2025-05", seen_on: "2026-12-31" }, { source: "국토부 실거래", value: "건축년도 2025", seen_on: "2026-12-31" }] };
-  const parse = (/** @type {any[]} */ ...d) => parseBldDecisions({ decisions: d });
+  const base = { apartment_id: "ah-1", q_key: UIJEONGBU, mgm_bldrgst_pk: null, status: "active", names: ["가"], why: "이름이 바뀜", decided_at: "2026-12-31", evidence: [{ source: "naver_complex", value: "준공 2025-05", seen_on: "2026-12-31" }, { source: "molit_trade", value: "건축년도 2025", seen_on: "2026-12-31" }] };
+  const parse = (/** @type {any[]} */ ...d) => parseBldDecisions({ decisions: d }, T);
   it("레포에 든 파일이 읽힌다", () => {
-    expect(Array.isArray(parseBldDecisions(JSON.parse(readFileSync(resolve(HERE, "../../docs/audits/bldrgst-match-decisions.json"), "utf8"))))).toBe(true);
+    expect(Array.isArray(parseBldDecisions(JSON.parse(readFileSync(resolve(HERE, "../../docs/audits/bldrgst-match-decisions.json"), "utf8")), T))).toBe(true);
   });
+  const EV = { source: "gov_list", value: "준공 2025-05", seen_on: T };
   it.each(/** @type {Array<[string, any, RegExp]>} */ ([
     ["id 꼴", { apartment_id: "x-1" }, /apartment_id/], ["열쇠·번호 둘 다 없음", { q_key: null }, /있어야/], ["열쇠 꼴", { q_key: "41150-10100" }, /q_key 꼴/], ["번호를 숫자로", { mgm_bldrgst_pk: 1000000000000005742340 }, /따옴표/], ["짧은 번호도 숫자로", { mgm_bldrgst_pk: 11530100188 }, /따옴표/],
     ["모르는 status", { status: "maybe" }, /status/], ["까닭 없음", { why: " " }, /why/], ["날짜 꼴", { decided_at: "2026-13-01" }, /decided_at/], ["이름이 배열 아님", { names: "가" }, /names/],
-    ["근거가 배열 아님", { evidence: "네이버" }, /evidence/], ["근거에 본 값 없음", { evidence: [{ source: "가", value: " ", seen_on: "2026-12-31" }] }, /evidence/], ["근거에 출처 없음", { evidence: [{ value: "가", seen_on: "2026-12-31" }] }, /evidence/], ["근거 날짜 꼴", { evidence: [{ source: "가", value: "나", seen_on: "2026-12" }] }, /evidence/],
-    ["거부인데 근거 없음", { status: "rejected", evidence: [] }, /하나는/],
+    ["근거가 배열 아님", { evidence: "네이버" }, /evidence/], ["근거에 본 값 없음", { evidence: [{ source: "gov_list", value: " ", seen_on: "2026-12-31" }] }, /evidence/], ["근거에 출처 없음", { evidence: [{ value: "가", seen_on: "2026-12-31" }] }, /evidence/], ["근거 날짜 꼴", { evidence: [{ source: "gov_list", value: "나", seen_on: "2026-12" }] }, /evidence/], ["근거를 본 날이 내일", { evidence: [{ ...EV, seen_on: "2027-01-01" }] }, /오늘\(2026-12-31\) 뒤/],
+    ["거부인데 근거 없음", { status: "rejected", evidence: [] }, /하나는/], ["거부의 근거도 목록 안의 출처만", { status: "rejected", evidence: [{ ...EV, source: "네이버" }] }, /source/],
+    ...["네이버 단지 표", "NAVER_COMPLEX", " naver_complex", "건축물대장", "hogangnono.com", "site:", "site:hogangnono", "site:hogangnono.com/apt/1"].map((source) => [`목록 밖 출처 「${source}」`, { evidence: [{ ...EV, source }] }, /source 는/]),
+    ...["site:eais.go.kr", "site:www.hub.go.kr", "site:APIS.data.go.kr", "site:www.gov.kr"].map((source) => [`건축물대장 자신 「${source}」`, { evidence: [{ ...EV, source }] }, /건축물대장 자신/]),
+    ...[["site:new.land.naver.com", "naver_complex"], ["site:rt.molit.go.kr", "molit_trade"], ["site:www.applyhome.co.kr", "applyhome"]].map(([source, name]) => [`이름이 있는 출처를 도메인으로 「${source}」`, { evidence: [{ ...EV, source }] }, new RegExp(name)]),
   ]))("틀린 줄은 던진다 — %s", (_n, over, re) => { expect(() => parse({ ...base, ...over })).toThrow(re); });
   it("배열이 없거나 · 같은 판정이 두 번 · active 가 둘이면 던진다", () => {
-    expect(() => parseBldDecisions({})).toThrow(/decisions 배열/);
+    expect(() => parseBldDecisions({}, T)).toThrow(/decisions 배열/);
     expect(() => parse(base, { ...base, status: "rejected" })).toThrow(/두 번/);
     expect(() => parse(base, { ...base, q_key: SSANGYONG })).toThrow(/active 가 둘/);
   });
-  it("active 인데 근거 출처가 둘 미만이면 그 줄만 무시하고 알린다 — 같은 출처 두 번은 하나로 센다", () => {
-    const [naver, deal] = base.evidence;
+  it("active 인데 근거 출처가 둘 미만이면 그 줄만 ignored 로 바꾸고 알린다 — 같은 출처는 철자가 달라도 하나로 센다", () => {
+    const [naver, deal] = base.evidence, site = (/** @type {string} */ d) => ({ ...naver, source: `site:${d}` });
     /** @type {string[]} */ const warned = [];
-    const read = (/** @type {any[]} */ ...d) => parseBldDecisions({ decisions: d }, (m) => warned.push(m));
-    expect(read(base)).toEqual([base]);
+    const read = (/** @type {any[]} */ ...d) => parseBldDecisions({ decisions: d }, T, (m) => warned.push(m));
+    for (const evidence of [base.evidence, [naver, site("hogangnono.com")], [site("hogangnono.com"), site("asil.kr")]]) expect(read({ ...base, evidence })).toEqual([{ ...base, evidence }]);
     expect(warned).toEqual([]);
-    for (const evidence of [undefined, [], [naver], [naver, { ...naver, value: "다른 값" }]]) expect(read({ ...base, evidence }, { ...base, apartment_id: "ah-2" }).map((d) => d.apartment_id)).toEqual(["ah-2"]);
-    expect(warned).toHaveLength(4);
+    const short = [undefined, [], [naver], [naver, { ...naver, value: "다른 값" }], [site("hogangnono.com"), site("www.Hogangnono.com")]];
+    for (const evidence of short) expect(read({ ...base, evidence }, { ...base, apartment_id: "ah-2" }).map((d) => `${d.apartment_id} ${d.status}`)).toEqual(["ah-1 ignored", "ah-2 active"]);
+    expect(warned).toHaveLength(short.length);
     expect(warned[0]).toMatch(/ah-1.*무시/);
     expect(read({ ...base, status: "rejected", evidence: [deal] })).toHaveLength(1);
     // 무시된 줄은 「active 가 둘」로 세지 않는다
-    expect(read({ ...base, evidence: [naver] }, { ...base, q_key: SSANGYONG }).map((d) => d.q_key)).toEqual([SSANGYONG]);
+    expect(read({ ...base, evidence: [naver] }, { ...base, q_key: SSANGYONG }).map((d) => d.status)).toEqual(["ignored", "active"]);
+    // ignored 는 파일에 못 적는다
+    expect(() => read({ ...base, status: "ignored" })).toThrow(/status/);
   });
   it("active — 이름·세대 게이트를 건너지만 날짜 게이트는 그대로", () => {
     const [d] = parse(base);
@@ -255,6 +268,10 @@ describe("검수 판정 파일", () => {
     expect(judgeTitles(rowsOf(UIJEONGBU), { ...uj, key: UIJEONGBU, decisions: [d] })).toMatchObject({ verdict: "other_building", use_approved_on: null, decided: true });
     expect(judgeTitles(rowsOf(MAPO), { ...uj, key: UIJEONGBU, decisions: [d] }).verdict).toBe("other_building"); // 아파트 줄이 없어도
     expect(judgeTitles(rowsOf(UIJEONGBU), { ...uj, key: SSANGYONG, decisions: [d] }).verdict).toBe("ok"); // 다른 지번의 거부는 안 걸린다
+  });
+  it("같은 지번을 거부했어도 그 안의 대장 번호 하나를 정했으면 그 건물로 본다", () => {
+    const ds = parse({ ...base, status: "rejected" }, { ...base, mgm_bldrgst_pk: "1000000000000005742340" });
+    expect(judgeTitles([row({ mgmBldrgstPk: "1", useAprDay: "19850510" }), row()], { ...uj, key: UIJEONGBU, decisions: ds })).toMatchObject({ verdict: "ok", use_approved_on: "2025-05-29", dong_count: 1 });
   });
   it("rejected + 대장 번호 — 그 번호 줄만 빼고 나머지로 판정한다", () => {
     const [d] = parse({ ...base, q_key: null, mgm_bldrgst_pk: "1", status: "rejected" }), old = row({ mgmBldrgstPk: "1", useAprDay: "19850510", bldNm: "옛 아파트", hhldCnt: 300 });

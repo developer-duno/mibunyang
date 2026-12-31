@@ -20,7 +20,7 @@ import { completionMonthIndex, romanPhaseNumbers } from "./_match-gates.mjs";
 /**
  * 이름 닮음 하한. 표본 60곳(2026-12-31)으로 쟀다. 문턱을 받치는 것은 한 쌍뿐이다 — 맞는 건물의 최저 0.400(의정부역 파밀리에Ⅰ ↔ 「의정부역 진흥 마제스타워」)과
  * 다른 단지 0.333(평택 동문 굿모닝힐 맘시티 2차 ↔ 「평택지제역동문디이스트2단지」). 남의 건물도 0.308 까지 닮는다(만촌자이르네 ↔ 만촌1동사무소).
- * 문턱 근처는 세대 수(게이트 ③)가 받치고, 0.75 미만으로 확인된 단지는 전이표가 명단으로 따로 낸다(`lowSimRows`).
+ * 문턱 근처는 세대 수(게이트 ③)가 받치고, 0.75(첫 회차는 0.95) 미만으로 확인된 단지는 전이표가 명단으로 따로 낸다(`lowSimRows`).
  */
 export const NAME_MIN_SIM = 0.4;
 /** 세대 수 허용 차이 — 표본 조사와 같은 값(1세대 또는 2% 가운데 큰 쪽). */
@@ -29,8 +29,15 @@ export const UNITS_TOLERANCE_RATIO = 0.02;
 export const EARLY_MAX_MONTHS = 18;
 /** 괄호 속이 이 낱말들뿐이면 단지 이름이 아니다 — 「가나 아파트(공공분양)」 ↔ 「다라마을(공공분양)」 이 같은 이름으로 읽히지 않게. */
 const GENERIC_WORDS = /공공|민간|국민|영구|장기|전세|지원|임대|분양|전환|신혼희망타운|행복주택|주상복합|주거복합|아파트|오피스텔|도시형|생활|주택|주거용|[\s·,/+&-]/g;
-/** 검수 판정이 `active` 로 쓰이려면 있어야 하는 서로 다른 출처 수 — 모자라면 그 줄을 무시한다. */
+/** 검수 판정이 `active` 로 쓰이려면 있어야 하는 서로 다른 출처 수 — 모자라면 그 줄을 무시하고 그 단지는 저장하지 않는다. */
 export const ACTIVE_MIN_SOURCES = 2;
+/** 근거 출처 이름 — 이 목록이나 `site:<도메인>` 만 받는다(철자만 바꾼 같은 출처를 둘로 세지 않게). */
+export const EVIDENCE_SOURCES = ["naver_complex", "molit_trade", "gov_list", "applyhome"];
+/** `site:` 로 적으면 안 되는 도메인(그 아래 도메인도) — 건축물대장 자신이거나 위 목록에 이미 이름이 있는 출처. */
+const SITE_REFUSED = /** @type {Array<[string, string]>} */ ([
+  ["eais.go.kr", "건축물대장 자신"], ["hub.go.kr", "건축물대장 자신"], ["data.go.kr", "건축물대장 자신"], ["gov.kr", "건축물대장 자신"],
+  ["land.naver.com", "naver_complex 로 적는다"], ["rt.molit.go.kr", "molit_trade 로 적는다"], ["applyhome.co.kr", "applyhome 으로 적는다"],
+]);
 /** 판정 여섯 값(설계서 §3-2). */
 export const VERDICTS = /** @type {const} */ (["ok", "no_rows", "no_apt_rows", "other_building", "needs_review", "dates_split"]);
 
@@ -47,7 +54,8 @@ export const VERDICTS = /** @type {const} */ (["ok", "no_rows", "no_apt_rows", "
  *   our_units: number | null; date_min: string | null; date_max: string | null; date_kinds: number; decided: boolean }} Judgement
  */
 /**
- * @typedef {{ apartment_id: string; q_key: string | null; mgm_bldrgst_pk: string | null; status: "active" | "rejected"; names: string[]; why: string; decided_at: string; evidence: Array<{ source: string; value: string; seen_on: string }> }} BldDecision
+ * @typedef {{ apartment_id: string; q_key: string | null; mgm_bldrgst_pk: string | null; status: "active" | "rejected" | "ignored"; names: string[]; why: string; decided_at: string; evidence: Array<{ source: string; value: string; seen_on: string }> }} BldDecision
+ *   `ignored` 는 파일에 못 적는다 — 근거가 모자란 `active` 를 읽을 때 붙인다(`parseBldDecisions`).
  */
 
 /** 창구가 빈칸을 공백 한 칸(" ")으로 준다. @param {unknown} v @returns {string | null} */
@@ -114,14 +122,21 @@ export function nameSimilarity(ours, theirs) {
   return best;
 }
 
+/** 앞 글자에 붙은 로마 숫자 — 「SKVIEWII」·「294II」. 낱글자(I·V·X)는 상표 글자와 못 가려 안 읽는다. */
+const GLUED_ROMAN_RE = /(?<![IVX])(VIII|VII|III|II)(?![A-Z0-9])/g;
+const GLUED_ROMAN = /** @type {Record<string, string>} */ ({ II: "2", III: "3", VII: "7", VIII: "8" });
+
 /**
  * 이름에 든 차수·단지·블록 표시. 로마 숫자는 차수로 센다(Ⅱ = 2차).
+ * Ⅰ·Ⅱ 는 NFKC 를 거치기 전 이름에서도 읽는다 — 거치면 「294Ⅱ」가 「294II」로 바뀌어 앞 글자에 붙은 영문으로 읽힌다.
+ * 괄호 속이 「N차」뿐이면 차수로 안 센다 — 우리 이름 끝의 「(2차)」는 모집 회차다(괄호 밖 「2차」는 차수).
  * @param {unknown} name
  */
 function phaseMarks(name) {
-  const s = stripRoundWords(String(name ?? "").normalize("NFKC")).toUpperCase();
+  const s = stripRoundWords(String(name ?? "").normalize("NFKC")).toUpperCase().replace(/\(\s*\d+\s*차\s*\)/g, " ");
   const nums = (/** @type {RegExp} */ re) => new Set([...s.matchAll(re)].map((m) => String(Number(m[1]))));
-  const cha = nums(/(\d+)\s*차/g), roman = romanPhaseNumbers(s);
+  const cha = nums(/(\d+)\s*차/g);
+  const roman = new Set([...romanPhaseNumbers(s), ...romanPhaseNumbers(stripRoundWords(name)), ...[...s.matchAll(GLUED_ROMAN_RE)].map((m) => GLUED_ROMAN[m[1]])]);
   return {
     cha: new Set([...cha, ...roman]), romanOneOnly: cha.size === 0 && roman.size === 1 && roman.has("1"), dan: nums(/(\d+)\s*단지/g),
     block: new Set([...s.matchAll(/([A-Z]{0,3})\s*-?\s*(\d*)\s*(?:BL|블록|블럭)/g)].map((m) => m[1] + (m[2] ? Number(m[2]) : "")).filter(Boolean)),
@@ -262,20 +277,31 @@ export function govlistLot(apt, address, emdCodes) {
 
 // ── 검수 판정 파일 ───────────────────────────────────────────────────────
 
+/** 근거 출처 이름을 세기 좋은 꼴로(`site:` 는 소문자 · `www.` 뗌). 목록 밖이거나 건축물대장 자신이면 던진다. @param {string} source @param {string} at */
+function evidenceSource(source, at) {
+  if (EVIDENCE_SOURCES.includes(source)) return source;
+  const host = /^site:(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})$/.exec(source.toLowerCase())?.[1];
+  if (!host) throw new Error(`${at}: evidence 의 source 는 ${EVIDENCE_SOURCES.join("|")}|site:<도메인> 가운데 하나여야 합니다(「${source}」)`);
+  const refused = SITE_REFUSED.find(([d]) => host === d || host.endsWith(`.${d}`));
+  if (refused) throw new Error(`${at}: evidence 의 source 로 「${source}」를 쓸 수 없습니다 — ${refused[1]}`);
+  return `site:${host}`;
+}
+
 /**
  * 판정 파일(`docs/audits/bldrgst-match-decisions.json`)을 읽어 모양을 검사한다. 틀리면 던진다 — 조용히 빈 명단으로 넘어가지 않는다.
- * `active` 인데 근거 출처가 `ACTIVE_MIN_SOURCES` 미만인 줄은 무시하고 `warn` 으로 알린다(그 단지는 자동 게이트대로). `rejected` 는 근거가 하나도 없으면 던진다 — 무시하면 거부한 건물의 날짜가 저장될 수 있다.
- * @param {unknown} json @param {(msg: string) => void} [warn]
+ * `active` 인데 근거 출처가 `ACTIVE_MIN_SOURCES` 미만인 줄은 `ignored` 로 바꿔 돌려주고 `warn` 으로 알린다 — 판정으로는 안 쓰지만, 그 단지를 자동 게이트로 저장하지도 않는다(`buildPlanRow`).
+ * `rejected` 는 근거가 하나도 없으면 던진다 — 무시하면 거부한 건물의 날짜가 저장될 수 있다.
+ * @param {unknown} json @param {string} todayKst "YYYY-MM-DD" — 근거를 본 날이 이보다 뒤면 던진다 @param {(msg: string) => void} [warn]
  * @returns {BldDecision[]}
  */
-export function parseBldDecisions(json, warn = () => {}) {
+export function parseBldDecisions(json, todayKst, warn = () => {}) {
   const list = /** @type {{ decisions?: unknown }} */ (json)?.decisions;
   if (!Array.isArray(list)) throw new Error("bldrgst 판정 파일: decisions 배열이 없습니다");
   /** @type {Set<string>} */ const seen = new Set();
   /** @type {Set<string>} */ const active = new Set();
   const isDay = (/** @type {unknown} */ v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && parseAprDay(v.replace(/-/g, "")) != null;
   const filled = (/** @type {unknown} */ v) => typeof v === "string" && v.trim() !== "";
-  return list.flatMap((d, i) => {
+  return list.map((d, i) => {
     const at = `bldrgst 판정 ${i + 1}번째`;
     const id = d?.apartment_id;
     if (typeof id !== "string" || !/^(ah|ap)-\d+$/.test(id)) throw new Error(`${at}: apartment_id 가 단지 id 가 아닙니다`);
@@ -290,17 +316,22 @@ export function parseBldDecisions(json, warn = () => {}) {
     if (d.names != null && (!Array.isArray(d.names) || !d.names.every((/** @type {unknown} */ n) => typeof n === "string"))) throw new Error(`${at}(${id}): names 는 글자 배열`);
     const evidence = d.evidence ?? [];
     if (!Array.isArray(evidence) || !evidence.every((e) => filled(e?.source) && filled(e?.value) && isDay(e?.seen_on))) throw new Error(`${at}(${id}): evidence 는 {source, value, seen_on: YYYY-MM-DD} 의 배열`);
+    const sources = new Set(evidence.map((e) => evidenceSource(e.source, `${at}(${id})`))).size;
+    const ahead = evidence.find((e) => e.seen_on > todayKst);
+    if (ahead) throw new Error(`${at}(${id}): evidence 의 seen_on ${ahead.seen_on} 이 오늘(${todayKst}) 뒤입니다`);
     if (d.status === "rejected" && !evidence.length) throw new Error(`${at}(${id}): rejected 는 evidence 가 하나는 있어야 합니다`);
     const k = `${id}#${key ?? ""}#${pk ?? ""}`;
     if (seen.has(k)) throw new Error(`${at}(${id}): 같은 판정이 두 번 있습니다`);
     seen.add(k);
-    if (d.status === "active") {
-      const sources = new Set(evidence.map((e) => e.source.trim())).size;
-      if (sources < ACTIVE_MIN_SOURCES) { warn(`${at}(${id}): active 인데 근거 출처가 ${sources}곳(최소 ${ACTIVE_MIN_SOURCES}) — 이 줄을 무시합니다`); return []; }
+    /** @type {BldDecision["status"]} */ let status = d.status;
+    if (status === "active" && sources < ACTIVE_MIN_SOURCES) {
+      warn(`${at}(${id}): active 인데 근거 출처가 ${sources}곳(최소 ${ACTIVE_MIN_SOURCES}) — 이 줄을 무시하고, 근거를 채울 때까지 이 단지를 저장하지 않습니다`);
+      status = "ignored";
+    } else if (status === "active") {
       if (active.has(id)) throw new Error(`${at}(${id}): active 가 둘 이상입니다`);
       active.add(id);
     }
-    return [{ apartment_id: id, q_key: key, mgm_bldrgst_pk: pk, status: d.status, names: d.names ?? [], why: d.why, decided_at: d.decided_at, evidence }];
+    return { apartment_id: id, q_key: key, mgm_bldrgst_pk: pk, status, names: d.names ?? [], why: d.why, decided_at: d.decided_at, evidence };
   });
 }
 

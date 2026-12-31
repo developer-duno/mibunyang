@@ -1,6 +1,6 @@
 // @ts-check
 import { describe, it, expect } from "vitest";
-import { breaker, buildBackup, buildPlanRow, buildTitleRows, classifyApproved, decisionsRev, firstRunDone, lotOrder, lowSimRows, reviewRows, sameFour, samePlanRow, selectTargets, summarize, targetState } from "./_bldrgst-plan.mjs";
+import { LOW_SIM_FIRST, breaker, buildBackup, buildPlanRow, buildTitleRows, classifyApproved, decisionsRev, firstRunDone, lotOrder, lowSimRows, reviewRows, sameFour, samePlanRow, selectTargets, summarize, targetState } from "./_bldrgst-plan.mjs";
 import { lotOf } from "./_bldrgst-match.mjs";
 
 /** KST 2026-12-31 12:00 */
@@ -135,7 +135,17 @@ describe("차단기 · 검수할 것", () => {
   });
   it("확인됐지만 이름이 0.75 미만으로 닮은 행을 따로 낸다", () => {
     const at = (/** @type {number | null} */ name_sim, v = "ok") => planOf(apt(), judgement(v, { name_sim, use_approved_on: v === "ok" ? "2025-05-29" : null }));
-    expect(lowSimRows([at(0.4), at(0.749), at(0.75), at(1), at(null), at(0.4, "needs_review")], rowsOf).map((r) => r.name_sim)).toEqual([0.4, 0.749, null]);
+    const all = [at(0.4), at(0.749), at(0.75), at(0.949), at(0.95), at(1), at(null), at(0.4, "needs_review")];
+    expect(lowSimRows(all, rowsOf).map((r) => r.name_sim)).toEqual([0.4, 0.749, null]);
+    expect(lowSimRows(all, rowsOf, LOW_SIM_FIRST).map((r) => r.name_sim)).toEqual([0.4, 0.749, 0.75, 0.949, null]);
+  });
+  it("근거가 모자란 검수 판정이 있으면 게이트를 다 지났어도 저장할 것이 없다 — 물을 지번이 없어도 명단에 오른다", () => {
+    const j = judgement("ok", { use_approved_on: "2025-05-29" }), meta = { ...META, ignored: true };
+    for (const r of [buildPlanRow(apt(), { result, judgement: j }, meta), buildPlanRow(apt(), null, meta)]) {
+      expect(r).toMatchObject({ verdict: "needs_review", action: "write_checked", why: "검수 판정의 근거가 모자람", after: { on: null, src: null } });
+      expect(reviewRows([r], rowsOf)).toHaveLength(1);
+    }
+    expect(buildPlanRow(apt({ use_approved_src: "bldrgst" }), { result, judgement: j }, meta).action).toBe("write_unconfirm"); // 전에 확인된 행은 확인 풀림 규칙대로(평시엔 안 쓴다)
   });
   it("검수할 것 = 아파트 줄 없음·남의 건물·검수할 것·날짜 갈림", () => {
     const all = ["ok", "no_rows", "no_apt_rows", "other_building", "needs_review", "dates_split"].map((v) => planOf(apt(), judgement(v, v === "ok" ? { use_approved_on: "2025-05-29" } : {})));
