@@ -840,8 +840,9 @@ describe("supabaseOnlyMode", () => {
   });
 
   it.each([
-    ["읽었으면 공고일을 싣고", false, "2026-09-22"],
-    ["못 읽었으면 경고 한 줄 뒤 null 로", true, null],
+    ["읽었으면 공고일을 싣고", null, "2026-09-22"],
+    ["못 읽었으면 경고 한 줄 뒤 null 로", "error", null],
+    ["이 읽기만 덜 왔으면 경고 한 줄 뒤 null 로", "partial", null],
   ])("청약홈 공고일을 %s 굽는다 — 목록에 남아 카드·상세까지 간다", async (_name, fail, expected) => {
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_ANON_KEY = "test-anon";
@@ -856,8 +857,10 @@ describe("supabaseOnlyMode", () => {
     if (fail) {
       const read = /** @type {any} */ (flat.aptSelects.getMockImplementation());
       flat.aptSelects.mockImplementation((cols, opts) => {
-        if (cols.includes("unsold_as_of")) throw new Error("permission denied");
-        return read(cols, opts);
+        if (!cols.includes("unsold_as_of")) return read(cols, opts);
+        if (fail === "error") throw new Error("permission denied");
+        // 앞 10행만 오고 끝 — 앞 읽기(created_at)는 1,565행을 다 받았다
+        return { order: () => ({ limit: async () => ({ data: aptRows.slice(0, 10), error: null }) }) };
       });
     }
     mockCreateClient.mockReturnValue(flat.client);
@@ -867,7 +870,9 @@ describe("supabaseOnlyMode", () => {
 
     const call = writeFileSpy.mock.calls.find((c) => String(c[0]).endsWith("apartments-list.json"));
     const list = JSON.parse(call[1]).data;
-    expect(list[0]).toMatchObject({ unsold: 187, unsoldNoticeAsOf: expected });
+    expect(list).toHaveLength(1565);
+    expect(list[0].unsold).toBe(187);
+    expect(new Set(list.map((/** @type {any} */ r) => r.unsoldNoticeAsOf))).toEqual(new Set([expected]));
     expect(warns.mock.calls.flat().filter((m) => String(m).includes("공고일을 못 읽음"))).toHaveLength(fail ? 1 : 0);
   });
 

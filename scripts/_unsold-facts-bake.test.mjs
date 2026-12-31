@@ -114,6 +114,16 @@ describe("unsoldNoticeAsOf — 청약홈 수를 만든 공고일", () => {
     expect(asOf(rows)).toBe("2026-09-22");
     expect(asOf(rows.slice(1))).toBeNull();
   });
+  it("구성원이 아닌 같은 열쇠의 (오) 행은 보지 않는다 — VIEW 의 memberIds 는 (오) 를 뺀다", () => {
+    const card = { ...CARD, memberIds: ["ah-1", "ah-2"], materialId: "ah-1" };
+    const off = row("ah-9", "K", { unsold_as_of: "2026-12-01" });
+    expect(asOf([row("ah-1", "K"), off], card)).toBe("2026-09-22");
+    expect(asOf([row("ah-1", "K"), row("ah-2", "K", { unsold_as_of: "2026-10-05" }), off], card)).toBe("2026-10-05");
+    expect(asOf([row("ah-1", "K", { unsold_as_of: null }), off], card)).toBeNull();
+    // 묶음이 (오) 뿐이면 그 행이 재료다 · 구성원 칸이 없는 카드(옛 VIEW)는 열쇠만 본다
+    expect(asOf([off], { ...card, materialId: "ah-9" })).toBe("2026-12-01");
+    expect(asOf([row("ah-1", "K"), off])).toBe("2026-12-01");
+  });
   it("묶음 열쇠가 없는 행은 id 가 열쇠다(VIEW 의 COALESCE(complex_key, id) 와 같다)", () => {
     expect(asOf([row("ah-1", null)], { ...CARD, complexKey: "ah-1" })).toBe("2026-09-22");
     expect(asOf([row("ah-1", null)], { ...CARD, complexKey: null })).toBe("2026-09-22");

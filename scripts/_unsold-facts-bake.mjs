@@ -103,22 +103,27 @@ export async function loadNoticeRows(supabase, minRows, warn) {
 /**
  * 카드의 청약홈 수를 만든 공고일을 찾는 함수 — 같은 묶음에서 출처가 청약홈이고 수가 같은 행들 가운데 **가장 새 공고일**.
  * 굽는 날(한국 날짜)보다 뒤인 날짜와 빈 날짜는 읽지 않고, 남는 것이 없으면 null. 그집얼마(`mb_bundle_units.py`)와 같은 규칙이라야
- * 두 사이트의 달이 갈리지 않는다. 묶음 열쇠는 VIEW 와 같다(`COALESCE(complex_key, id)`).
+ * 두 사이트의 달이 갈리지 않는다. 묶음 열쇠는 VIEW 와 같고(`COALESCE(complex_key, id)`), 카드의 구성원(`memberIds`)이나 재료 행만 본다 —
+ * VIEW 가 구성원에서 뺀 오피스텔 「(오)」 행의 공고일이 아파트 카드에 붙지 않게. `memberIds` 가 없는 카드는 열쇠만 본다.
  * @param {Row[]} rows loadNoticeRows 결과 @param {Date} now @returns {(card: Row) => string | null}
  */
 function noticeAsOfFinder(rows, now) {
   const today = kstDate(now);
   const keyOf = (/** @type {unknown} */ bundle, /** @type {unknown} */ n) => `${Number(n)}|${bundle}`;
-  /** @type {Map<string, string>} */
-  const newest = new Map();
+  /** @type {Map<string, Row[]>} */
+  const byKey = new Map();
   for (const r of rows) {
     if (r.unsold_source !== "applyhome" || !r.unsold_as_of || r.unsold_as_of > today) continue;
     const key = keyOf(r.complex_key ?? r.id, r.unsold);
-    if (r.unsold_as_of > (newest.get(key) ?? "")) newest.set(key, r.unsold_as_of);
+    byKey.set(key, [...(byKey.get(key) ?? []), r]);
   }
   return (card) => {
     if (card.unsoldSource !== "applyhome" || !(card.unsold > 0)) return null;
-    return newest.get(keyOf(card.complexKey ?? card.id, card.unsold)) ?? null;
+    return (byKey.get(keyOf(card.complexKey ?? card.id, card.unsold)) ?? [])
+      .filter((r) => !Array.isArray(card.memberIds) || card.memberIds.includes(r.id) || r.id === card.materialId)
+      .map((r) => r.unsold_as_of)
+      .sort()
+      .at(-1) ?? null;
   };
 }
 
