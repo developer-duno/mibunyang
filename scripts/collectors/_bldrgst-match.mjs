@@ -1,0 +1,260 @@
+// @ts-check
+/**
+ * 건축물대장 표제부 ↔ 우리 단지 맞춰 보기 — 순수 함수만(DB·외부 호출 0). 설계서 `docs/superpowers/plans/2026-12-31-facts-only-three-lanes.md` §4-2·§4-3.
+ *
+ * 저장 게이트(차례대로 · 하나라도 떨어지면 날짜를 쓰지 않는다):
+ *   ① 줄 고르기 — 주건축물이고 용도가 아파트이며 세대가 있는 줄만. 응답 0줄 = `no_rows` · 고른 줄 0 = `no_apt_rows`
+ *   ② 이름 — 닮음 `NAME_MIN_SIM` 미만이거나 차수·블록이 충돌하면 `other_building`
+ *   ③ 세대 수 — 고른 줄의 세대 합이 묶음 세대수와 다르거나 우리 세대수가 비면 `needs_review`
+ *   ④ 날짜 — 모든 동이 8자리 날짜 · 오늘까지 · 같은 날이면 `ok`, 날짜가 갈리면 `dates_split`(확인됨 · 날짜만 미정 — 설계서 §10 D1),
+ *      빈칸·형식 밖·앞날인 동이 하나라도 있으면 `needs_review`(사용승인 사실이 확인되지 않음)
+ * 「줄 없음」은 안 지어졌다는 증거가 아니다 — 다른 지번에 올라 있는 단지가 표본 15곳 중 4곳이었다.
+ */
+import { stringSimilarity } from "./_shared.mjs";
+import { normalizeComplexName } from "./_same-complex.mjs";
+import { blockConflict, phaseConsistent, stripRoundWords } from "./_kakao-poi.mjs";
+
+/**
+ * 이름 닮음 하한. 표본 60곳(2026-12-31)으로 쟀다 — 대장에서 잡힌 42곳의 최저 0.400(의정부역 파밀리에Ⅰ ↔ 「의정부역 진흥 마제스타워」),
+ * 남의 건물 3곳의 최고 0.143(사송더샵데시앙2차 ↔ 동면사무소). 이름이 이만큼만 닮은 곳은 세대 수(게이트 ③)가 받친다.
+ */
+export const NAME_MIN_SIM = 0.4;
+/** 세대 수 허용 차이 — 표본 조사와 같은 값(1세대 또는 2% 가운데 큰 쪽). */
+export const UNITS_TOLERANCE_RATIO = 0.02;
+/** 판정 여섯 값(설계서 §3-2). */
+export const VERDICTS = /** @type {const} */ (["ok", "no_rows", "no_apt_rows", "other_building", "needs_review", "dates_split"]);
+
+/** @typedef {typeof VERDICTS[number]} Verdict */
+/** @typedef {"apartments" | "trade_deals" | "govlist"} LotSrc */
+/** @typedef {{ sigunguCd: string; bjdongCd: string; platGbCd: "0"; bun: string; ji: string; key: string; src: LotSrc }} Lot */
+/** @typedef {Record<string, any>} TitleRow 창구 응답 한 줄(78칸) */
+/**
+ * @typedef {{ mgm_bldrgst_pk: string | null; bld_nm: string | null; dong_nm: string | null; main_atch_gb: string | null; regstr_kind: string | null;
+ *   main_purps: string | null; etc_purps: string | null; hhld_cnt: number | null; use_apr_day: string | null; plat_plc: string | null; new_plat_plc: string | null }} TitleExtract
+ */
+/**
+ * @typedef {{ verdict: Verdict; use_approved_on: string | null; why: string | null; bld_nm: string | null; name_sim: number | null; units_sum: number; dong_count: number;
+ *   our_units: number | null; date_min: string | null; date_max: string | null; date_kinds: number; decided: boolean }} Judgement
+ */
+/**
+ * @typedef {{ apartment_id: string; q_key: string | null; mgm_bldrgst_pk: string | null; status: "active" | "rejected"; names: string[]; why: string; decided_at: string }} BldDecision
+ */
+
+/** 창구가 빈칸을 공백 한 칸(" ")으로 준다. @param {unknown} v @returns {string | null} */
+const text = (v) => { const s = String(v ?? "").trim(); return s ? s : null; };
+
+/**
+ * "YYYYMMDD" → "YYYY-MM-DD". 8자리가 아니거나(옛 건물은 「1960」처럼 연도만 온다) 달력에 없는 날이면 null.
+ * @param {unknown} v
+ * @returns {string | null}
+ */
+export function parseAprDay(v) {
+  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(String(v ?? "").trim());
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (y < 1900 || mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return null;
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+/** 원문 한 줄 → 표에 따로 뽑아 두는 칸. @param {TitleRow} r @returns {TitleExtract} */
+export function extractTitle(r) {
+  const hh = text(r.hhldCnt);
+  return {
+    mgm_bldrgst_pk: text(r.mgmBldrgstPk), bld_nm: text(r.bldNm), dong_nm: text(r.dongNm), main_atch_gb: text(r.mainAtchGbCdNm), regstr_kind: text(r.regstrKindCdNm),
+    main_purps: text(r.mainPurpsCdNm), etc_purps: text(r.etcPurps), hhld_cnt: hh != null && /^\d+$/.test(hh) ? Number(hh) : null,
+    use_apr_day: parseAprDay(r.useAprDay), plat_plc: text(r.platPlc), new_plat_plc: text(r.newPlatPlc),
+  };
+}
+
+/**
+ * 게이트 ① — 아파트 동인가. 용도가 공동주택인 주건축물 가운데 연립·다세대·기숙사를 빼고, 세대가 있는 줄만
+ * (「생활편익시설」처럼 세대 0인 주건축물 줄이 표본에 있다 — 날짜 갈림을 만들지 않게 뺀다).
+ * @param {TitleExtract} t
+ */
+export function isAptTitle(t) {
+  if (t.main_atch_gb !== "주건축물" || !((t.hhld_cnt ?? 0) > 0)) return false;
+  const etc = t.etc_purps ?? "";
+  if (/아파트/.test(etc)) return true;
+  return t.main_purps === "공동주택" && !/연립|다세대|다가구|기숙사/.test(etc);
+}
+
+/** 비교할 이름 후보 — 전체 · 괄호 뗀 것 · 괄호 속(3글자 이상). 「…(새나루마을 11단지)」처럼 대장 이름이 괄호 속에 있는 단지가 있다. @param {string} name */
+function nameCandidates(name) {
+  const inner = [...name.matchAll(/\(([^)]*)\)/g)].map((m) => m[1]);
+  return [...new Set([name, name.replace(/\([^)]*\)/g, " "), ...inner])].map((x) => x.trim()).filter((x) => x.length >= 3);
+}
+
+/**
+ * 게이트 ② — 우리 이름과 대장 이름의 닮음(0~1). 차수·블록이 충돌하면 0(이름 전체로 먼저 본다 — 괄호를 뗀 뒤 보면 `(A7BL)` ↔ `(A6BL)` 가 같아진다).
+ * @param {unknown} ours @param {unknown} theirs
+ * @returns {number}
+ */
+export function nameSimilarity(ours, theirs) {
+  const a = stripRoundWords(String(ours ?? "").normalize("NFKC")), b = stripRoundWords(String(theirs ?? "").normalize("NFKC"));
+  if (blockConflict(a, b) || phaseConsistent(a, b) === "conflict") return 0;
+  let best = 0;
+  for (const x of nameCandidates(a)) {
+    const kx = normalizeComplexName(x).skel;
+    if (!kx) continue;
+    for (const y of nameCandidates(b)) {
+      const ky = normalizeComplexName(y).skel;
+      if (ky) best = Math.max(best, stringSimilarity(kx, ky));
+    }
+  }
+  return best;
+}
+
+/** 게이트 ③ — 세대 수가 맞나(±1세대 또는 2%). @param {number} ours @param {number} theirs */
+export const unitsMatch = (ours, theirs) => Math.abs(ours - theirs) <= Math.max(1, ours * UNITS_TOLERANCE_RATIO);
+
+/**
+ * 응답 한 묶음(지번 하나의 줄 전부)을 우리 단지와 맞춰 본다.
+ * @param {TitleRow[]} rows
+ * @param {{ name: unknown; units: number | null; todayKst: string; decision?: BldDecision | null }} apt
+ *   units = 묶음 세대수(`pickBundleUnits`) · todayKst = "YYYY-MM-DD" · decision = 이 지번에 걸리는 사람 판정(있으면 이름·세대 게이트를 건너거나 거부)
+ * @returns {Judgement}
+ */
+export function judgeTitles(rows, { name, units, todayKst, decision = null }) {
+  const all = rows.map(extractTitle);
+  const pk = decision?.status === "active" ? decision.mgm_bldrgst_pk : null;
+  let picked = all.filter(isAptTitle);
+  // 사람이 받아들인 지번 — 대장 번호를 적었으면 그 줄만, 아니면 아파트 줄(없으면 주건축물 줄 전부: 주거용 오피스텔 등)
+  if (decision?.status === "active") {
+    picked = pk ? all.filter((t) => t.mgm_bldrgst_pk === pk) : picked.length ? picked : all.filter((t) => t.main_atch_gb === "주건축물");
+  }
+  const names = [...new Set(picked.map((t) => t.bld_nm).filter((n) => n != null))];
+  const scored = names.map((n) => ({ n, s: nameSimilarity(name, n) })).sort((x, y) => y.s - x.s)[0] ?? null;
+  const unitsSum = picked.reduce((sum, t) => sum + (t.hhld_cnt ?? 0), 0);
+  const days = picked.map((t) => t.use_apr_day);
+  const kinds = [...new Set(days.filter((d) => d != null))].sort();
+  /** @param {Verdict} verdict @param {string | null} [why] @returns {Judgement} */
+  const out = (verdict, why = null) => ({
+    verdict, use_approved_on: verdict === "ok" ? kinds[0] : null, why, bld_nm: scored?.n ?? null, name_sim: scored ? Number(scored.s.toFixed(3)) : null,
+    units_sum: unitsSum, dong_count: picked.length, our_units: units, date_min: kinds[0] ?? null, date_max: kinds.at(-1) ?? null, date_kinds: kinds.length,
+    decided: decision != null,
+  });
+  if (!rows.length) return out("no_rows");
+  if (!picked.length) return out("no_apt_rows");
+  if (decision?.status === "rejected") return out("other_building", "사람 판정 — 남의 건물");
+  if (decision?.status !== "active") {
+    if ((scored?.s ?? 0) < NAME_MIN_SIM) return out("other_building", "이름이 다름");
+    if (units == null) return out("needs_review", "우리 세대 수 빈칸");
+    if (!unitsMatch(units, unitsSum)) return out("needs_review", "세대 수가 다름");
+  }
+  if (days.some((d) => d == null || d > todayKst)) return out("needs_review", "사용승인일이 비었거나 앞날인 동이 있음");
+  return kinds.length === 1 ? out("ok") : out("dates_split", "동마다 날짜가 다름");
+}
+
+/** 판정이 「사용승인 확인됨」인가(`dates_split` 은 날짜만 미정). @param {Verdict} v */
+export const isApproved = (v) => v === "ok" || v === "dates_split";
+
+/** 여러 지번을 물었는데 아무 데서도 확인되지 않았을 때 남길 판정 — 우리 단지에 가장 가까이 간 것. */
+const NEAREST = /** @type {Record<Verdict, number>} */ ({ ok: 0, dates_split: 1, needs_review: 2, other_building: 3, no_apt_rows: 4, no_rows: 5 });
+/** @template {{ judgement: Judgement }} T @param {T[]} attempts @returns {T | null} */
+export function pickAttempt(attempts) {
+  return attempts.reduce((/** @type {T | null} */ best, a) => (best == null || NEAREST[a.judgement.verdict] < NEAREST[best.judgement.verdict] ? a : best), null);
+}
+
+// ── 지번 ────────────────────────────────────────────────────────────────
+
+/**
+ * 물을 지번 하나 — 법정동코드 10자리 + 본번·부번(4자리 0채움 · `collect-building-hub.mjs` `makeLotParams` 꼴). 숫자가 아니거나(산·블록) 본번이 없으면 null.
+ * @param {LotSrc} src @param {unknown} bjdCode @param {unknown} main @param {unknown} [sub]
+ * @returns {Lot | null}
+ */
+export function lotOf(src, bjdCode, main, sub = null) {
+  const b = String(bjdCode ?? "").trim(), m = String(main ?? "").trim(), s = String(sub ?? "").trim() || "0";
+  if (!/^\d{10}$/.test(b) || !/^\d{1,4}$/.test(m) || !/^\d{1,4}$/.test(s) || Number(m) === 0) return null;
+  const lot = { sigunguCd: b.slice(0, 5), bjdongCd: b.slice(5), platGbCd: /** @type {const} */ ("0"), bun: m.padStart(4, "0"), ji: s.padStart(4, "0") };
+  return { ...lot, key: `${lot.sigunguCd}|${lot.bjdongCd}|${lot.platGbCd}|${lot.bun}|${lot.ji}`, src };
+}
+
+/** "시군구|법정동|대지구분|번|지" → Lot(판정 파일의 `q_key`). @param {string} key @param {LotSrc} src @returns {Lot | null} */
+export function lotFromKey(key, src) {
+  const m = /^(\d{5})\|(\d{5})\|0\|(\d{4})\|(\d{4})$/.exec(key);
+  return m ? lotOf(src, m[1] + m[2], m[3], m[4]) : null;
+}
+
+/**
+ * 주소 끝의 「<동·리·가> <본번>[-<부번>]」. 도로명(…로/…길)·산 번지·블록이면 null.
+ * @param {unknown} address
+ * @returns {{ emd: string; main: string; sub: string } | null}
+ */
+export function parseLotAddress(address) {
+  const m = /(?:^|\s)(\S*[가-힣]\d*(?:동|리|가))\s+(\d{1,4})(?:-(\d{1,4}))?(?:번지)?\s*$/.exec(String(address ?? "").trim());
+  return m ? { emd: m[1], main: m[2], sub: m[3] ?? "0" } : null;
+}
+
+/**
+ * 「시도|구|법정동」 → 법정동코드. 우리 행들의 주소와 코드에서 만든다(명단에는 코드가 없다). 한 이름에 코드가 둘이면 쓰지 않는다.
+ * @param {ReadonlyArray<{ region?: string | null; gu?: string | null; address?: string | null; bjd_code?: string | null }>} apts
+ * @returns {Map<string, string>}
+ */
+export function buildEmdCodes(apts) {
+  /** @type {Map<string, Set<string>>} */ const seen = new Map();
+  for (const a of apts) {
+    const p = parseLotAddress(a.address);
+    if (!p || !/^\d{10}$/.test(String(a.bjd_code ?? ""))) continue;
+    const k = `${a.region ?? ""}|${a.gu ?? ""}|${p.emd}`;
+    if (!seen.has(k)) seen.set(k, new Set());
+    /** @type {Set<string>} */ (seen.get(k)).add(String(a.bjd_code));
+  }
+  return new Map([...seen].filter(([, v]) => v.size === 1).map(([k, v]) => [k, [...v][0]]));
+}
+
+/**
+ * 명단 번지 → 물을 지번. 그 단지의 시도·구 안에서 법정동 이름으로 코드를 찾는다(못 찾으면 null).
+ * @param {{ region?: string | null; gu?: string | null }} apt @param {unknown} address @param {ReadonlyMap<string, string>} emdCodes
+ * @returns {Lot | null}
+ */
+export function govlistLot(apt, address, emdCodes) {
+  const p = parseLotAddress(address);
+  return p ? lotOf("govlist", emdCodes.get(`${apt.region ?? ""}|${apt.gu ?? ""}|${p.emd}`), p.main, p.sub) : null;
+}
+
+// ── 사람 판정 파일 ───────────────────────────────────────────────────────
+
+/**
+ * 판정 파일(`docs/audits/bldrgst-match-decisions.json`)을 읽어 모양을 검사한다. 틀리면 던진다 — 조용히 빈 명단으로 넘어가지 않는다.
+ * @param {unknown} json
+ * @returns {BldDecision[]}
+ */
+export function parseBldDecisions(json) {
+  const list = /** @type {{ decisions?: unknown }} */ (json)?.decisions;
+  if (!Array.isArray(list)) throw new Error("bldrgst 판정 파일: decisions 배열이 없습니다");
+  /** @type {Set<string>} */ const seen = new Set();
+  /** @type {Set<string>} */ const active = new Set();
+  return list.map((d, i) => {
+    const at = `bldrgst 판정 ${i + 1}번째`;
+    const id = d?.apartment_id;
+    if (typeof id !== "string" || !/^(ah|ap)-\d+$/.test(id)) throw new Error(`${at}: apartment_id 가 단지 id 가 아닙니다`);
+    const key = d.q_key ?? null, pk = d.mgm_bldrgst_pk ?? null;
+    if (key == null && pk == null) throw new Error(`${at}(${id}): q_key 나 mgm_bldrgst_pk 가 있어야 합니다`);
+    if (key != null && (typeof key !== "string" || !lotFromKey(key, "apartments"))) throw new Error(`${at}(${id}): q_key 꼴은 "시군구5|법정동5|0|번4|지4"`);
+    // 대장 번호는 22자리가 있다 — 숫자로 적으면 JSON 을 읽을 때 뒷자리가 깨지므로 글자만 받는다
+    if (pk != null && (typeof pk !== "string" || !/^[\d-]+$/.test(pk))) throw new Error(`${at}(${id}): mgm_bldrgst_pk 는 따옴표로 감싼 글자여야 합니다`);
+    if (d.status !== "active" && d.status !== "rejected") throw new Error(`${at}(${id}): status 는 active|rejected`);
+    if (typeof d.why !== "string" || !d.why.trim()) throw new Error(`${at}(${id}): why(까닭)가 비었습니다`);
+    if (typeof d.decided_at !== "string" || !parseAprDay(d.decided_at.replace(/-/g, "")) || !/^\d{4}-\d{2}-\d{2}$/.test(d.decided_at)) throw new Error(`${at}(${id}): decided_at 은 YYYY-MM-DD`);
+    if (d.names != null && (!Array.isArray(d.names) || !d.names.every((/** @type {unknown} */ n) => typeof n === "string"))) throw new Error(`${at}(${id}): names 는 글자 배열`);
+    const k = `${id}#${key ?? ""}#${pk ?? ""}`;
+    if (seen.has(k)) throw new Error(`${at}(${id}): 같은 판정이 두 번 있습니다`);
+    seen.add(k);
+    if (d.status === "active") {
+      if (active.has(id)) throw new Error(`${at}(${id}): active 가 둘 이상입니다`);
+      active.add(id);
+    }
+    return { apartment_id: id, q_key: key, mgm_bldrgst_pk: pk, status: d.status, names: d.names ?? [], why: d.why, decided_at: d.decided_at };
+  });
+}
+
+/**
+ * 이 단지가 이 지번의 응답을 볼 때 걸리는 판정 — 열쇠가 같거나 그 대장 번호가 응답에 있을 때. active 가 rejected 보다 먼저.
+ * @param {ReadonlyArray<BldDecision>} decisions 그 단지의 판정만
+ * @param {string} key @param {TitleRow[]} rows
+ * @returns {BldDecision | null}
+ */
+export function decisionFor(decisions, key, rows) {
+  const hit = decisions.filter((d) => (d.q_key == null || d.q_key === key) && (d.mgm_bldrgst_pk == null || rows.some((r) => text(r.mgmBldrgstPk) === d.mgm_bldrgst_pk)));
+  return hit.find((d) => d.status === "active") ?? hit[0] ?? null;
+}

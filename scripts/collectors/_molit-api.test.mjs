@@ -236,6 +236,24 @@ describe("molitApiCall", () => {
     expect(mockFetch).toHaveBeenCalledTimes(3);
   });
 
+  // ── 큰 숫자를 글자로(세션722 건축물대장) — mgmBldrgstPk 가 22자리 숫자로 와서 JSON.parse 가 뒷자리를 깨뜨린다 ──
+  // 실제 응답의 그 자리 꼴 = `"mgmBldrgstPk":1000000000000005742340,`(의정부역 진흥 마제스타워, 2026-12-31)
+  const PK_BODY = '{"response":{"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE"},"body":{"items":{"item":[{"mgmBldrgstPk":1000000000000005742340,"bldNm":"가 1000000000000005742340, 나","platArea":1102.5,"hhldCnt":82}]},"totalCount":"1"}}}';
+  const textRes = (/** @type {string} */ body) => ({ ok: true, status: 200, text: () => Promise.resolve(body) });
+
+  it("bigNumbersAsText → 22자리 번호가 글자 그대로 오고, 작은 수·글자 속 숫자는 그대로", async () => {
+    mockFetch.mockResolvedValueOnce(textRes(PK_BODY));
+    const r = /** @type {any} */ (await molitApiCall("test", API_LIST_BASE, "ep", {}, "key", { bigNumbersAsText: true }));
+    expect(r.response.body.items.item[0]).toEqual({ mgmBldrgstPk: "1000000000000005742340", bldNm: "가 1000000000000005742340, 나", platArea: 1102.5, hhldCnt: 82 });
+  });
+
+  it("인자를 안 주면 옛 동작 그대로 — 숫자로 읽는다(다른 수집기 회귀 0)", async () => {
+    mockFetch.mockResolvedValueOnce(textRes(PK_BODY));
+    const r = /** @type {any} */ (await molitApiCall("test", API_LIST_BASE, "ep", {}, "key"));
+    expect(r).toEqual(JSON.parse(PK_BODY));
+    expect(typeof r.response.body.items.item[0].mgmBldrgstPk).toBe("number");
+  });
+
   it("opts.maxRetries=2 → 2회 호출 후 throw", async () => {
     mockFetch.mockResolvedValue(errRes(503));
     await expect(molitApiCall("test", API_LIST_BASE, "ep", {}, "key", { maxRetries: 2 }))

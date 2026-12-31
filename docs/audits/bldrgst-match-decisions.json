@@ -1,0 +1,5 @@
+{
+  "note": "건축물대장 표제부 ↔ 우리 단지 맞춰 보기(scripts/collectors/collect-building-register.mjs · _bldrgst-match.mjs)의 사람 판정 명단 — 자동 게이트가 남의 건물(other_building)·사람이 볼 것(needs_review)으로 남긴 단지만 사람이 대장 원문과 대조해 적는다. status 2종: active = 이 지번(또는 이 대장 번호)의 건물이 우리 단지가 맞다(이름·세대 수 게이트를 건너 저장 — 날짜 게이트는 그대로) · rejected = 남의 건물이다. 한 줄 꼴 = {\"apartment_id\": \"ah-… 또는 ap-…\", \"q_key\": \"시군구5|법정동5|0|번4|지4\" 또는 null, \"mgm_bldrgst_pk\": \"대장 번호(반드시 따옴표 — 22자리가 있어 숫자로 적으면 깨진다)\" 또는 null, \"status\": \"active|rejected\", \"names\": [\"대장 건물 이름\", …], \"why\": \"까닭 한 줄\", \"decided_at\": \"YYYY-MM-DD\"}. q_key 와 mgm_bldrgst_pk 가운데 하나는 있어야 하고, 한 단지의 active 는 하나뿐이다. 판정을 더하거나 고치면 다음 회차가 그 단지를 바로 다시 본다. 이미 날짜가 적힌 단지는 수집기가 안 바꾸므로 --undo 로 푼다.",
+  "updatedAt": "2026-12-31",
+  "decisions": []
+}
