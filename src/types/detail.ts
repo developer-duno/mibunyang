@@ -62,8 +62,10 @@ export interface PriceChartProps {
 export interface UnsoldChartProps {
   apartmentId: string;
   siblingIds?: string[];
-  /** 현재 미분양 값 — null(자료 없음·hold·비움)이면 옛 이력을 그리지 않는다(세션578). */
+  /** 현재 미분양 값 — null(명단 등재·수 비공개)이면 옛 이력을 그리지 않는다(세션578). */
   unsold?: number | null;
+  /** 미분양 수의 출처 — 지자체 명단(`govlist`)일 때만 이력을 그린다(세션719). */
+  unsoldSource?: string | null;
 }
 
 /**

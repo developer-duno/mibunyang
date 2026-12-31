@@ -68,6 +68,8 @@ export const KNOWN_UNIQUE_KEYS = {
   air_station_annual: "station_name",
   apartments: "id",
   apartments_flat: "id",
+  // `id SERIAL PRIMARY KEY`(20260502000000_create_applyhome_events.sql:7, 세션719 — collect-data 매일 굽기).
+  applyhome_events: "id",
   applyhome_unit_supply: "id",
   articles: "article_no",
   complexes: "complex_no",

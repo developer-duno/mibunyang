@@ -27,7 +27,7 @@ type AreaPanelProps = {
   onAreaUnitsReset: () => void;
   moveInFilter: string;
   onMoveInChange: (_v: string) => void;
-  filterOptionCounts?: { moveInCounts?: Record<string, number> };
+  filterOptionCounts?: { moveInCounts?: Record<string, number>; moveInTotal?: number };
 };
 
 export const AreaPanel = memo(function AreaPanel({
@@ -156,10 +156,7 @@ export const AreaPanel = memo(function AreaPanel({
         >
           {["전체", "입주예정", "미입주", "입주완료"].map((v) => {
             const c = filterOptionCounts?.moveInCounts?.[v] ?? 0;
-            const total =
-              v === "전체"
-                ? Object.values(filterOptionCounts?.moveInCounts ?? {}).reduce((s: number, n: number) => s + n, 0)
-                : 0;
+            const total = filterOptionCounts?.moveInTotal;
             return (
               <option key={v} value={v} disabled={v !== "전체" && c === 0}>
                 {v === "전체" ? (total ? `전체 (${total})` : "전체") : `${v} (${c})`}

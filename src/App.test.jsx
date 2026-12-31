@@ -822,11 +822,14 @@ describe("App 통합 테스트", () => {
         expect(screen.getByText(/테스트파크1차/)).toBeInTheDocument();
       });
 
+      expect(screen.getByTestId("unsold-record-note")).toHaveTextContent(
+        "미분양 기록이 있는 단지예요. 지금 남은 세대가 있다는 뜻은 아니에요."
+      );
       // unsoldRate=0인 완판아파트는 기본 숨김
       expect(screen.queryByText(/완판아파트/)).not.toBeInTheDocument();
     });
 
-    it('"완판 포함" 버튼 클릭 시 모든 아파트가 표시된다', async () => {
+    it('"전체 보기" 버튼 클릭 시 모든 아파트가 표시된다', async () => {
       const user = userEvent.setup();
       const data = [
         ...makeTestApartments(),
@@ -840,10 +843,12 @@ describe("App 통합 테스트", () => {
         expect(screen.getByText(/테스트파크1차/)).toBeInTheDocument();
       });
 
-      // "완판 포함" 버튼 클릭
-      const toggleBtn = screen.getByLabelText("미분양 없는 단지 보기");
+      // "전체 보기" 버튼 클릭
+      const toggleBtn = screen.getByLabelText("미분양 기록이 없는 단지도 보기");
       await user.click(toggleBtn);
 
+      // 안내 한 줄은 거르기가 켜졌을 때만(세션719)
+      expect(screen.queryByTestId("unsold-record-note")).not.toBeInTheDocument();
       // 완판아파트가 이제 보여야 함
       await waitFor(() => {
         expect(screen.getByText(/완판아파트/)).toBeInTheDocument();

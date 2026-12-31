@@ -56,7 +56,7 @@ export const InfoPage = memo(function InfoPage({
       <div style={cardStyle}>
         <div style={titleBlue}>미분양 아파트 비교 엔진</div>
         <div style={guideDesc}>
-          전국 1,400여 개 미분양 아파트를 6개 카테고리, 37개 이상의 지표로 분석하여 점수화합니다. 공공데이터, 실거래가,
+          전국의 분양·미분양 아파트를 6개 카테고리, 37개 이상의 지표로 분석하여 점수화합니다. 공공데이터, 실거래가,
           네이버 시세 등 다양한 데이터를 자동 수집하여 객관적인 비교를 돕습니다.
         </div>
         <div style={tipBox}>

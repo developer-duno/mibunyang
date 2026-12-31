@@ -33,8 +33,8 @@ export function isUnsoldListedHidden(a) {
 }
 
 /**
- * 「미분양 있음」으로 세는가 — 「미분양만 보기」(기본 목록)·필터 개수 배지·시장 요약 모집단·허브 정렬·허브 제목
- * 「미분양 남음 N곳」이 모두 이 한 함수를 부른다(👤 Q8 「미분양 있음으로 셈」).
+ * 이 단지의 미분양을 단지 자료로 아는가(수 1 이상 · 명단 비공개 등재 — 👤 Q8 「미분양 있음으로 셈」).
+ * 첫 목록·허브 정렬 같은 「기록」 판정은 `unsoldFacts.mjs` `inUnsoldList` 가 이 함수 위에 다른 근거를 더해 한다(세션719).
  * `scripts/govlist-screen-impact.mjs` `unsoldFilterPr3` 와 같은 규칙(unsoldState.test.js 가 맞댄다).
  * @param {AptLike} a
  */
@@ -58,17 +58,24 @@ export function unsoldStateOf(a) {
 }
 
 /**
- * 명단 기관·기준 연월 — 연월은 `unsoldListedAsOf`(DATE `YYYY-MM-DD`)를 글자로만 자른다(`new Date` 에 넘기지 않는다 —
- * .claude/rules/meta/probe-must-be-self-verified.md §5). 꼴이 어긋나거나 월이 1~12 밖이면 연월 없음.
+ * DATE 글자 `YYYY-MM-DD` 에서 연월만 — 글자로만 자른다(`new Date` 에 넘기지 않는다 —
+ * .claude/rules/meta/probe-must-be-self-verified.md §5). 꼴이 어긋나거나 월이 1~12 밖이면 null.
+ * @param {unknown} date @returns {{ year: number, month: number } | null}
+ */
+function yearMonthOf(date) {
+  const m = /^(\d{4})-(\d{2})-\d{2}/.exec(typeof date === "string" ? date : "");
+  const month = m ? Number(m[2]) : NaN;
+  return m && month >= 1 && month <= 12 ? { year: Number(m[1]), month } : null;
+}
+
+/**
+ * 명단 기관·기준 연월(`unsoldListedAsOf`) — 연월을 못 읽으면 연월 없음.
  * @param {AptLike} a @returns {UnsoldListSource}
  */
 export function unsoldListSource(a) {
   const region = typeof a?.region === "string" ? a.region.trim().normalize("NFC") : "";
   const agency = Object.prototype.hasOwnProperty.call(UNSOLD_LIST_AGENCY, region) ? UNSOLD_LIST_AGENCY[region] : null;
-  const m = /^(\d{4})-(\d{2})-\d{2}/.exec(typeof a?.unsoldListedAsOf === "string" ? a.unsoldListedAsOf : "");
-  const month = m ? Number(m[2]) : NaN;
-  if (!m || !(month >= 1 && month <= 12)) return { agency, year: null, month: null };
-  return { agency, year: Number(m[1]), month };
+  return { agency, ...(yearMonthOf(a?.unsoldListedAsOf) ?? { year: null, month: null }) };
 }
 
 /** 「대구시 9월」 — 칩용(연도 없음). 기관이 없으면 null(기관 없이 달만 적지 않는다). @param {UnsoldListSource} s */
@@ -98,11 +105,10 @@ function dashList(s) {
  * 상태 3 × 자리 문구표. 자리:
  *   chip        카드 칩(`src/constants/cardChips.ts`) — null 이면 칩 없음
  *   field       상세 「미분양 세대」 값(`FIELD_META.unsold.fmt`) · 정적 장 기본 정보 줄의 「미분양 …」 꼬리(`aptStaticBody.mjs`)
- *   hub         지역 허브 단지 줄(`postbuild-prerender.mjs` hubUnsoldText)
+ *   hub         지역 허브 단지 줄(`postbuild-prerender.mjs` hubUnsoldText)·가까운 단지 칩 — 모르면 빈 글자(부르는 쪽이 조각째 뺀다 · 세션719)
  *   scoreInfo   점수 탭 미분양률 info(`scoreRisk.ts`) — null 이면 기존 숫자 경로(listedZero = 0%)
  *   scoreDetail 점수 탭 미분양률 detail(`scoreRisk.ts`) — 점수는 그대로 「모름 40」(👤 Q3)
  *   admin       관리자 점수 분해표의 「미분양 상태」 한 줄
- * 편차 막대 끝 글자(「비공개」)는 막대 줄의 말(「미수집」 자리)이라 `UNSOLD_DEVIATION_HIDDEN_TEXT` 로 따로 둔다.
  * @type {Readonly<Record<UnsoldState, UnsoldStateLabels>>}
  */
 export const UNSOLD_STATE_LABEL = Object.freeze({
@@ -125,24 +131,45 @@ export const UNSOLD_STATE_LABEL = Object.freeze({
   unknown: {
     chip: null,
     field: () => "—",
-    hub: () => "미분양 —",
+    hub: () => "",
     scoreInfo: () => "미분양 자료 없음 (중립)",
     scoreDetail: () => "미분양 자료 없음 (중립 40점)",
     admin: () => "모름",
   },
 });
 
-/** 편차 막대 「미분양」 줄 끝 글자 — 비공개 등재면 「미수집」 대신(👤 11/04 「'비공개'로」). */
-export const UNSOLD_DEVIATION_HIDDEN_TEXT = "비공개";
+/**
+ * 보이는 수가 청약홈 공고의 추가 모집 세대수인가 — 「남은 세대」가 아니라 이름이 다르다(👤 12-31 결정 ⑨).
+ * @param {AptLike} a
+ */
+function isRecruitCount(a) {
+  return unsoldStateOf(a) == null && a?.unsoldSource === "applyhome";
+}
+
+/** 수의 이름 — 청약홈 수(1 이상)만 「추가 모집」, 그 밖은 「미분양」. 그집얼마와 같은 말이다. @param {AptLike} a */
+export function unsoldName(a) {
+  return isRecruitCount(a) ? "추가 모집" : "미분양";
+}
 
 /**
- * 상세 「미분양 세대」 값 — 정적 장(`aptStaticBody.mjs` unsoldFieldText)이 이 함수를 부른다. 화면 상세 `FIELD_META.unsold.fmt`
- * (`fieldMeta.ts` unsold.fmt)는 같은 판정·문구표를 따로 쓰는 쌍둥이라 두 글자가 같은지는 `aptStaticBody.test.jsx`(unsoldFieldText ↔ fmt)가 지킨다.
- * 숫자(1 이상)는 기존 꼴 `N세대`(천 단위 쉼표), 그 밖은 문구표.
+ * 청약홈 수의 출처 글자 — 「청약홈 2026년 9월 공고」, 공고일(`unsoldNoticeAsOf`)을 모르면 「청약홈 공고」. 그 밖의 수는 null.
+ * @param {AptLike} a @returns {string | null}
+ */
+export function unsoldNoticeText(a) {
+  if (!isRecruitCount(a)) return null;
+  const ym = yearMonthOf(a?.unsoldNoticeAsOf);
+  return ["청약홈", ym && `${ym.year}년 ${ym.month}월`, "공고"].filter(Boolean).join(" ");
+}
+
+/**
+ * 상세 「미분양 세대」 값 — 화면 `FIELD_META.unsold.fmt`(`fieldMeta.ts`)와 정적 장(`aptStaticBody.mjs` unsoldFieldText)이 같이 부른다.
+ * 숫자(1 이상)는 `N세대`(천 단위 쉼표 · 청약홈 수면 뒤에 출처), 수를 모르면(null) 「미수집」(세션719), 그 밖은 문구표.
  * @param {unknown} v @param {AptLike} [a]
  */
 export function unsoldFieldLabel(v, a) {
-  const st = unsoldStateOf({ ...(a ?? {}), unsold: v });
-  if (st == null) return `${Number(v).toLocaleString("ko-KR")}세대`;
+  const shown = { ...(a ?? {}), unsold: v };
+  const st = unsoldStateOf(shown);
+  if (st == null) return [`${Number(v).toLocaleString("ko-KR")}세대`, unsoldNoticeText(shown)].filter(Boolean).join(" · ");
+  if (st === "unknown" && v == null) return "미수집";
   return UNSOLD_STATE_LABEL[st].field(unsoldListSource(a));
 }

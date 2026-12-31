@@ -112,10 +112,12 @@ describe("AreaPanel", () => {
 
   // filterOptionCounts.moveInCounts 카운트 표시
   it("filterOptionCounts.moveInCounts 카운트가 옵션에 표시", () => {
-    const counts = { moveInCounts: { 입주예정: 3, 미입주: 2, 입주완료: 1 } };
+    // 전체 9 = 상태를 모르는 3곳까지 — 칸의 합(6)이 아니다(세션719)
+    const counts = { moveInCounts: { 입주예정: 3, 미입주: 2, 입주완료: 1 }, moveInTotal: 9 };
     render(<AreaPanel {...makeProps({ filterOptionCounts: counts })} />);
     const select = screen.getByLabelText("입주 상태");
     const options = select.querySelectorAll("option");
+    expect(options[0].textContent).toBe("전체 (9)");
     expect(options[1].textContent).toBe("입주예정 (3)");
     expect(options[2].textContent).toBe("미입주 (2)");
     expect(options[3].textContent).toBe("입주완료 (1)");

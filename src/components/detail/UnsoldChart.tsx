@@ -40,15 +40,19 @@ export function unsoldSentence(rows: readonly UnsoldRow[]): string | null {
 }
 
 /** 미분양 추이 — DetailModal 시세 탭. 점 4개부터 차트, 3개 이하는 한 줄 문장. */
-export const UnsoldChart = memo(function UnsoldChart({ apartmentId, siblingIds, unsold }: UnsoldChartProps) {
-  // 현재 미분양 값이 없으면 아래에서 아무것도 안 그리므로 이력도 부르지 않는다 —
-  // 훅은 id 가 비면 요청을 보내지 않는다(훅 호출 자체는 순서 규칙상 조건문 안에 못 넣는다).
-  const { data, loading, error, retry } = useUnsoldHistory(unsold == null ? null : apartmentId, siblingIds);
+export const UnsoldChart = memo(function UnsoldChart({
+  apartmentId,
+  siblingIds,
+  unsold,
+  unsoldSource,
+}: UnsoldChartProps) {
+  // 이력 점의 대부분은 통계청 구 합계를 나눈 추정이고 점마다 출처 칸이 없어 가를 수 없다 — 지자체 명단에서 온
+  //   단지(govlist)만 그린다(세션719 👤 12-31). 안 그릴 때는 이력도 부르지 않는다(훅은 id 가 비면 요청을 보내지 않는다).
+  // 명단에 있어도 수가 비공개(unsold null)면 그리지 않는다 — 옛 점만 보이면 비공개인 지금 수처럼 읽힌다(세션577).
+  const shown = unsoldSource === "govlist" && unsold != null;
+  const { data, loading, error, retry } = useUnsoldHistory(shown ? apartmentId : null, siblingIds);
 
-  if (!apartmentId) return null;
-  // 현재 미분양 값이 없는(hold·출처 없이 비움) 단지의 옛 이력은 "지금도 미분양이 줄고 있다"로 읽힌다 — 세션577 검사관 C 1-2.
-  // 이 부품은 현재 값 `unsold` 만 받는다(DetailModal 이 apt.unsold 를 넘김) — hold 와 govlist 비공개(수 비공개 등재)는 둘 다 unsold null 이라 이 판정으로 같이 걸린다. 0 은 "자료 있음"이라 그린다.
-  if (unsold == null) return null;
+  if (!apartmentId || !shown) return null;
   if (loading)
     return (
       <div

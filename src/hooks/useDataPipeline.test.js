@@ -251,16 +251,17 @@ describe("useDataPipeline", () => {
       }
     });
 
-    it("sortKey=unsoldRate → 미분양률 내림차순 (높은순), null 은 맨 뒤", () => {
+    it("sortKey=unsoldRate → 미분양 세대수 내림차순, 수를 모르는 단지는 맨 뒤 (비율과 순서가 반대인 재료)", () => {
+      const base = { region: "서울", price: 30000, unsoldSource: "applyhome" };
       const apts = [
-        makeApt({ id: "ah-a", region: "서울", price: 30000, unsoldRate: 5 }),
-        makeApt({ id: "ah-b", region: "서울", price: 30000, unsoldRate: 20 }),
-        makeApt({ id: "ah-c", region: "서울", price: 30000, unsoldRate: null }),
-        makeApt({ id: "ah-d", region: "서울", price: 30000, unsoldRate: 12 }),
+        makeApt({ ...base, id: "ah-a", unsold: 5, unsoldRate: 20 }),
+        makeApt({ ...base, id: "ah-b", unsold: 187, unsoldRate: 1 }),
+        makeApt({ ...base, id: "ah-c", unsold: null, unsoldRate: null }),
+        makeApt({ ...base, id: "ah-d", unsold: 14, unsoldRate: 12 }),
       ];
       const { result } = renderPipeline({ apartments: apts, sortKey: "unsoldRate" });
       const order = result.current.filtered.map((x) => x.apt.id);
-      expect(order).toEqual(["ah-b", "ah-d", "ah-a", "ah-c"]); // 20 > 12 > 5 > null
+      expect(order).toEqual(["ah-b", "ah-d", "ah-a", "ah-c"]); // 187 > 14 > 5 > 모름
     });
 
     // 세션 445 R1 회귀: hideNoUnsold("미분양만 보기")는 unsold(수) 기준.
@@ -275,6 +276,18 @@ describe("useDataPipeline", () => {
       const { result } = renderPipeline({ apartments: apts, hideNoUnsold: true });
       const ids = result.current.filtered.map((x) => x.apt.id).sort();
       expect(ids).toEqual(["ah-clamped", "ah-normal"]); // 미분양 0 단지만 빠짐
+    });
+
+    it("세션719: hideNoUnsold=true → 굽기가 붙인 근거 칸으로 정한다(목록·개수 배지 둘 다)", () => {
+      const base = { region: "대구", price: 30000, unsold: null, unsoldRate: null };
+      const apts = [
+        makeApt({ ...base, id: "ah-naver", unsoldRecord: "naver" }),
+        makeApt({ ...base, id: "ah-reoffer", unsoldRecord: "reoffer" }),
+        makeApt({ ...base, id: "ah-none", unsoldRecord: null }),
+      ];
+      const { result } = renderPipeline({ apartments: apts, hideNoUnsold: true });
+      expect(result.current.filtered.map((x) => x.apt.id).sort()).toEqual(["ah-naver", "ah-reoffer"]);
+      expect(result.current.filterOptionCounts?.regionCounts?.["대구"]).toBe(2);
     });
 
     // 세션689 PR-3(👤 Q8): 지자체 명단 등재·수 비공개(unsold null · unsoldListedHidden)는 「있음」으로 남고
@@ -590,6 +603,22 @@ describe("useDataPipeline", () => {
       expect(total).toBe(1); // known(입주완료) 1건만 — unknown 은 어느 키에도 안 들어간다
       expect(Object.keys(moveInCounts).sort()).toEqual(["미입주", "입주완료", "입주예정"].sort());
       expect(moveInCounts["입주완료"]).toBe(1);
+      expect(counts?.moveInTotal).toBe(2); // 「전체 (N)」은 모르는 단지까지(세션719)
+    });
+
+    it("「전체 (N)」 = 그 화면 목록의 수 — 다른 필터가 걸리면 그것을 지난 수, 입주 필터는 안 본다", () => {
+      const apts = [
+        makeApt({ id: "a", region: "서울", completion: "202001", unsold: 3 }),
+        makeApt({ id: "b", region: "서울", completion: "202001", unsold: null, unsoldRecord: "reoffer" }),
+        makeApt({ id: "c", region: "서울", completion: "202001", unsold: null, unsoldRecord: null }),
+        makeApt({ id: "d", region: "경기", completion: "202001", unsold: null, unsoldRecord: null }),
+      ];
+      const total = (/** @type {any} */ o) =>
+        renderPipeline({ apartments: apts, ...o }).result.current.filterOptionCounts?.moveInTotal;
+      expect(total({})).toBe(4);
+      expect(total({ hideNoUnsold: true })).toBe(2);
+      expect(total({ filterRegion: "서울" })).toBe(3);
+      expect(total({ filterRegion: "서울", moveInFilter: "미입주" })).toBe(3);
     });
 
     // 👤 D3(세션691 11/04 · 세션692 PR-4) — 준공 지난 명단 비공개 단지는 「미입주」 필터 목록·개수 배지 둘 다에 든다.

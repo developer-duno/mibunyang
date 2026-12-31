@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { DeviationRow, ROW_HEIGHT } from "./DeviationRow";
 import { CARD_DEVIATION_FIELDS, deviationSpec } from "@/constants/deviationFields";
-import { computeDeviation, estimatedDeviation, type Deviation } from "@/lib/deviation";
+import { computeDeviation, type Deviation } from "@/lib/deviation";
 import { computeRegionalStats } from "@/scoring/regionalStats";
 import type { Apt } from "@/types/scoring";
 
@@ -57,20 +57,16 @@ describe("DeviationRow — 막대 방향", () => {
   });
 });
 
-// 세션652(사장님 결정 ② 값 그대로) 회귀 가드 — 운영 재현 버그: 미분양 "0.2%p 적어요" 막대가 오른쪽 끝말 "많다" 쪽으로
+// 세션652(사장님 결정 ② 값 그대로) 회귀 가드 — 운영 재현 버그: 막대가 반대 끝말 쪽으로
 //   뻗었다(낮을수록 좋은 줄을 뒤집은 막대 + 그대로인 끝말). 이제 막대는 늘 **값이 낮은 쪽 = 왼쪽 끝말** 쪽으로 뻗는다.
 describe("DeviationRow — 막대와 끝말이 같은 쪽을 가리킨다 (세션652)", () => {
   /** 경기 21단지 — 각 필드 값 1..21 (중앙값 11) */
   const stats = computeRegionalStats(
-    Array.from(
-      { length: 21 },
-      (_, i) => ({ region: "경기", unsoldRate: i + 1, subwayDist: (i + 1) * 100, pir: i + 1 }) as unknown as Apt
-    ),
-    ["unsoldRate", "subwayDist", "pir"]
+    Array.from({ length: 21 }, (_, i) => ({ region: "경기", subwayDist: (i + 1) * 100, pir: i + 1 }) as unknown as Apt),
+    ["subwayDist", "pir"]
   );
 
   it.each([
-    ["unsoldRate", 3, "낮다", /%p 낮음$/],
     ["pir", 3, "낮다", /% 낮음$/],
     ["subwayDist", 300, "가깝다", /% 가까움$/],
   ] as const)("%s=%s: 한가운데보다 낮으면 막대가 왼쪽 — 왼쪽 끝말 %s", (field, value, leftWord, textRe) => {
@@ -242,9 +238,9 @@ describe("DeviationRow — 스크린리더", () => {
   });
 });
 
-describe("카드 3줄 정의", () => {
-  it("평당가·미분양·역세권 순서가 고정 — 30장을 훑을 때 '셋째 줄은 역세권'이 학습되게", () => {
-    expect(CARD_DEVIATION_FIELDS.map((f) => f.field)).toEqual(["pp", "unsoldRate", "subwayDist"]);
+describe("카드 2줄 정의", () => {
+  it("평당가·역세권 순서가 고정 — 30장을 훑을 때 '둘째 줄은 역세권'이 학습되게", () => {
+    expect(CARD_DEVIATION_FIELDS.map((f) => f.field)).toEqual(["pp", "subwayDist"]);
   });
 
   // 세션 487 회귀 가드 — 총 분양가로 되돌아가면 이 막대가 "싼가"가 아니라 "작은가"를
@@ -256,26 +252,19 @@ describe("카드 3줄 정의", () => {
   });
 });
 
-describe("DeviationRow — 추정치 표시 (세션576 D5-b)", () => {
+describe("DeviationRow — 주차 줄 (세션719: 추정 표시 없음)", () => {
   const parkingSpec = deviationSpec("parkingRatio")!;
   const avg = dev({ fav: 50, text: "평균 수준", tone: "neutral" });
-  const est = estimatedDeviation(parkingSpec, 1.125);
 
-  for (const compact of [false, true]) {
-    it(`${compact ? "카드" : "팝업"}: 값 문구 \`추정 1.13대/세대\` 하나만 — 막대·끝말·비교 문구 없음`, () => {
-      const { container } = render(
-        <DeviationRow spec={parkingSpec} dev={est} value={1.125} estimated regionLabel="경기" compact={compact} />
-      );
-      const { kids } = rowOf(container);
-      expect(kids.map((k) => k.textContent)).toEqual(["주차", "추정 1.13대/세대"]);
-      expect(container.querySelector('[style*="border-radius: 99px"]')).toBeNull();
-      expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
-        "주차 추정 1.13대/세대. 추정치라 지역 단지들과 견주지 않았습니다."
-      );
-    });
-  }
+  it("값을 모르면 「미수집」", () => {
+    const missing = computeDeviation(parkingSpec, null, "경기", null);
+    render(<DeviationRow spec={parkingSpec} dev={missing} value={null} regionLabel="경기" compact={false} />);
+    const row = screen.getByRole("img", { name: "주차 자료가 아직 없습니다." });
+    expect(row.textContent).toContain("미수집");
+    expect(row.textContent).not.toContain("추정");
+  });
 
-  it("추정이 아니면 `추정` 이 없다", () => {
+  it("실측 값은 값과 비교 문구를 그대로 적는다", () => {
     const { container } = render(
       <DeviationRow spec={parkingSpec} dev={avg} value={1.49} regionLabel="경기" compact={false} />
     );

@@ -31,7 +31,8 @@ import {
 } from "../src/utils/aptStaticBody.mjs";
 import { DETAIL_BUCKET_COUNT, detailBucketName } from "../src/utils/bucketHash.mjs";
 // 미분양 상태 판정·문구표(세션689 PR-3) — 화면(목록 필터·카드 칩·상세)과 같은 구현을 쓴다(복사 금지).
-import { UNSOLD_STATE_LABEL, countsAsUnsold, unsoldListSource, unsoldStateOf } from "../src/utils/unsoldState.mjs";
+import { inUnsoldList, officialUnsoldText, unsoldLine } from "../src/utils/unsoldFacts.mjs";
+import { UNSOLD_STATE_LABEL, unsoldListSource, unsoldStateOf } from "../src/utils/unsoldState.mjs";
 
 export { fmtMoveInNode, fmtPriceNode, hubUnitsText };
 
@@ -443,7 +444,7 @@ export function nearbyBlockHtml(b) {
   if (b.chips.length === 0) return html;
   html +=
     `<h2>${esc(b.heading)} (직선거리)</h2>` +
-    `<ul>${b.chips.map((c) => `<li><a href="${esc(c.href)}">${esc(c.name)}</a> — ${esc(c.meta)}</li>`).join("")}</ul>`;
+    `<ul>${b.chips.map((c) => `<li><a href="${esc(c.href)}">${esc(c.name)}</a>${c.meta ? ` — ${esc(c.meta)}` : ""}</li>`).join("")}</ul>`;
   if (b.all) html += `<p><a href="${esc(b.all.href)}">${esc(b.all.label)}</a></p>`;
   return html;
 }
@@ -800,7 +801,7 @@ export function buildSitemapIndex(files) {
 //
 // ⚠️ cloaking 회피: 구 허브는 그 구 단지 **전부**(미분양 0·모름 포함, 결정 30) — 앱도 이 주소로 들어오면
 // "미분양 없는 단지 숨김"을 끄고 같은 단지 집합을 보여 준다. 순서만 다르다(앱은 점수순, 여기는 점수를 싣지 않으려
-// 미분양 남은 단지 먼저 → 총 세대수 많은 순 → 이름순). 값 표기는 화면 함수의 사본이고 같음 시험이 붙어 있다.
+// 미분양 기록이 있는 단지(`inUnsoldList`) 먼저 → 총 세대수 많은 순 → 이름순). 값 표기는 화면 함수의 사본이고 같음 시험이 붙어 있다.
 // 점수·등급·금융회사 이름은 싣지 않는다(결정 27).
 
 /**
@@ -827,8 +828,8 @@ export function regionHubPath(sido, gu) {
 // fmtPriceNode·fmtMoveInNode·hubUnitsText(화면 표기 사본)는 세션672 에 src/utils/aptStaticBody.mjs 로 옮겼다(위 import · 다시 내보냄).
 
 /**
- * 미분양 표시 — 남음이면 화면 상세(FIELD_META unsold)와 같은 "미분양 29세대", 0 이면 사장님이 시안
- * (`.omc/artifacts/session668/hub-mockup.html`)에서 확인한 말 "미분양 0 (분양 완료)", 모르면 화면처럼 "미분양 —".
+ * 미분양 표시 — 남음이면 화면 상세(FIELD_META unsold)와 같은 "미분양 29세대"(청약홈 수는 "추가 모집 …" — `unsoldLine`), 0 이면 사장님이 시안
+ * (`.omc/artifacts/session668/hub-mockup.html`)에서 확인한 말 "미분양 0 (분양 완료)", 모르면 빈 글자(줄에서 조각째 뺀다 · 세션719).
  * 세션689 PR-3: 명단 등재·비공개 → "미분양 비공개 (대구시 2026년 9월말 명단)", 명단 출처 0 → "미분양 0 (… 명단 미등재)",
  *   모름 → 문구표 그대로(`UNSOLD_STATE_LABEL` — 화면 상세·카드 칩과 같은 말). 단지 행 `a` 가 없으면 옛 그대로.
  * @param {unknown} v @param {Record<string, any>} [a] @returns {string}
@@ -838,20 +839,19 @@ export function hubUnsoldText(v, a) {
   if (st === "hidden" || st === "listedZero") return UNSOLD_STATE_LABEL[st].hub(unsoldListSource(a));
   if (v == null) return UNSOLD_STATE_LABEL.unknown.hub(unsoldListSource(a));
   const n = Number(v);
-  if (n > 0) return `미분양 ${n.toLocaleString("ko-KR")}세대`;
+  if (n > 0) return unsoldLine({ ...a, unsold: v }) ?? `미분양 ${n.toLocaleString("ko-KR")}세대`;
   if (n === 0) return "미분양 0 (분양 완료)";
   return UNSOLD_STATE_LABEL.unknown.hub(unsoldListSource(a));
 }
 
 /**
- * 「미분양 남음」 판정 — 정렬(hubAptOrder)과 제목 수(「미분양 남음 N곳」)가 같이 쓴다.
- * 세션689 PR-3(👤 Q8): 명단 등재·수 비공개도 「있음」으로 센다 — 목록 「미분양만 보기」와 같은 함수(`countsAsUnsold`).
+ * 「미분양 기록」 판정 — 정렬(hubAptOrder)과 제목 수(「미분양 기록 N곳」)가 같이 쓴다. 첫 목록과 같은 함수(세션719).
  * @param {Record<string, any>} a @returns {boolean}
  */
-const hasUnsold = (a) => countsAsUnsold(a);
+const hasUnsold = (a) => inUnsoldList(a);
 
 /**
- * 단지 줄 순서 — 미분양 남은 단지 먼저 → 총 세대수 많은 순(모름은 뒤) → 이름순.
+ * 단지 줄 순서 — 미분양 기록 있는 단지 먼저 → 총 세대수 많은 순(모름은 뒤) → 이름순.
  * @param {Record<string, any>} x @param {Record<string, any>} y @returns {number}
  */
 export function hubAptOrder(x, y) {
@@ -873,7 +873,7 @@ export function hubAptOrder(x, y) {
 export function hubAptLine(a) {
   const parts = [
     `분양가 ${fmtPriceNode(a.price)}`,
-    `${hubUnsoldText(a.unsold, a)} / 총 ${hubUnitsText(a.units, a.unsold)}`,
+    [hubUnsoldText(a.unsold, a), `총 ${hubUnitsText(a.units, a.unsold)}`].filter(Boolean).join(" / "),
     `입주 ${fmtMoveInNode(a.completion, a.presaleMoveIn)}`,
   ];
   return `<li><a href="/apt/${encodeURIComponent(a.id)}">${esc(a.name)}</a> · ${esc(parts.join(" · "))}</li>`;
@@ -909,8 +909,17 @@ export function guStatLine(gu, apts) {
   return vals.size === 1 ? `${gu} 합계출산율 ${[...vals][0]}명` : "";
 }
 
-/** 허브 제목 꼴(결정 34) @param {string} place @param {number} n @param {number} m */
-const hubTitle = (place, n, m) => `${place} 분양·미분양 아파트 ${n}곳 (미분양 남음 ${m}곳)`;
+/** 허브 본문의 공식 합계 줄 — 합계가 없으면 빈 글자. @param {string | null | undefined} place @param {number | null | undefined} total @param {unknown} month @returns {string} */
+const hubOfficialHtml = (place, total, month) => {
+  const t = officialUnsoldText(place, total, month);
+  return t ? `<p>${esc(`${t.label} ${t.value}`)}</p>` : "";
+};
+
+/** 단지 줄이 있는 허브의 설명 글 끝 — 공식 합계 줄이 본문에 있을 때만 그 수를 약속한다. @param {string} officialHtml @returns {string} */
+const hubDescTail = (officialHtml) => `단지별 분양가·입주 시기${officialHtml ? "와 공식 미분양 세대수" : ""}`;
+
+/** 허브 제목 꼴(결정 34) — 미분양 기록이 0곳이면 괄호를 뺀다. @param {string} place @param {number} n @param {number} m */
+const hubTitle = (place, n, m) => `${place} 분양·미분양 아파트 ${n}곳${m > 0 ? ` (미분양 기록 ${m}곳)` : ""}`;
 
 // 폴더 이름으로 못 쓰는 구 이름 판정(badDirName)은 src/utils/nearbyComplexes.mjs 에서 가져온다 —
 // 단지 장 경로 줄이 "그 구 허브가 있나"를 같은 함수로 판정해야 한다(세션671).
@@ -1028,12 +1037,16 @@ export function buildRegionPages(template, list) {
   const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   const sidos = [...bySido.keys()].sort((x, y) => SIDO_LIST.indexOf(x) - SIDO_LIST.indexOf(y));
 
+  // 공식 합계의 기준월 — 굽기가 모든 카드에 같은 달을 붙인다(합계 없는 카드는 빈칸 · 홈 막대와 같은 방식)
+  const officialMonth = list.find((a) => a?.guUnsoldMonth)?.guUnsoldMonth;
+
   for (const sido of sidos) {
     const s = /** @type {NonNullable<ReturnType<typeof bySido.get>>} */ (bySido.get(sido));
     const sidoPath = regionHubPath(sido);
     const sidoUrl = `${ORIGIN}${sidoPath}`;
     const stat = sidoStatLine(sido, s.all);
     const statHtml = stat ? `<p>${esc(stat)}</p>` : "";
+    const sidoOfficialHtml = hubOfficialHtml(sido, s.all.find((a) => a.sidoUnsold != null)?.sidoUnsold, officialMonth);
 
     // ── 구 허브 ──
     const gus = [...s.byGu.entries()].sort((x, y) => y[1].length - x[1].length || byName(x[0], y[0]));
@@ -1047,12 +1060,15 @@ export function buildRegionPages(template, list) {
       const path = regionHubPath(sido, gu);
       const url = `${ORIGIN}${path}`;
       const names = sorted.slice(0, 3).map((a) => String(a.name));
-      const desc = `${title} — ${names.join("·")}${n > 3 ? " 등" : ""} 단지별 분양가·미분양 세대·입주 시기.`;
+      const official = apts.find((a) => a.guUnsold != null);
+      const officialHtml = hubOfficialHtml(official?.guUnsoldPlace, official?.guUnsold, officialMonth);
+      const desc = `${title} — ${names.join("·")}${n > 3 ? " 등" : ""} ${hubDescTail(officialHtml)}.`;
       const noindex = n <= HUB_NOINDEX_MAX;
       const body = hubBody(
         `<nav aria-label="breadcrumb"><a href="/">전국</a> › <a href="${esc(sidoPath)}">${esc(sido)}</a> › ${esc(gu)}</nav>` +
           `<h1>${esc(title)}</h1>` +
           (guStat ? `<p>${esc(guStat)}</p>` : "") +
+          officialHtml +
           `<ul>${sorted.map(hubAptLine).join("")}</ul>` +
           `<p><a href="${esc(sidoPath)}">${esc(sido)} 전체 보기 ›</a></p>` +
           `<p><a href="/">전국 목록으로 ›</a></p>`,
@@ -1082,17 +1098,18 @@ export function buildRegionPages(template, list) {
     const guItems = gus
       .map(([gu, apts]) => {
         const gm = apts.filter(hasUnsold).length;
-        return `<li><a href="${esc(regionHubPath(sido, gu))}">${esc(gu)}</a> ${apts.length}곳 (미분양 남음 ${gm}곳)</li>`;
+        return `<li><a href="${esc(regionHubPath(sido, gu))}">${esc(gu)}</a> ${apts.length}곳 (미분양 기록 ${gm}곳)</li>`;
       })
       .join("");
     const noGuSorted = [...s.noGu].sort(hubAptOrder);
     const lead = gus.length > 0 ? gus.slice(0, 3).map(([gu]) => gu) : noGuSorted.slice(0, 3).map((a) => String(a.name));
     const leadMore = (gus.length > 0 ? gus.length : noGuSorted.length) > 3 ? " 등" : "";
-    const desc = `${title} — ${lead.join("·")}${leadMore} ${gus.length > 0 ? "시군구별 단지 수와 목록" : "단지별 분양가·미분양 세대·입주 시기"}.`;
+    const desc = `${title} — ${lead.join("·")}${leadMore} ${gus.length > 0 ? "시군구별 단지 수와 목록" : hubDescTail(sidoOfficialHtml)}.`;
     const body = hubBody(
       `<nav aria-label="breadcrumb"><a href="/">전국</a> › ${esc(sido)}</nav>` +
         `<h1>${esc(title)}</h1>` +
         statHtml +
+        sidoOfficialHtml +
         (gus.length > 0 ? `<h2>시군구</h2><ul>${guItems}</ul>` : "") +
         (noGuSorted.length > 0 ? `<h2>${esc(sido)} 단지</h2><ul>${noGuSorted.map(hubAptLine).join("")}</ul>` : "") +
         `<p><a href="/">전국 목록으로 ›</a></p>`,

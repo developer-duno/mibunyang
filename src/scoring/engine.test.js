@@ -632,11 +632,14 @@ describe("scoreProduct", () => {
   // 세션508: 내진설계는 이진 필드 — null(미수집)은 true 와 동일 대우. 채워진 800/2,043건 중
   //   98.9%가 보유 + 우리 모수(신축 분양 아파트)는 2017.12 확대된 내진설계 의무 대상이라
   //   미수집을 "미적용"으로 단정하면 안 된다.
-  it("내진설계 null(미수집) -> true 와 동일 (5점, 적용 추정)", () => {
+  it("내진설계 null(미수집) -> true 와 동일 5점, 글자는 「미수집」(세션719 — 「적용 추정」이라 적지 않는다)", () => {
     const nullScore = scoreProduct(makeApt({ quakeDesign: null })).subs.find((s) => s.name === "내진")?.score ?? -1;
     const trueScore = scoreProduct(makeApt({ quakeDesign: true })).subs.find((s) => s.name === "내진")?.score ?? -1;
     expect(nullScore).toBe(trueScore);
     expect(nullScore).toBe(5);
+    const sub = scoreProduct(makeApt({ quakeDesign: null })).subs.find((s) => s.name === "내진");
+    expect(sub?.info).toBe("미수집");
+    expect(sub?.detail).toBe("미수집 (기준: 적용 5점, 미적용 0점 · 미수집은 5점)");
   });
   it("내진설계 false(확인된 미적용)만 0점 -> null·true 보다 5점 낮음", () => {
     const falseScore = scoreProduct(makeApt({ quakeDesign: false })).subs.find((s) => s.name === "내진")?.score ?? -1;
@@ -2084,16 +2087,14 @@ describe("scorePrice — priceIndex 보정 없음 (세션592)", () => {
 });
 
 describe("scoreProduct — presale 폴백", () => {
-  it("parkingRatio null + presaleParking → 주차 점수 변화", () => {
-    // _noParking 플래그는 sanitize()에서 설정 → 직접 전달
+  it("parkingRatio null + presaleParking → 주차 점수는 그대로 (세션719 — 추정하지 않는다)", () => {
     const noData = scoreProduct(makeApt({ parkingRatio: 0.5, _noParking: true, presaleParking: null }));
     const withPresale = scoreProduct(
       makeApt({ parkingRatio: 0.5, _noParking: true, presaleParking: 1500, presaleGeneralSupply: 1000 })
     );
-    // 1500/1000 = 1.5 → 15점 vs 기본값 0.5 → 5점
-    expect(withPresale.subs.find((s) => s.name === "주차")?.score ?? 0).toBeGreaterThan(
-      noData.subs.find((s) => s.name === "주차")?.score ?? 0
-    );
+    const score = (/** @type {any} */ r) => r.subs.find((/** @type {any} */ s) => s.name === "주차").score;
+    expect(score(withPresale)).toBe(score(noData));
+    expect(score(withPresale)).toBe(PARKING_UNKNOWN_SCORE);
   });
   it("presaleHousingType 오피스텔 → 브랜드 상한 15", () => {
     const apt = scoreProduct(makeApt({ builder: "현대건설", presaleHousingType: "오피스텔" }));
@@ -2181,8 +2182,8 @@ describe("scoreProduct — 모르면 중립 (세션539)", () => {
     });
   });
 
-  describe("주차(parking) — 폴백은 유지, 정보 자체가 없을 때만 중립", () => {
-    it("_noParking && 폴백 추정치도 없음 → PARKING_UNKNOWN_SCORE", () => {
+  describe("주차(parking) — 실측이 없으면 중립", () => {
+    it("_noParking → PARKING_UNKNOWN_SCORE", () => {
       const r = calcCats(makeApt(/** @type {any} */ ({ parkingRatio: null, presaleParking: null })), {});
       expect(r.product.subs.find((s) => s.name === "주차")?.score).toBe(PARKING_UNKNOWN_SCORE);
     });
@@ -2196,14 +2197,12 @@ describe("scoreProduct — 모르면 중립 (세션539)", () => {
       expect(real05).toBe(PARKING_LOW_SCORE); // 0.5대는 어느 구간(1.1/1.3/1.5)에도 안 걸려 최하 폴백
       expect(unknown).not.toBe(real05);
     });
-    it("_noParking 이어도 presaleParking 폴백 추정치가 있으면 그 값으로 정상 채점 (중립 아님)", () => {
-      // 세션513 폴백을 그대로 유지 — 세션539 는 "폴백조차 없는" 자리만 중립으로 바꾼다.
+    it("분양 공고의 주차대수·세대수를 알아도 나눠서 채점하지 않는다 (세션719 — 추정 삭제)", () => {
       const r = calcCats(
         makeApt(/** @type {any} */ ({ parkingRatio: null, presaleParking: 1500, presaleGeneralSupply: 1000 })),
         {}
       );
-      // 1500/1000 = 1.5대/세대 → PARKING_TIERS 만점(15), 중립(8)이 아니다.
-      expect(r.product.subs.find((s) => s.name === "주차")?.score).toBe(15);
+      expect(r.product.subs.find((s) => s.name === "주차")?.score).toBe(PARKING_UNKNOWN_SCORE);
     });
     it("정상 값(직접 수집)은 기존과 동일 (1.5↑ 15점)", () => {
       const r = calcCats(makeApt({ parkingRatio: 1.6 }), {});
@@ -2633,34 +2632,26 @@ describe("dsr40pass 미산정 — 점수는 그대로, 문구만 가른다 (세�
   });
 });
 
-describe("주차 폴백 — 분모 교정 + 상식 클램프 + '추정' 표기 (세션513)", () => {
-  /** @param {Record<string, unknown>} apt */
-  const park = (apt) => /** @type {any} */ (calcCats(apt).product.subs.find((s) => s.name === "주차"));
-  // parkingRatio 를 비워야 _noParking 이 서고 폴백 분기로 들어간다.
+describe("주차 — 실측 비율이 없으면 미수집 (세션719 · 옛 세션513·514 추정 폴백 삭제)", () => {
   /** @param {Record<string, unknown>} o */
-  const fb = (o) => makeApt(/** @type {any} */ ({ parkingRatio: null, ...o }));
+  const park = (o) =>
+    /** @type {any} */ (
+      calcCats(makeApt(/** @type {any} */ ({ parkingRatio: null, ...o })), {}).product.subs.find(
+        (s) => s.name === "주차"
+      )
+    );
 
-  it("분모는 총세대와 일반분양 중 **큰 쪽** — 작은 분모로 되돌리면 비율이 부풀려진다", () => {
-    // 주차 600면 / 총 600세대 = 1.00. 옛 분모(일반분양 300)면 2.00 으로 뻥튀기돼 만점권이 된다.
-    const s = park(fb({ units: 600, presaleGeneralSupply: 300, presaleParking: 600 }));
-    expect(s.info).toBe("추정 1.00대/세대");
-    expect(s.score).toBeLessThan(park(fb({ units: 600, presaleGeneralSupply: 300, presaleParking: 1200 })).score);
+  it("주차대수가 얼마든(멀쩡 · 0 · 오염) 글자·점수가 모두 「미수집」 중립이다", () => {
+    for (const presaleParking of [600, 0, 9000, null]) {
+      const s = park({ units: 500, presaleGeneralSupply: 500, presaleParking });
+      expect(s.info).toBe("미수집");
+      expect(s.detail).toBe(`미수집 (기준: 1.5↑우수, 1.3↑양호, 1.1↑보통 · 중립 ${PARKING_UNKNOWN_SCORE}점)`);
+      expect(s.score).toBe(PARKING_UNKNOWN_SCORE);
+    }
   });
 
-  it("units 가 비어도 일반분양 세대로 분모를 세운다 (1 로 나눠 폭발하지 않는다)", () => {
-    expect(park(fb({ units: 0, presaleGeneralSupply: 400, presaleParking: 500 })).info).toBe("추정 1.25대/세대");
-  });
-
-  it("3대/세대 초과는 폴백을 포기한다 (물리적으로 있을 수 없는 값 = 원천 오염)", () => {
-    const s = park(fb({ units: 100, presaleGeneralSupply: 100, presaleParking: 900 }));
-    expect(s.info).toBe("정보 없음");
-    expect(s.info).not.toContain("추정");
-  });
-
-  it("폴백을 쓴 단지는 '정보 없음'이라 말하지 않는다 (점수와 화면이 어긋나던 자리)", () => {
-    const s = park(fb({ units: 500, presaleGeneralSupply: 500, presaleParking: 800 }));
-    expect(s.info).toBe("추정 1.60대/세대");
-    expect(s.detail).toContain("청약 공급자료 기반 추정");
+  it("실측 비율은 그대로 적는다", () => {
+    expect(park({ parkingRatio: 1.25 }).info).toBe("1.25대/세대");
   });
 });
 
@@ -2721,33 +2712,6 @@ describe("브랜드 정규화는 가격축에도 걸린다 (세션514)", () => {
   //   적정가가 같은 단지·같은 동 또래 실거래라 브랜드 계수를 곱하지 않는다(설계서 D8·R5). 브랜드는 상품성축 몫.
   it("브랜드는 적정가에 곱하지 않는다 — 1군·미등재가 같은 cmpFairPrice 면 같은 적정가 (세션607 D8)", () => {
     expect(price("지에스건설(주)").fairPrice).toBe(price("듣도보도못한건설(주)").fairPrice);
-  });
-});
-
-describe("주차 폴백 하한 — 0면은 측정값이 아니라 미기재 (세션514)", () => {
-  /** @param {Record<string, unknown>} apt */
-  const park = (apt) => /** @type {any} */ (calcCats(apt).product.subs.find((s) => s.name === "주차"));
-  /** @param {Record<string, unknown>} o */
-  const fb = (o) => makeApt(/** @type {any} */ ({ parkingRatio: null, ...o }));
-
-  it("presaleParking 0 은 '추정 0.00대/세대'가 아니라 '정보 없음'", () => {
-    // 상한(≤3)만 보던 옛 가드는 0 을 통과시켜 28곳에 "추정 0.00대/세대"를 찍었다.
-    // `fallbackPR > 0` 를 지우면 red.
-    const s = park(fb({ units: 500, presaleGeneralSupply: 500, presaleParking: 0 }));
-    expect(s.info).toBe("정보 없음");
-    expect(s.info).not.toContain("추정");
-    expect(s.detail).toContain("미수집");
-  });
-
-  it("점수는 바뀌지 않는다 — 문구만 정직해진다", () => {
-    // 0 도, 폴백 포기 후 기본값 0.5 도 PARKING_LOW_SCORE 라 같은 점수여야 한다.
-    expect(park(fb({ units: 500, presaleGeneralSupply: 500, presaleParking: 0 })).score).toBe(
-      park(makeApt(/** @type {any} */ ({ parkingRatio: null }))).score
-    );
-  });
-
-  it("양수 폴백은 그대로 살아 있다 (하한이 유효값을 죽이지 않는다)", () => {
-    expect(park(fb({ units: 500, presaleGeneralSupply: 500, presaleParking: 800 })).info).toBe("추정 1.60대/세대");
   });
 });
 

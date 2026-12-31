@@ -140,8 +140,8 @@ export const AdminHelpGuide = memo(function AdminHelpGuide({ open, onClose }: Ad
             확인할 수 있습니다.
           </div>
           <div style={item}>
-            <span style={label}>데이터 수집 주기</span> — 미분양 현황: 매일 / 실거래: 매월 / 인프라·학교·교통: 매월 /
-            네이버 시세: 주 2회. 자동 수집되며 별도 관리가 필요 없습니다.
+            <span style={label}>데이터 수집 주기</span> — 미분양 현황: 매월(국토교통부 합계)·청약홈 매일 / 실거래: 매월
+            / 인프라·학교·교통: 매월 / 네이버 시세: 주 2회. 자동 수집되며 별도 관리가 필요 없습니다.
           </div>
         </div>
       </div>

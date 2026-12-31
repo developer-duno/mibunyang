@@ -75,9 +75,9 @@ describe("nearbyUnsoldText — 허브와 같은 말", () => {
     expect(nearbyUnsoldText(29)).toBe("미분양 29세대");
     expect(nearbyUnsoldText(1234)).toBe("미분양 1,234세대");
     expect(nearbyUnsoldText(0)).toBe("분양 완료");
-    expect(nearbyUnsoldText(null)).toBe("미분양 —");
-    expect(nearbyUnsoldText(undefined)).toBe("미분양 —");
-    expect(nearbyUnsoldText("x")).toBe("미분양 —");
+    expect(nearbyUnsoldText(null)).toBe("");
+    expect(nearbyUnsoldText(undefined)).toBe("");
+    expect(nearbyUnsoldText("x")).toBe("");
   });
 });
 
@@ -105,11 +105,17 @@ describe("인근 단지 칩 — 명단 등재·수 비공개 (세션689)", () =>
       "미분양 0 (대구시 2026-09 명단 미등재)"
     );
   });
+  it("청약홈 수는 「추가 모집 …」 한 줄 · 명단 수와 청약홈 0 은 지금 그대로", () => {
+    const a = { unsoldSource: "applyhome", unsoldNoticeAsOf: "2026-09-22" };
+    expect(nearbyUnsoldText(187, a)).toBe("추가 모집 187세대 · 청약홈 2026년 9월 공고");
+    expect(nearbyUnsoldText(0, a)).toBe("분양 완료");
+    expect(nearbyUnsoldText(25, { unsoldSource: "govlist" })).toBe("미분양 25세대");
+  });
   it("칸이 없거나 false·govlist 아님이면 지금 그대로(남음·분양 완료·모름)", () => {
     for (const a of [undefined, {}, { unsoldListedHidden: false, unsoldSource: "kosis" }]) {
       expect(nearbyUnsoldText(29, a)).toBe("미분양 29세대");
       expect(nearbyUnsoldText(0, a)).toBe("분양 완료");
-      expect(nearbyUnsoldText(null, a)).toBe("미분양 —");
+      expect(nearbyUnsoldText(null, a)).toBe("");
     }
   });
   it("비공개 이웃은 「남음」 쪽(굵게) — 가까운 모름보다 앞 · 칸 없는 모름은 지금처럼 뒤", () => {
@@ -128,7 +134,23 @@ describe("인근 단지 칩 — 명단 등재·수 비공개 (세션689)", () =>
     ]);
     expect(chips[1].unsoldText).toBe("미분양 비공개 (대구시 2026년 9월말 명단)");
     expect(chips[1].meta).toBe("2.0km · 미분양 비공개 (대구시 2026년 9월말 명단)");
-    expect(chips[2].unsoldText).toBe("미분양 —");
+    expect(chips[2].unsoldText).toBe("");
+    expect(chips[2].meta).toBe("0.2km"); // 모르면 미분양 조각째 뺀다(세션719)
+  });
+  it("세션719 — 정렬은 첫 목록과 같은 판정(근거 칸) · 거리도 미분양도 모르면 빈 글자", () => {
+    const self = apt("s", 0);
+    const list = [
+      self,
+      apt("no-record", 0.2, { unsold: null, unsoldRecord: null }),
+      apt("naver", 2.0, { unsold: null, unsoldRecord: "naver" }),
+      apt("shared", 0.3, { unsold: null, unsoldRecord: null, coordShared: true }),
+    ];
+    const chips = pickNearby(self, createNearbyIndex(list));
+    expect(chips.map((c) => [c.id, c.hasUnsold, c.meta])).toEqual([
+      ["naver", true, "2.0km"],
+      ["no-record", false, "0.2km"],
+      ["shared", false, ""],
+    ]);
   });
 });
 

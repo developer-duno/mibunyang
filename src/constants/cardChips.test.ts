@@ -44,8 +44,11 @@ function mkApt(over: Record<string, unknown> = {}): Apt {
 /** 기본 옵션 — 운영 화면과 같은 상태(로그인 + 편차 스트립 켜짐) */
 const OPTS = { isLoggedIn: true, showDeviation: true, nowYm: NOW };
 
-const build = (aptOver: Record<string, unknown> = {}, res = mkRes(), opts = OPTS) =>
-  buildCardChips(mkApt(aptOver), res, opts);
+const build = (
+  aptOver: Record<string, unknown> = {},
+  res = mkRes(),
+  opts: Parameters<typeof buildCardChips>[2] = OPTS
+) => buildCardChips(mkApt(aptOver), res, opts);
 
 const idsOf = (chips: readonly CardChip[]) => chips.map((c) => c.id);
 const find = (chips: readonly CardChip[], id: string) => chips.find((c) => c.id === id);
@@ -249,6 +252,26 @@ describe("buildCardChips — 상태(status) 층", () => {
     const chips = build({ completion: "202401" });
     expect(find(chips, "moveInUnknown")).toBeDefined();
     expect(find(chips, "moveInDone")).toBeUndefined();
+  });
+
+  it("세션719 — 수를 모르면 준공 날짜 칩 바로 옆에 구 합계 한 칩, 수를 알면(0 포함) 없다", () => {
+    const gu = { gu: "강동구", guUnsold: 185, guUnsoldPlace: "강동구", guUnsoldMonth: "202610", completion: "202401" };
+    const chips = build({ ...gu, unsold: null });
+    const ids = idsOf(chips);
+    expect(ids.indexOf("guUnsold")).toBe(ids.indexOf("moveInUnknown") + 1);
+    expect(find(chips, "guUnsold")).toEqual({
+      id: "guUnsold",
+      text: "강동구 전체 미분양 185세대 (10월)",
+      tone: "plain",
+      layer: "status",
+    });
+    for (const over of [
+      { unsold: 0 },
+      { unsold: 7 },
+      { unsold: null, unsoldListedHidden: true },
+      { unsold: null, guUnsold: null },
+    ])
+      expect(find(build({ ...gu, ...over }), "guUnsold")).toBeUndefined();
   });
 
   it("미분양 미상이어도 준공이 아직 안 지났으면 입주예정 그대로(변경 없음)", () => {
@@ -601,6 +624,16 @@ describe("buildCardChips — 추가 모집은 청약홈(ah-) 단지만", () => {
   });
 });
 
+// 👤 12-31 「미분양률을 빼기」 — 비율이 얼마든 칩을 만들지 않는다
+describe("buildCardChips — 미분양률 칩은 없다", () => {
+  it.each([30, 45, 100, 818.2])("비율 %s%% 여도 비율이 없을 때와 칩이 똑같다", (unsoldRate) => {
+    const apt = { completion: "202401", unsold: 30, unsoldSource: "applyhome" };
+    const chips = build({ ...apt, unsoldRate });
+    expect(chips).toEqual(build({ ...apt, unsoldRate: null }));
+    expect(chips.filter((c) => /미분양.*%/.test(c.text))).toEqual([]);
+  });
+});
+
 // 세션689 PR-3(설계서 govlist §6 · 👤 Q4·Q7) — 지자체 명단 등재·수 비공개 칩
 describe("buildCardChips — 명단 등재·수 비공개 칩 (세션689)", () => {
   const HIDDEN = { id: "ah-2025910146", region: "대구", unsold: null, unsoldRate: null, unsoldSource: "govlist" };
@@ -609,8 +642,6 @@ describe("buildCardChips — 명단 등재·수 비공개 칩 (세션689)", () =
     expect(chips.filter((c) => c.id === "unsoldListedHidden")).toEqual([
       { id: "unsoldListedHidden", text: "미분양 수 비공개 · 대구시 9월 명단", tone: "amber", layer: "bad" },
     ]);
-    // 수를 모르니 「미분양 30%↑」 칩은 없다
-    expect(idsOf(chips)).not.toContain("unsoldHigh");
   });
   it("칸이 없거나 false 면 칩 없음(운영 DB 적용 전 화면 그대로)", () => {
     for (const v of [undefined, null, false, "true"])
@@ -643,6 +674,60 @@ describe("buildCardChips — 명단 등재·수 비공개 칩 (세션689)", () =
     );
     expect(s.bad.map((c) => c.id)).toEqual(["unsoldListedHidden", "heatLpg"]);
     expect(s.hidden.map((c) => c.id)).toContain("unsoldEvent");
+  });
+});
+
+// 비율 칩을 뺀 자리(세션722) — 「미분양많은순」으로 세워도 카드에 그 수가 없던 것
+describe("buildCardChips — 확인된 세대수 칩", () => {
+  const chipOf = (over: Record<string, unknown>) => find(build(over), "unsoldCount");
+  it("청약홈은 「추가 모집」, 명단은 「미분양」 — 빨간 약점 칩 하나(출처·달은 상세에만)", () => {
+    expect(chipOf({ unsold: 1187, unsoldSource: "applyhome", unsoldNoticeAsOf: "2026-09-22" })).toEqual({
+      id: "unsoldCount",
+      text: "추가 모집 1,187세대",
+      tone: "red",
+      layer: "bad",
+    });
+    expect(chipOf({ unsold: 25, unsoldSource: "govlist" })?.text).toBe("미분양 25세대");
+  });
+  it.each([
+    ["청약홈 0", { unsold: 0, unsoldSource: "applyhome" }],
+    ["완판 확인", { unsold: 0, unsoldSource: null }],
+    ["모름", { unsold: null }],
+    ["추정", { unsold: 900, unsoldSource: "kosis" }],
+    ["출처를 모르는 수", { unsold: 12 }],
+    ["명단 비공개", { unsold: null, unsoldSource: "govlist", unsoldListedHidden: true }],
+  ])("%s — 칩 없음", (_name, over) => {
+    expect(chipOf(over)).toBeUndefined();
+  });
+  it("다른 약점이 상한만큼 있어도 접히지 않는다 — 시공사 부채비율·치안보다 앞", () => {
+    const bad = (id: string): CardChip => ({ id, text: id, tone: "red", layer: "bad" });
+    const s = splitCardChips(["crimeDanger", "builderCredit", "unsoldCount"].map(bad));
+    expect(idsOf(s.bad)).toEqual(["unsoldCount", "builderCredit"]);
+  });
+  it("스위치를 끄면 이 칩만 통째로 빠진다", () => {
+    const over = { unsold: 187, unsoldSource: "applyhome", heatFuel: "LPG" };
+    const off = build(over, mkRes(), { ...OPTS, showUnsoldCount: false });
+    expect(off).toEqual(build(over).filter((c) => c.id !== "unsoldCount"));
+    expect(idsOf(build(over))).toContain("unsoldCount");
+  });
+  it("「추가 모집 N세대」가 뜨면 「추가 모집」 칩은 없다 — 명단 수·수 모름·스위치 끔이면 그대로 나온다", () => {
+    const ids = (over: Record<string, unknown>, opts = {}) =>
+      idsOf(build({ id: "ah-9", unsoldEventCount: 2, ...over }, mkRes(), { ...OPTS, ...opts })).filter((id) =>
+        ["unsoldCount", "unsoldEvent"].includes(id)
+      );
+    const recruit = { unsold: 187, unsoldSource: "applyhome" };
+    expect(ids(recruit)).toEqual(["unsoldCount"]);
+    expect(ids(recruit, { showUnsoldCount: false })).toEqual(["unsoldEvent"]);
+    expect(ids({ unsold: 25, unsoldSource: "govlist" })).toEqual(["unsoldCount", "unsoldEvent"]);
+    expect(ids({ unsold: 0, unsoldSource: "applyhome" })).toEqual(["unsoldEvent"]);
+    expect(ids({ unsold: null, unsoldSource: null })).toEqual(["unsoldEvent"]);
+  });
+  it("구 합계 칩과 한 카드에 같이 뜨지 않는다 — 수를 알면 단지 수, 모르면 구 합계", () => {
+    const gu = { guUnsold: 185, guUnsoldPlace: "강동구", guUnsoldMonth: "202610", unsoldSource: "applyhome" };
+    const both = (over: Record<string, unknown>) =>
+      idsOf(build({ ...gu, ...over })).filter((id) => id === "unsoldCount" || id === "guUnsold");
+    expect(both({ unsold: 187 })).toEqual(["unsoldCount"]);
+    expect(both({ unsold: null, unsoldSource: null })).toEqual(["guUnsold"]);
   });
 });
 
@@ -710,11 +795,11 @@ describe("splitCardChips — 강점이 모자라도 빈칸을 만들지 않는�
 describe("splitCardChips — 흔한 경고가 진짜 위험을 밀어내지 않는다", () => {
   it("점수를 실제로 깎는 약점이, 엔진에 연결도 안 된 약점보다 먼저 보인다", () => {
     // 복도식·LPG난방은 scoring/ 어디에도 등장하지 않는다(감점 0). 흔하기로는 LPG(18.1%)가
-    // 미분양(14.3%)과 비슷하지만, 점수를 깎는 쪽이 먼저다.
+    // 시공사 부채비율(15.3%)과 비슷하지만, 점수를 깎는 쪽이 먼저다.
     const s = splitCardChips(
-      build({ unsoldRate: 45, builderDebtRatio: 171.9, corridorType: "복도식", heatFuel: "LPG" })
+      build({ builderDebtRatio: 171.9, crimeSafetyGrade: 5, corridorType: "복도식", heatFuel: "LPG" })
     );
-    expect(s.bad.map((c) => c.id)).toEqual(["unsoldHigh", "builderCredit"]);
+    expect(s.bad.map((c) => c.id)).toEqual(["builderCredit", "crimeDanger"]);
     expect(s.hidden.map((c) => c.id)).toEqual(expect.arrayContaining(["corridor", "heatLpg"]));
   });
 
@@ -770,7 +855,7 @@ describe("CHIP_ORDER — 순서표 자체의 건전성", () => {
   });
 
   it("약점은 전부 강점보다 앞 번호다 (두 무리가 섞이면 순서표를 읽기 어려워진다)", () => {
-    const bads = ["unsoldHigh", "builderCredit", "crimeDanger", "noxiousNear", "corridor", "northFacing"];
+    const bads = ["builderCredit", "crimeDanger", "noxiousNear", "corridor", "northFacing"];
     const goods = ["discount", "transitDev", "dsrPass", "crimeGood", "exclusiveHigh"];
     for (const k of [...bads, ...goods]) expect(CHIP_ORDER[k], `${k} 가 순서표에 없다`).toBeTypeOf("number");
     const worstBad = Math.max(...bads.map((k) => CHIP_ORDER[k]));
@@ -787,11 +872,12 @@ describe("CHIP_ORDER — 순서표 자체의 건전성", () => {
       { complexJeonseRate: 40, parkingRatio: 0.7, exclusiveRatio: 60, naverSchoolWalkMin: 20 },
       { complexJeonseRate: 92 },
       { corridorType: "복도식", heatFuel: "LPG", schoolGrade: "D", primaryDirection: "북향" },
-      { unsoldRate: 45, builderDebtRatio: 171.9, crimeSafetyGrade: 5 },
+      { builderDebtRatio: 171.9, crimeSafetyGrade: 5 },
       { crimeSafetyGrade: 4 },
       { crimeSafetyGrade: 1, noxious: ["장례식장"], noxiousDist: 1500, dsr40pass: true },
       { noxious: ["소각장"], noxiousDist: 200, id: "ah-1", unsoldEventCount: 3 },
       { region: "대구", unsoldListedHidden: true, unsoldListedAsOf: "2026-09-30" }, // 세션689 명단 비공개
+      { unsold: 187, unsoldSource: "applyhome" },
       { noxious: ["공장"], noxiousDist: 200 }, // 감점 없는 쪽(noxiousFact) 도 만들어지는지
       { transitDev: "GTX-A 동탄역", devDist: 1, presaleStage: "분양중", competitionRate: 9 },
       { subwayDist: 300, subwayName: "아라역" },

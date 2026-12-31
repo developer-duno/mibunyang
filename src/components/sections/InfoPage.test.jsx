@@ -25,6 +25,13 @@ describe("InfoPage", () => {
     expect(screen.getByText("미분양 아파트 비교 엔진")).toBeInTheDocument();
   });
 
+  // 세션719: 「1,400여 개 미분양 아파트」는 사실이 아니다(미분양 기록이 있는 곳은 일부다)
+  it("첫 글은 단지 수를 대지 않고 「분양·미분양 아파트」라 부른다", () => {
+    const { container } = render(<InfoPage {...makeProps()} />);
+    expect(container.textContent).toContain("전국의 분양·미분양 아파트를 6개 카테고리");
+    expect(container.textContent).not.toMatch(/[\d,]+여 개 미분양 아파트/);
+  });
+
   // 스코어링 엔진 구조 섹션
   it("스코어링 엔진 구조 제목이 표시됨", () => {
     render(<InfoPage {...makeProps()} />);

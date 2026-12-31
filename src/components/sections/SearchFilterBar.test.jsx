@@ -168,14 +168,14 @@ describe("SearchFilterBar", () => {
   });
 
   // hideNoUnsold 토글 테스트
-  it("hideNoUnsold=true일 때 '완판 포함' 표시", () => {
+  it("hideNoUnsold=true일 때 '전체 보기' 표시", () => {
     render(<SearchFilterBar {...makeProps({ hideNoUnsold: true })} />);
-    expect(screen.getByText("완판 포함")).toBeInTheDocument();
+    expect(screen.getByText("전체 보기")).toBeInTheDocument();
   });
 
-  it("hideNoUnsold=false일 때 '미분양만' 표시", () => {
+  it("hideNoUnsold=false일 때 '미분양 기록만' 표시", () => {
     render(<SearchFilterBar {...makeProps({ hideNoUnsold: false })} />);
-    expect(screen.getByText("미분양만")).toBeInTheDocument();
+    expect(screen.getByText("미분양 기록만")).toBeInTheDocument();
   });
 
   // ── 활성 필터 칩 키보드 접근성 (a11y 보강) ──────────────────────
