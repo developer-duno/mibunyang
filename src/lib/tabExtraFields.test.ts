@@ -31,6 +31,8 @@ const ALL_EXTRAS = ALL_TABS.flatMap(extrasOf);
 const INTENTIONALLY_UNRENDERED: Record<string, string> = {
   id: "내부 식별자 — 손님에게 의미 0 (관리자 표에는 그대로 있음)",
   naverNearbyAvg: "바로 위 '네이버 주변 중위가'와 같은 이야기 (세션 505, 관리자 표에는 그대로 있음)",
+  lastUnsoldEventAt: "첫 분양 공고일 — 「마지막」 추가 모집 날짜로 잘못 읽혔다, 카드는 reofferYear 의 해만 (세션719)",
+  unsoldRate: "손님 화면에서 뺐다(👤 12-31) — 남은 손님 표면은 점수 탭 항목 하나 (세션722)",
   schoolScore: "점수 재료 — 손님 표현은 등급(schoolGrade) 쪽이다 (세션 505)",
   isRegulated: "규제 이야기는 종합 탭 규제현황·분양 카드 '공고 당시 규제'가 자기 출처로 한다 (세션 505)",
   // 혜택 9종: 실측 채움률 전부 0.0%. 손님 표면은 종합 탭 혜택 칩(benefits)·카드 할인 배지 (세션 505 Q1 승인)
@@ -239,13 +241,10 @@ describe("전용 카드가 그린다고 적어둔 필드는 실제로 그 카드
   // (세션508 PR-3b B3 의 층별가 계단 카드 `CARD_SOURCE.avgFloor`·`floorRange` 는 세션675 👤 「같이 지우기」로 카드째 지웠다 —
   //  두 필드는 INTERNAL_ONLY_FIELDS 로 갔다.)
 
-  // 세션508 PR-3c C1 — 분양 탭 추가 모집 이력 카드(ah- 단지만) 2필드.
+  // 세션508 PR-3c C1 — 분양 탭 추가 모집 이력 카드(ah- 단지만) 1필드.
   const UNSOLD_EVENT_CARD = "../components/detail/UnsoldEventCard.tsx";
   CARD_SOURCE.unsoldEventCount = [
     { file: UNSOLD_EVENT_CARD, re: /apt\.unsoldEventCount\b/, why: "추가 모집 이력 카드 — 횟수" },
-  ];
-  CARD_SOURCE.lastUnsoldEventAt = [
-    { file: UNSOLD_EVENT_CARD, re: /apt\.lastUnsoldEventAt\b/, why: "추가 모집 이력 카드 — 마지막 날짜" },
   ];
 
   // 세션508 PR-3c C2 — 분양 탭 시공사 카드 3필드. `builder` 는 종합 탭 격자에서 빠진 자리.
@@ -473,8 +472,8 @@ describe("차트가 이미 보여준 필드 — 손 목록이 차트와 어긋�
   it("헤더·카드·차트가 이미 말한 값은 서랍에 없다", () => {
     const gone = [
       "pp", // 편차 스트립 1번째 줄
-      "unsoldRate", // 〃 2번째
-      "subwayDist", // 〃 3번째 (+거리 점 그림)
+      "unsoldRate", // 세션719 에 편차 줄에서 빼면서 INTERNAL_ONLY_FIELDS 로
+      "subwayDist", // 편차 스트립 2번째 (+거리 점 그림)
       "jeonseRate", // 옛 편차 스트립 4번째 — 세션609 라) 에 같은 단지 값으로 바뀌어 INTERNAL_ONLY_FIELDS 로
       "pir", // 〃 5번째
       "parkingRatio", // 〃 6번째
@@ -585,7 +584,7 @@ describe("차트가 이미 보여준 필드 — 손 목록이 차트와 어긋�
       "floorRange",
       "naverAvgFloor",
       // ── 세션508 PR-3c ──
-      // C1: 분양 탭 추가 모집 이력 카드(UnsoldEventCard, ah- 단지만)로 승격한 2종.
+      // C1: 분양 탭 추가 모집 이력 카드(UnsoldEventCard, ah- 단지만)로 승격한 2종(뒤의 것은 세션719 에 카드에서 빼 INTERNAL_ONLY_FIELDS 로).
       "unsoldEventCount",
       "lastUnsoldEventAt",
       // C2: 분양 탭 시공사 카드(BuilderCard)로 승격한 3종. builder 는 종합 탭 격자에서

@@ -52,6 +52,8 @@ describe("AdminScoreBreakdown", () => {
       "미분양 상태: 명단 미등재 0 (대구시 명단) · 출처 govlist",
     ],
     [{ unsold: null, unsoldSource: undefined }, "미분양 상태: 모름 · 출처 없음"],
+    // 세션719: 추정을 지운 단지는 「출처 없음」이 아니라 까닭을 적는다
+    [{ unsold: null, unsoldSource: null, unsoldEstimated: true }, "미분양 상태: 모름 · 추정이라 뺌"],
     [{ unsold: 1234, unsoldSource: "kosis" }, "미분양 상태: 1,234세대 · 출처 kosis"],
   ])("미분양 상태 %o → '%s'", (over, text) => {
     const { apt, res } = /** @type {any} */ (makeScoredItem());

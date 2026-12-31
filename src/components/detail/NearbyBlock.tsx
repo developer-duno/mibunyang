@@ -103,7 +103,8 @@ export const NearbyBlock = memo(function NearbyBlock({ apt, index, isDesktop = f
                   {c.name}
                 </span>
                 <span style={{ fontSize: F.xs, color: C.muted, fontVariantNumeric: "tabular-nums" }}>
-                  {c.distText ? `${c.distText} · ` : ""}
+                  {c.distText}
+                  {c.distText && c.unsoldText ? " · " : ""}
                   <span style={c.hasUnsold ? { color: C.text, fontWeight: 700 } : undefined}>{c.unsoldText}</span>
                 </span>
               </a>

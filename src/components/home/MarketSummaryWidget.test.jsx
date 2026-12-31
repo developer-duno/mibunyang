@@ -48,13 +48,20 @@ describe("buildBudgetBuckets — 가격대별 단지 수 (중위값을 내지 �
     const buckets = buildBudgetBuckets([mk("1", 40000, 5), mk("2", 40000, 5, { unsold: 0 })]);
     expect(buckets.find((b) => b.label === "3~5억")?.count).toBe(1);
   });
-  it("세션689: 명단 등재·수 비공개(unsold null)는 센다 — 목록 「미분양만 보기」와 같은 함수(👤 Q8)", () => {
+  it("세션689: 명단 등재·수 비공개(unsold null)는 센다 — 첫 목록과 같은 함수(👤 Q8)", () => {
     // 되돌려서 옛 조건(unsold > 0 만)이면 이 기대값이 1 이 되어 red.
     const hidden = mk("h", 40000, null, { unsold: null });
     hidden.apt.unsoldListedHidden = true;
     const plainNull = mk("n", 40000, null, { unsold: null });
     const buckets = buildBudgetBuckets([mk("1", 40000, 5), hidden, plainNull]);
     expect(buckets.find((b) => b.label === "3~5억")?.count).toBe(2);
+  });
+  it("세션719: 근거 칸이 있으면 그 칸으로 센다 — 수를 몰라도 근거가 있으면 세고, 근거가 없으면 뺀다", () => {
+    const naver = mk("n", 40000, null, { unsold: null });
+    naver.apt.unsoldRecord = "naver";
+    const none = mk("x", 40000, null, { unsold: null });
+    none.apt.unsoldRecord = null;
+    expect(buildBudgetBuckets([naver, none]).find((b) => b.label === "3~5억")?.count).toBe(1);
   });
   it("가격 없는 단지는 어느 구간에도 안 들어간다 — '3억 미만'에 쓸어 담지 않는다", () => {
     const buckets = buildBudgetBuckets([mk("1", null, 5), mk("2", 0, 5), mk("3", 40000, 5)]);
@@ -141,7 +148,7 @@ describe("MarketSummaryWidget — 가격대 구간", () => {
   it("빈 scored: 모든 구간 0곳, 막대 없음", () => {
     render(<MarketSummaryWidget scored={[]} dataFreshnessText={null} />);
     expect(screen.getAllByText("0곳").length).toBe(5);
-    expect(screen.queryByText(/지역별 미분양률/)).toBeNull();
+    expect(screen.queryByText(/시도별 미분양/)).toBeNull();
   });
 
   describe("가격대 클릭 동선 (onBudgetNav)", () => {
@@ -171,118 +178,85 @@ describe("MarketSummaryWidget — 가격대 구간", () => {
   });
 });
 
-describe("buildRegionBars — 지역별 미분양률 (PR-5)", () => {
-  it("미분양률 중위 높은 순으로 정렬", () => {
-    const scored = [
-      mk("1", 30000, 5, { region: "서울" }),
-      mk("2", 30000, 30, { region: "부산" }),
-      mk("3", 30000, 15, { region: "대구" }),
-    ];
-    expect(buildRegionBars(scored).map((b) => b.region)).toEqual(["부산", "대구", "서울"]);
-  });
-  it("표본 20곳 미만이면 smallSample — 값은 감추지 않는다", () => {
-    const scored = [
-      ...Array.from({ length: 20 }, (_, i) => mk(`g${i}`, 30000, 5, { region: "경기" })),
-      mk("j1", 30000, 60, { region: "제주" }),
-      mk("j2", 30000, 50, { region: "제주" }),
-    ];
-    const bars = buildRegionBars(scored);
-    const jeju = bars.find((b) => b.region === "제주");
-    const gg = bars.find((b) => b.region === "경기");
-    expect(jeju?.smallSample).toBe(true);
-    expect(jeju?.sampleN).toBe(2);
-    expect(jeju?.medUnsoldRate).toBe(60); // 값을 감추거나 깎지 않는다
-    expect(gg?.smallSample).toBe(false);
-    expect(gg?.sampleN).toBe(20); // 경계값 20 은 충분한 표본
-  });
-  it("sampleN 은 '값이 있는 단지 수' — count 와 다르다", () => {
-    const scored = [mk("1", 30000, 10, { region: "서울" }), mk("2", 30000, null, { region: "서울" })];
-    const seoul = buildRegionBars(scored)[0];
-    expect(seoul.count).toBe(2);
-    expect(seoul.sampleN).toBe(1);
-  });
-  it("미분양률 값이 하나도 없는 지역은 맨 뒤 + medUnsoldRate null", () => {
-    const scored = [mk("1", 30000, null, { region: "강원" }), mk("2", 30000, 5, { region: "서울" })];
-    const bars = buildRegionBars(scored);
-    expect(bars[bars.length - 1].region).toBe("강원");
-    expect(bars[bars.length - 1].medUnsoldRate).toBeNull();
-    expect(bars[bars.length - 1].smallSample).toBe(false); // 값이 없으면 표본 표식도 없다
-  });
-  it("region 없는 단지는 어느 막대에도 안 들어간다", () => {
-    const scored = [mk("1", 30000, 10, { region: null }), mk("2", 30000, 5, { region: "서울" })];
-    const bars = buildRegionBars(scored);
-    expect(bars.length).toBe(1);
-    expect(bars[0].region).toBe("서울");
-  });
-});
-
-describe("지역 막대 렌더·클릭 (onRegionNav)", () => {
-  const scored = [
-    ...Array.from({ length: 20 }, (_, i) => mk(`g${i}`, 30000, 5, { region: "경기" })),
-    mk("j1", 30000, 60, { region: "제주" }),
+describe("시도별 미분양 세대수 막대 (세션719 — 국토교통부 공식 합계)", () => {
+  /** @param {string} region @param {number | null | undefined} sidoUnsold @param {string | null} [guUnsoldMonth] */
+  const card = (region, sidoUnsold, guUnsoldMonth = "202610") => {
+    const s = mk(`${region}${sidoUnsold}`, 30000, 99, { region });
+    Object.assign(s.apt, sidoUnsold === undefined ? {} : { sidoUnsold, guUnsoldMonth });
+    return s;
+  };
+  // 구 합계가 없는 카드(달 null)가 맨 앞이어도 달을 찾아야 한다
+  const seven = [
+    card("인천", 3393, null),
+    card("세종", 43),
+    card("경기", 13001),
+    card("경기", 13001),
+    card("부산", 6625),
+    card("충남", 11307),
+    card("경남", 7124),
+    card("서울", 796),
   ];
-  it("표본 적은 지역은 'N곳 기준' 을 함께 적는다", () => {
-    render(<MarketSummaryWidget scored={scored} dataFreshnessText={null} />);
-    expect(screen.getByText(/1곳 기준/)).toBeInTheDocument();
+
+  it("제목에 출처와 달을 적고, 시도마다 한 번씩 세대수 많은 순으로 놓는다", () => {
+    const { container } = render(<MarketSummaryWidget scored={seven} dataFreshnessText={null} onRegionNav={vi.fn()} />);
+    expect(screen.getByText("시도별 미분양 세대수 · 국토교통부 2026년 10월")).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/지역 2개 더 보기/));
+    const rows = [...container.querySelectorAll("button[aria-label*='세대 — ']")].map((b) => b.textContent);
+    expect(rows).toEqual([
+      "경기13,001세대",
+      "충남11,307세대",
+      "경남7,124세대",
+      "부산6,625세대",
+      "인천3,393세대",
+      "서울796세대",
+      "세종43세대",
+    ]);
   });
-  it("표본 충분한 지역에는 표식이 없다", () => {
-    render(<MarketSummaryWidget scored={scored} dataFreshnessText={null} />);
-    expect(screen.queryByText(/20곳 기준/)).toBeNull();
+
+  it("칸이 없는 옛 자료면 막대도 제목도 그리지 않는다 — 미분양률이 있어도 대신 쓰지 않는다", () => {
+    render(<MarketSummaryWidget scored={[card("경기", undefined), card("서울", null)]} dataFreshnessText={null} />);
+    expect(screen.queryByText(/시도별 미분양/)).toBeNull();
+    expect(screen.queryByText("경기")).toBeNull();
+    expect(screen.queryByText("서울")).toBeNull();
   });
+
+  it("달이 확인되지 않으면 제목에서 달만 뺀다", () => {
+    render(<MarketSummaryWidget scored={[card("경기", 13001, null)]} dataFreshnessText={null} />);
+    expect(screen.getByText("시도별 미분양 세대수 · 국토교통부")).toBeInTheDocument();
+    expect(screen.getByText("13,001세대")).toBeInTheDocument();
+  });
+
+  it("미분양 0세대인 시도도 사실이라 적는다", () => {
+    expect(buildRegionBars([card("광주", 0), card("대구", 3569)])).toEqual([
+      { region: "대구", unsold: 3569 },
+      { region: "광주", unsold: 0 },
+    ]);
+  });
+
   it("막대 클릭 → 그 지역으로", () => {
     const onRegionNav = vi.fn();
-    render(<MarketSummaryWidget scored={scored} dataFreshnessText={null} onRegionNav={onRegionNav} />);
-    fireEvent.click(screen.getByLabelText(/^제주 미분양률/));
-    expect(onRegionNav).toHaveBeenCalledWith("제주");
+    render(<MarketSummaryWidget scored={seven} dataFreshnessText={null} onRegionNav={onRegionNav} />);
+    fireEvent.click(screen.getByLabelText("부산 미분양 6,625세대 — 부산 목록 보기"));
+    expect(onRegionNav).toHaveBeenCalledWith("부산");
   });
+
   it("onRegionNav 미전달 시 막대는 정적 (button 아님)", () => {
-    render(<MarketSummaryWidget scored={scored} dataFreshnessText={null} />);
-    expect(screen.queryByLabelText(/^제주 미분양률/)).toBeNull();
-  });
-  it("표본 적은 지역의 aria-label 에도 'N곳 기준' 이 들어간다 (화면 낭독기)", () => {
-    const onRegionNav = vi.fn();
-    render(<MarketSummaryWidget scored={scored} dataFreshnessText={null} onRegionNav={onRegionNav} />);
-    expect(screen.getByLabelText(/제주 미분양률 중위 60\.0% \(1곳 기준\)/)).toBeInTheDocument();
-  });
-});
-
-describe("표본 적은 지역 맨 아래 + 상위 5개만 (세션552 화면 실측 반영)", () => {
-  /** 표본 충분한 지역 6개(각 20곳) + 표본 적은 제주(2곳, 미분양률 최고) */
-  const many = (/** @type {string} */ region, /** @type {number} */ n, /** @type {number} */ rate) =>
-    Array.from({ length: n }, (_, i) => mk(`${region}${i}`, 30000, rate, { region }));
-  const scored = [
-    ...many("경기", 20, 4),
-    ...many("서울", 20, 5),
-    ...many("인천", 20, 6),
-    ...many("부산", 20, 7),
-    ...many("대구", 20, 8),
-    ...many("광주", 20, 9),
-    ...many("제주", 2, 60), // 미분양률은 최고지만 표본 2곳
-  ];
-
-  it("표본 적은 지역은 미분양률이 최고여도 맨 아래 — 순위를 독차지하지 않는다", () => {
-    const bars = buildRegionBars(scored);
-    expect(bars[bars.length - 1].region).toBe("제주");
-    expect(bars[0].region).toBe("광주"); // 표본 충분한 것 중 가장 높은 9%
+    render(<MarketSummaryWidget scored={seven.slice(0, 2)} dataFreshnessText={null} />);
+    expect(screen.getByText("인천")).toBeInTheDocument();
+    expect(screen.queryAllByRole("button").length).toBe(0);
   });
 
-  it("처음에는 상위 5개만 보인다 — 17개를 다 펴면 홈을 독차지한다", () => {
-    render(<MarketSummaryWidget scored={scored} dataFreshnessText={null} />);
-    expect(screen.getByText("광주")).toBeInTheDocument();
-    expect(screen.queryByText("제주")).toBeNull(); // 6번째 이하는 접혀 있다
-    expect(screen.getByText(/지역 2개 더 보기/)).toBeInTheDocument();
-  });
-
-  it("'더 보기' 를 누르면 나머지가 펼쳐진다", () => {
-    render(<MarketSummaryWidget scored={scored} dataFreshnessText={null} />);
+  it("처음에는 상위 5곳만 보인다 — 17곳을 다 펴면 홈을 독차지한다", () => {
+    render(<MarketSummaryWidget scored={seven} dataFreshnessText={null} />);
+    expect(screen.getByText("인천")).toBeInTheDocument();
+    expect(screen.queryByText("서울")).toBeNull();
     fireEvent.click(screen.getByText(/지역 2개 더 보기/));
-    expect(screen.getByText("제주")).toBeInTheDocument();
+    expect(screen.getByText("서울")).toBeInTheDocument();
     expect(screen.getByText(/접기/)).toBeInTheDocument();
   });
 
-  it("지역이 5개 이하면 '더 보기' 가 없다", () => {
-    const few = [...many("경기", 20, 4), ...many("서울", 20, 5)];
-    render(<MarketSummaryWidget scored={few} dataFreshnessText={null} />);
+  it("시도가 5곳 이하면 '더 보기' 가 없다", () => {
+    render(<MarketSummaryWidget scored={seven.slice(0, 5)} dataFreshnessText={null} />);
     expect(screen.queryByText(/더 보기/)).toBeNull();
   });
 });

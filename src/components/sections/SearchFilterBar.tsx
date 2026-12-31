@@ -291,7 +291,7 @@ export const SearchFilterBar = memo(function SearchFilterBar({
         <button
           onClick={onToggleHideNoUnsold}
           aria-pressed={!hideNoUnsold}
-          aria-label="미분양 없는 단지 보기"
+          aria-label="미분양 기록이 없는 단지도 보기"
           style={{
             flexShrink: 0,
             height: 36,
@@ -309,7 +309,7 @@ export const SearchFilterBar = memo(function SearchFilterBar({
             transition: "all .15s",
           }}
         >
-          {hideNoUnsold ? "완판 포함" : "미분양만"}
+          {hideNoUnsold ? "전체 보기" : "미분양 기록만"}
         </button>
         {/* undo/redo */}
         {(canUndo || canRedo) && (

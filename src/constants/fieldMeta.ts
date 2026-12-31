@@ -1,9 +1,8 @@
 import { BRAND_TIER, LAYOUT_SCORE, resolveBuilder } from "./brands";
-import { estimateParkingRatio } from "./parkingEstimate";
 import { SENTINEL_RADIUS_KM } from "./sentinels";
 import { fmtPrice, fmtMoveIn, fmtRecruitDate, fmtPresaleSchedule, fmtCompetitionRate } from "@/lib/format";
 import { fmtArea } from "@/lib/area";
-import { UNSOLD_STATE_LABEL, unsoldListSource, unsoldStateOf } from "@/utils/unsoldState.mjs";
+import { unsoldFieldLabel } from "@/utils/unsoldState.mjs";
 
 // fmt/isEstimated 등 함수의 v/apt 매개변수는 동적 dict — DB row 타입 박제는 BACKLOG-M4c-fieldMeta-apt-type.
 // 좁힘 보류 — `any` 사용. 호출처 호환성 우선.
@@ -76,12 +75,8 @@ export const FIELD_META: Record<string, FieldMetaEntry> = {
     unit: "세대",
     // 세션689 PR-3: 지자체 명단 등재·수 비공개(VIEW unsoldListedHidden) → 「비공개 (대구시 2026년 9월말 명단)」,
     //   명단 출처 0 → 「0 (… 명단 미등재)」. 글자는 문구표 `UNSOLD_STATE_LABEL`(src/utils/unsoldState.mjs) 한 곳 —
-    //   카드 칩·정적 장·점수 detail 과 같은 말. 새 칸이 없으면 옛 그대로(숫자 = N세대 · 0·모름 = 「—」).
-    fmt: (v, apt) => {
-      const st = unsoldStateOf({ ...(apt ?? {}), unsold: v });
-      if (st == null) return nk(v, "세대");
-      return UNSOLD_STATE_LABEL[st].field(unsoldListSource(apt));
-    },
+    //   카드 칩·정적 장·점수 detail 과 같은 말. 숫자 = N세대(청약홈 수면 뒤에 공고 달) · 0 = 「—」 · 모름 = 「미수집」(세션719).
+    fmt: (v, apt) => unsoldFieldLabel(v, apt),
   },
   // 세션513: ① `resolveBuilder` 경유(표기 변형 68곳이 "기타"로 떨어지던 것 구제 — brands.ts 참조)
   //   ② 조합·신탁·공공은 "기타"가 아니라 **해당없음**이다. "기타"는 배점표의 3군·미등재 칸(5점)을
@@ -273,7 +268,8 @@ export const FIELD_META: Record<string, FieldMetaEntry> = {
   // ── 무순위 공고 이벤트 (applyhome_events 시계열 집계) ──
   unsoldEventCount: { label: "무순위 공고 횟수", section: "안전", fmt: (v) => ((v ?? 0) > 0 ? `${v}회` : "—") },
   lastUnsoldEventAt: {
-    label: "최근 무순위 공고일",
+    // VIEW 의 이 칸은 무순위 공고일이 아니라 청약홈 일정표의 마지막 모집공고일이다(`pso.last_recruit_date`)
+    label: "최근 모집공고일",
     section: "안전",
     fmt: (v) => (v ? new Date(v).toLocaleDateString("ko-KR") : "—"),
   },
@@ -410,20 +406,11 @@ export const FIELD_META: Record<string, FieldMetaEntry> = {
     fmt: (v) => (v ? v.split(",").slice(0, 5).join(", ") : "—"),
   },
   // ── 섹션4: 상품성/건축 ──
-  // 세션576 D5: 실측 주차 비율이 없으면 점수 탭(scoreProduct 주차 항목)과 **같은 산식·같은 꼴**로
-  //   `추정 N대/세대` 를 보인다 — 점수 탭은 그 추정치로 채점하는데 종합 탭만 "—" 라 서로 다른 말을 했다(78곳).
-  //   HighlightField 처럼 apt 없이 불릴 수 있어 apt 가 없으면 추정하지 않는다.
   parkingRatio: {
     label: "주차 비율",
     section: "상품성",
     unit: "대/세대",
-    fmt: (v, apt) => {
-      if (v == null && apt) {
-        const est = estimateParkingRatio(apt.presaleParking, apt.units, apt.presaleGeneralSupply);
-        if (est != null) return `추정 ${est.toFixed(2)}대/세대`;
-      }
-      return n(v, "대/세대");
-    },
+    fmt: (v) => n(v, "대/세대", "미수집"),
   },
   floorAreaRatio: { label: "용적률", section: "상품성", unit: "%", fmt: (v) => nPos(v, "%") },
   energyGrade: { label: "에너지 등급", section: "상품성", fmt: (v) => n(v, "등급") },

@@ -170,6 +170,24 @@ describe("DetailModal", () => {
     expect(container.textContent).toContain("경기 수원시 영통동");
   });
 
+  // 👤 12-31 「미분양률을 빼기」 — 점수 탭만 아직 남았다(점수를 없애는 다음 조각에서 뺀다)
+  it.each([
+    ["종합", "#sec-overview"],
+    ["시세", "#sec-price"],
+    ["입지", "#sec-location"],
+    ["분양", "#sec-presale"],
+    ["금융", "#sec-finance"],
+  ])("%s 탭에는 펼친 서랍까지 「미분양률」 줄이 없다", (label, id) => {
+    const base = makeItem();
+    const item = { ...base, apt: { ...base.apt, unsold: 150, unsoldRate: 37.3, unsoldSource: "applyhome" } };
+    const { container } = render(<DetailModal {...makeProps({ item })} />);
+    fireEvent.click(screen.getByRole("tab", { name: label }));
+    const panel = /** @type {Element} */ (container.querySelector(id));
+    for (const b of panel.querySelectorAll('[aria-expanded="false"]')) fireEvent.click(b);
+    expect((panel.textContent ?? "").length).toBeGreaterThan(50);
+    expect(panel.textContent).not.toMatch(/미분양률|37\.3/);
+  });
+
   // 프로필 가중치 막대 (세션 434 점수 근거 투명화 A+B) — profile 전달 시 노출.
   // weight-bar-summary 단언은 세션508 PR-3a 로 사라짐(요약 줄은 아래 "판정 한 줄"로 이관).
   it("profile 전달 시 프로필 가중치 막대 노출", () => {
@@ -901,8 +919,8 @@ describe("DetailModal StickyJumpNav", () => {
 });
 
 /**
- * 종합 탭 편차 스트립 8줄 (세션 487 PR-4).
- * 카드의 3줄과 **같은 컴포넌트**라 읽는 법이 이어져야 한다.
+ * 종합 탭 편차 스트립 7줄 (세션 487 PR-4).
+ * 카드의 2줄과 **같은 컴포넌트**라 읽는 법이 이어져야 한다.
  */
 describe("DetailModal — 종합 탭 편차 스트립", () => {
   /** 경기 21단지 — G1 지역 기준(n≥20)을 넘긴다 */
@@ -927,15 +945,16 @@ describe("DetailModal — 종합 탭 편차 스트립", () => {
   }
 
   // 세션 505: 되돌림용 피처 플래그가 졸업했다 — 이제 레버는 `regionStats` 하나뿐이다.
-  it("지역분포가 있으면 8줄이 나온다", () => {
+  it("지역분포가 있으면 7줄이 나온다 — 미분양률 줄은 없다(세션719)", () => {
     render(<DetailModal {...makeProps({ regionStats: gyeonggiStats() })} />);
     const rows = screen
       .getAllByRole("img")
       .filter((e) => /견주면|견주지|견줄|자료가 아직/.test(e.getAttribute("aria-label") || ""));
-    expect(rows).toHaveLength(8);
+    expect(rows).toHaveLength(7);
+    expect(rows.some((e) => /^미분양/.test(e.getAttribute("aria-label") || ""))).toBe(false);
   });
 
-  it("지역분포가 없으면 안 그린다 (미수집 8줄짜리 빈 블록 방지)", () => {
+  it("지역분포가 없으면 안 그린다 (미수집 7줄짜리 빈 블록 방지)", () => {
     const { container } = render(<DetailModal {...makeProps({ regionStats: null })} />);
     expect(container.textContent).not.toContain("분양 단지 한가운데 값과 비교");
   });

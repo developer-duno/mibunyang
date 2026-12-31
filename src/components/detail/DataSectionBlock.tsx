@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { Fragment, memo, useState } from "react";
 import { C, F } from "@/theme";
 import { FIELD_META } from "@/constants/fieldMeta";
 import { computeCompleteness } from "@/lib/completeness";
@@ -6,6 +6,8 @@ import { fieldsOf, dataValueColor } from "@/lib/dataSections";
 import { HighlightField } from "./HighlightField";
 import { CompletenessDonut } from "./CompletenessDonut";
 import { HelpHint } from "@/components/HelpHint";
+import { guUnsoldText } from "@/utils/unsoldFacts.mjs";
+import { unsoldName, unsoldNoticeText } from "@/utils/unsoldState.mjs";
 import type { Apt } from "@/types/scoring";
 import type { DataSection } from "@/types/components/DataSections.types";
 
@@ -109,13 +111,33 @@ export const DataSectionBlock = memo(function DataSectionBlock({
                 )[f];
                 if (!meta) return null;
                 const val = apt[f];
+                // 이 단지의 수를 모르면 바로 아래에 그 시군구의 공식 합계를 한 줄로(세션719 👤 12-31)
+                const guUnsold = f === "unsold" ? guUnsoldText(apt) : null;
+                // 청약홈 수는 이름이 「추가 모집」이고 값에 출처까지 붙어 반 칸에 안 들어간다 → 가로 한 줄(👤 12-31 결정 ⑨)
+                const recruit = f === "unsold" && unsoldNoticeText(apt) != null;
                 return (
-                  <div key={f} style={DSB_S.gridCell}>
-                    <span style={DSB_S.gridLabel}>{meta.label}</span>
-                    <span style={{ ...DSB_S.gridValueBase, color: dataValueColor(f, val) }}>
-                      {String(meta.fmt ? meta.fmt(val, apt) : (val ?? ""))}
-                    </span>
-                  </div>
+                  <Fragment key={f}>
+                    <div style={recruit ? { ...DSB_S.gridCell, gridColumn: "1 / -1", gap: 8 } : DSB_S.gridCell}>
+                      <span style={DSB_S.gridLabel}>{recruit ? `${unsoldName(apt)} 세대` : meta.label}</span>
+                      <span
+                        style={{
+                          ...DSB_S.gridValueBase,
+                          color: dataValueColor(f, val),
+                          ...(recruit && { textAlign: "right" }),
+                        }}
+                      >
+                        {String(meta.fmt ? meta.fmt(val, apt) : (val ?? ""))}
+                      </span>
+                    </div>
+                    {guUnsold && (
+                      <div data-testid="gu-unsold" style={{ ...DSB_S.gridCell, gridColumn: "1 / -1", gap: 8 }}>
+                        <span style={DSB_S.gridLabel}>{guUnsold.label}</span>
+                        <span style={{ ...DSB_S.gridValueBase, color: C.text, textAlign: "right" }}>
+                          {guUnsold.value}
+                        </span>
+                      </div>
+                    )}
+                  </Fragment>
                 );
               })}
             </div>

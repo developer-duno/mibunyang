@@ -814,6 +814,7 @@ export default function App() {
             budgetMin={budgetMin}
             budgetMax={budgetMax}
             filterRegion={filterRegion}
+            unsoldRecordOnly={hideNoUnsold}
             regionStats={regionStats}
             moveInFilter={moveInFilter}
             builderTier={builderTier}

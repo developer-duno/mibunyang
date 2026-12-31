@@ -133,7 +133,7 @@ export const AptCard = memo(
     regionStats = null,
   }: AptCardProps) {
     // 편차 스트립은 지역 분포가 있을 때만. 분포가 없으면(초기 로딩·빈 데이터) 아예 안 그린다
-    // — "미수집" 3줄만 뜨는 빈 블록이 더 나쁘다. (되돌림용 플래그는 세션 505 에 졸업)
+    // — "미수집" 2줄만 뜨는 빈 블록이 더 나쁘다. (되돌림용 플래그는 세션 505 에 졸업)
     const showDeviation = regionStats != null;
     const g = gr(res.total);
     const benefitWon = res.cats.benefit?.totalWon ?? 0;
@@ -328,7 +328,7 @@ export const AptCard = memo(
               비로그인은 점수를 못 보므로 `aptVerdict` 가 null 을 돌려주고 줄 자체가 안 생긴다. */}
           {verdict && <div style={S.verdictLine}>✓ {verdict}</div>}
 
-          {/* ③.5 편차 스트립 (세션 487) — "이 단지 vs 같은 지역 한가운데 값" 3줄.
+          {/* ③.5 편차 스트립 (세션 487) — "이 단지 vs 같은 지역 한가운데 값" 2줄.
               되돌림용 스위치는 세션 505 에 졸업했고, 지금 조건은 지역 분포(regionStats) 유무뿐이다. */}
           {showDeviation && <DeviationStrip apt={apt} fields={CARD_DEVIATION_FIELDS} regionStats={regionStats} />}
 
@@ -475,8 +475,13 @@ export const AptCard = memo(
     //   `cardChips.ts` consortiumRep) — 같은 id 에서 이것만 바뀌면 옛 제목·옛 칩이 남는다.
     if (pa.name !== na.name || pa.builder !== na.builder) return false;
     if (pa.completion !== na.completion) return false;
-    if (pa.unsoldRate !== na.unsoldRate) return false;
-    if (pa.presaleStage !== na.presaleStage) return false;
+    // 확인된 세대수 칩은 unsold 와 출처(이름 「추가 모집」/「미분양」)로 그린다
+    if (pa.unsoldSource !== na.unsoldSource) return false;
+    // 세션719: 상태 칩(입주완료·미입주·날짜만)은 unsold 로 갈리고, 구 합계 칩은 guUnsold·guUnsoldPlace·guUnsoldMonth 로 그린다.
+    if (pa.unsold !== na.unsold || pa.guUnsoldPlace !== na.guUnsoldPlace) return false;
+    if (pa.guUnsold !== na.guUnsold || pa.guUnsoldMonth !== na.guUnsoldMonth) return false;
+    // 「미분양」 단계 칩은 기록이 없으면(unsoldRecord null) 빠진다
+    if (pa.presaleStage !== na.presaleStage || pa.unsoldRecord !== na.unsoldRecord) return false;
     if (pa.competitionRate !== na.competitionRate) return false;
     if (pa.crimeSafetyGrade !== na.crimeSafetyGrade) return false;
     // 세션592: 시공사 칩이 등급 글자 대신 부채비율을 띄운다 — 칩 재료(값·미수집 표식)를 본다.
@@ -484,7 +489,6 @@ export const AptCard = memo(
     if (pa._fallbackBuilderDebt !== na._fallbackBuilderDebt) return false;
     if (pa.unsoldEventCount !== na.unsoldEventCount) return false;
     // 세션689 PR-3 — 명단 비공개 칩 재료(있음·기준월). region 은 아래에서 따로 본다(칩 기관 이름도 region 에서 나온다).
-    //   편차 막대 「비공개」 끝 글자 재료는 아래 deviationInputsEqual 이 spec.missingText.from 으로 돈다.
     if (pa.unsoldListedHidden !== na.unsoldListedHidden || pa.unsoldListedAsOf !== na.unsoldListedAsOf) return false;
     // 세션675 👤 바 ① — 제목 옆 「공고 N」 재료. 빠지면 묶음이 바뀌어도 옛 숫자를 재사용한다(시험이 잠근다).
     if (noticeCount(pa.siblingIds) !== noticeCount(na.siblingIds)) return false;
@@ -524,8 +528,6 @@ export const AptCard = memo(
     // ── 편차 스트립 신호 (세션 487) ──
     // **손으로 적지 않고 상수를 돈다.** 이 목록을 손으로 관리하면 필드가 늘 때 빠뜨리고,
     // 그러면 값이 바뀌어도 카드가 옛 화면 그대로 남는다(세션 430·461·479 에 세 번 당했다).
-    // 세션576 D5-b: 필드 값과 **추정 재료(spec.fallback.from)** 를 같은 순회에서 본다 — 추정 재료만
-    //   바뀌어도 막대가 달라지기 때문이다(`deviationInputsEqual`).
     if (
       !deviationInputsEqual(
         CARD_DEVIATION_FIELDS,

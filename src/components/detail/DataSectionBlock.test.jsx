@@ -197,6 +197,60 @@ describe("DataSectionBlock", () => {
   });
 });
 
+// 세션719(👤 12-31) — 단지 수를 모르면 「미수집」 + 바로 아래 그 시군구의 공식 합계 한 줄
+describe("단지 기본정보 — 미분양 세대", () => {
+  /** @param {Record<string, unknown>} o */
+  const draw = (o) => {
+    const apt = /** @type {any} */ (
+      makeApt({
+        gu: "평택시",
+        guUnsold: 3125,
+        guUnsoldPlace: "평택시",
+        guUnsoldMonth: "202610",
+        units: 1500,
+        unsoldSource: null,
+        ...o,
+      })
+    );
+    return render(<DataSectionBlock section={/** @type {any} */ (find("단지 기본정보"))} apt={apt} defaultOpen />)
+      .container;
+  };
+
+  it("모르면 「미수집」이고, 바로 다음 칸이 가로 전체 한 줄 구 합계다", () => {
+    const box = draw({ unsold: null });
+    const row = screen.getByTestId("gu-unsold");
+    expect(row.textContent).toBe("평택시 전체 미분양3,125세대 · 국토교통부 2026년 10월");
+    expect(row.style.gridColumn).toBe("1 / -1");
+    expect(row.previousElementSibling?.textContent).toBe("미분양 세대미수집");
+    expect(box.textContent).not.toContain("추정");
+  });
+
+  it.each([
+    ["명단 수", { unsold: 72, unsoldSource: "govlist" }, "미분양 세대72세대"],
+    ["청약홈 0", { unsold: 0, unsoldSource: "applyhome" }, "미분양 세대—"],
+    ["완판", { unsold: 0 }, "—"],
+    ["명단 비공개", { unsold: null, unsoldListedHidden: true, unsoldSource: "govlist", region: "대구" }, "비공개"],
+  ])("%s — 구 합계 줄이 없다", (_name, o, text) => {
+    expect(draw(o).textContent).toContain(text);
+    expect(screen.queryByTestId("gu-unsold")).toBeNull();
+  });
+});
+
+// 👤 12-31 결정 ⑨ — 청약홈 수는 이름표도 「추가 모집」, 출처가 붙어 길어 가로 한 줄
+describe("단지 기본정보 — 청약홈 추가 모집 수", () => {
+  it.each([
+    ["2026-09-22", "187세대 · 청약홈 2026년 9월 공고"],
+    [undefined, "187세대 · 청약홈 공고"],
+  ])("공고일 %s", (unsoldNoticeAsOf, value) => {
+    const apt = /** @type {any} */ (makeApt({ unsold: 187, unsoldSource: "applyhome", unsoldNoticeAsOf }));
+    render(<DataSectionBlock section={/** @type {any} */ (find("단지 기본정보"))} apt={apt} defaultOpen />);
+    const row = screen.getByText("추가 모집 세대").parentElement;
+    expect(row?.textContent).toBe(`추가 모집 세대${value}`);
+    expect(row?.style.gridColumn).toBe("1 / -1");
+    expect(screen.queryByText("미분양 세대")).toBeNull();
+  });
+});
+
 describe("부가블록 3종", () => {
   it("NearbyFacilitiesBlock — nearbyFacilities가 있으면 표시", () => {
     const apt = /** @type {any} */ (

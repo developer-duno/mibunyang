@@ -24,7 +24,7 @@ export const SORT_OPTIONS: SortOption[] = [
   { key: "benefit", pcLabel: "혜택순", mobileLabel: "혜택순", ac: "#7C3AED", bg: "#EDE9FE", pas: "#F5F3FF" },
   { key: "newest", pcLabel: "최신순", mobileLabel: "최신순", ac: C.slate600, bg: C.slate100, pas: "#F8FAFC" },
   {
-    key: "unsoldRate",
+    key: "unsoldRate", // 이름은 옛것 · 기준은 미분양 세대수(useDataPipeline SORTERS)
     pcLabel: "미분양많은순",
     mobileLabel: "미분양순",
     ac: C.amber,

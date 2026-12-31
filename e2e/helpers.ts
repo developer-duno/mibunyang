@@ -146,7 +146,7 @@ export async function stubProxyApis(page: Page): Promise<void> {
 }
 
 /**
- * 기본 목록 화면에 보이는 픽스처 행 = 미분양(unsold) 1 이상(「미분양 없는 단지 보기」 기본 꺼짐 — App.tsx hideNoUnsold true).
+ * 기본 목록 화면에 보이는 픽스처 행 = 미분양(unsold) 1 이상(「미분양 기록이 없는 단지도 보기」 기본 꺼짐 — App.tsx hideNoUnsold true).
  * 세션664 실측: 픽스처 8곳 중 7장(미분양 0 인 1곳 숨김).
  */
 export const CI_SHOWN: Array<{ id: string; name: string; region: string }> = (

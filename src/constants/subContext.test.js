@@ -535,6 +535,12 @@ describe("PRODUCT_MAX", () => {
         expect(say("product", "주차", 5, "0.5대/세대")).toBe("주차 부족");
       });
 
+      it("내진: 「미수집」이면 점수가 5 여도 '내진설계 적용'이라 하지 않는다 (세션719)", () => {
+        expect(say("product", "내진", 5, "미수집")).toBe("내진 정보 미수집");
+        expect(say("product", "내진", 5, "적용")).toBe("내진설계 적용");
+        expect(say("product", "주차", 8, "미수집")).toBe("주차 정보 미수집");
+      });
+
       it("에너지: 정보 없음이면 '효율 낮음'이라 하지 않는다", () => {
         expect(say("product", "에너지", 3)).toBe("에너지 등급 미수집");
         expect(say("product", "에너지", 3)).not.toMatch(/낮음/);

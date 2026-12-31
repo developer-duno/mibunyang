@@ -4,7 +4,7 @@ import { REGIONS } from "@/constants/regions";
 import { calcCats, computeRegionalMedians, locationTotalForProfile } from "@/scoring/engine";
 import { classifyMoveIn, classifyTier, MOVEIN_VALUES, TIER_VALUES, NOW_YM } from "@/lib/classify";
 import { applyBaseFilters } from "@/lib/filterEngine";
-import { countsAsUnsold } from "@/utils/unsoldState.mjs";
+import { inUnsoldList, knownUnsoldCount } from "@/utils/unsoldFacts.mjs";
 import { matchesQuery, normalizeQuery } from "@/lib/searchMatch";
 import type { LocationSubWeights } from "@/constants/scoringTiers";
 import type { Cats, ProfileWeights } from "@/types/scoring";
@@ -27,11 +27,12 @@ export const SORTERS: Record<SortKey, (_a: ScoredApt, _b: ScoredApt) => number> 
   safe: (a, b) => b.res.cats.risk.total - a.res.cats.risk.total,
   benefit: (a, b) => Number(b.res.cats.benefit?.totalWon ?? 0) - Number(a.res.cats.benefit?.totalWon ?? 0),
   newest: (a, b) => String(b.apt.updatedAt ?? "").localeCompare(String(a.apt.updatedAt ?? "")),
-  // 미분양 많은 순 (미분양 전문 서비스 관점) — null 은 -1 로 0% 단지보다도 뒤, 동률은 종합점수 tie-break
+  // 미분양 많은 순 — 기준은 비율이 아니라 확인된 세대수(👤 12-31). 열쇠 이름은 옛것이다: 저장된 설정·주소(?sort=)와 맞물려 그대로 둔다.
+  // 수가 1 이상인 단지만 앞에 세우고, 0세대와 모름은 같은 줄로 그 뒤(종합점수 순). 수가 같아도 종합점수 tie-break
   unsoldRate: (a, b) => {
-    const ra = a.apt.unsoldRate ?? -1,
-      rb = b.apt.unsoldRate ?? -1;
-    return ra === rb ? b.res.total - a.res.total : rb - ra;
+    const ca = knownUnsoldCount(a.apt) || 0,
+      cb = knownUnsoldCount(b.apt) || 0;
+    return ca === cb ? b.res.total - a.res.total : cb - ca;
   },
   // 대단지 순 (세대수 많은 순) — 인프라·관리비·환금성 선호, null=0 으로 미보유 단지 뒤로 (세션 423)
   units: (a, b) =>
@@ -281,10 +282,8 @@ export function useDataPipeline({
     if (deferredMoveIn !== "전체") list = list.filter((x) => classifyMoveIn(x.apt) === deferredMoveIn);
     if (deferredTier !== "전체") list = list.filter((x) => classifyTier(x.apt) === deferredTier);
     if (normalizedSearch) list = list.filter((x) => matchesQuery(x.apt, normalizedSearch));
-    // "미분양만 보기"는 unsold(수)로 — unsoldRate 는 100% 초과 폭발값이 null 로 무력화돼 있을 수 있어
-    //   미분양 단지가 목록에서 사라지던 회귀 방지 (세션 445). 잔여 미분양 세대가 있으면 표시.
-    //   세션689 PR-3(👤 Q8): 지자체 명단 등재·수 비공개(unsoldListedHidden)도 「있음」으로 센다 — 규칙은 countsAsUnsold 한 곳.
-    if (hideNoUnsold) list = list.filter((x) => countsAsUnsold(x.apt));
+    // 「미분양 기록만」 — 근거(단지 수·명단·최근 추가 모집·네이버 단계)가 있는 단지만. 규칙은 inUnsoldList 한 곳(세션719).
+    if (hideNoUnsold) list = list.filter((x) => inUnsoldList(x.apt));
     return [...list].sort(SORTERS[deferredSortKey] || SORTERS.total);
   }, [
     scored,
@@ -378,12 +377,14 @@ export function useDataPipeline({
   const filterOptionCounts = useMemo(() => {
     if (!scored.length) return null;
     let base = applyBaseFilters(scored, baseFilterArgs);
-    // filtered(L140)과 동일하게 unsold(수) 기준 — 카운트 배지가 실제 필터 결과와 일치하도록 (세션 445).
-    if (hideNoUnsold) base = base.filter((x) => countsAsUnsold(x.apt));
+    // 위 filtered 와 같은 함수 — 카운트 배지가 실제 필터 결과와 일치하도록 (세션 445).
+    if (hideNoUnsold) base = base.filter((x) => inUnsoldList(x.apt));
     // 단일 패스 leave-one-out 카운트 (5N→1N 최적화)
     const regionCounts = Object.create(null);
     const guCounts = Object.create(null);
     const moveInCounts = Object.fromEntries(MOVEIN_VALUES.map((v) => [v, 0]));
+    // 「전체 (N)」 — 입주 상태를 모르는 단지(classifyMoveIn null)는 어느 칸에도 안 들어 칸의 합으로는 모자란다
+    let moveInTotal = 0;
     const tierCounts = Object.fromEntries(TIER_VALUES.map((v) => [v, 0]));
     for (const { apt } of base) {
       const mi = classifyMoveIn(apt);
@@ -394,10 +395,13 @@ export function useDataPipeline({
       const matchTier = deferredTier === "전체" || ti === deferredTier;
       if (matchMoveIn && matchTier && apt.region) regionCounts[apt.region] = (regionCounts[apt.region] || 0) + 1;
       if (matchRegion && matchMoveIn && matchTier && apt.gu) guCounts[apt.gu] = (guCounts[apt.gu] || 0) + 1;
-      if (matchRegion && matchGu && matchTier && mi) moveInCounts[mi]++;
+      if (matchRegion && matchGu && matchTier) {
+        moveInTotal++;
+        if (mi) moveInCounts[mi]++;
+      }
       if (matchRegion && matchGu && matchMoveIn) tierCounts[ti]++;
     }
-    return { regionCounts, guCounts, moveInCounts, tierCounts };
+    return { regionCounts, guCounts, moveInCounts, moveInTotal, tierCounts };
   }, [scored, baseFilterArgs, deferredRegion, deferredGu, deferredMoveIn, deferredTier, hideNoUnsold]);
 
   // 굽기 시각은 UTC 로 저장된다(03:xx KST = 전날 18:xx UTC) — 앞 10자를 자르면 늘 하루 전 날짜가 보인다.

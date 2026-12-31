@@ -43,14 +43,16 @@ describe("UnsoldChart", () => {
   // apartmentId가 falsy이면 null
   it("apartmentId 없음 → null", () => {
     withData([]);
-    const { container } = render(<UnsoldChart apartmentId={/** @type {any} */ (null)} siblingIds={[]} unsold={10} />);
+    const { container } = render(
+      <UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (null)} siblingIds={[]} unsold={10} />
+    );
     expect(container.innerHTML).toBe("");
   });
 
   // loading 상태
   it("loading → '불러오는 중...' 표시", () => {
     mockUseUnsoldHistory.mockReturnValue({ data: [], loading: true, error: null, retry: vi.fn() });
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
     expect(screen.getByText("불러오는 중...")).toBeTruthy();
   });
 
@@ -58,7 +60,7 @@ describe("UnsoldChart", () => {
   it("error → 에러 메시지 + 재시도 클릭", () => {
     const retry = vi.fn();
     mockUseUnsoldHistory.mockReturnValue({ data: [], loading: false, error: new Error("fail"), retry });
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
     expect(screen.getByText("차트를 불러올 수 없습니다")).toBeTruthy();
     fireEvent.click(screen.getByText("재시도"));
     expect(retry).toHaveBeenCalledOnce();
@@ -67,7 +69,9 @@ describe("UnsoldChart", () => {
   // data < 2 → null
   it("data 1건 → null", () => {
     withData(makeData(1));
-    const { container } = render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
+    const { container } = render(
+      <UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />
+    );
     expect(container.innerHTML).toBe("");
   });
 
@@ -83,7 +87,7 @@ describe("UnsoldChart", () => {
       { base_month: "202608", unsold_count: 318, post_completion_unsold: null },
       { base_month: "202609", unsold_count: 280, post_completion_unsold: null },
     ]);
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={280} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={280} />);
     expect(screen.getByText("미분양 추이")).toBeTruthy();
     expect(screen.getByTestId("unsold-sentence").textContent).toBe("미분양 318세대(2026-08) → 280세대(2026-09)");
     expect(screen.queryByTestId("line-chart")).toBeNull();
@@ -91,7 +95,7 @@ describe("UnsoldChart", () => {
 
   it("data 3건(경계) → 아직 문장", () => {
     withData(makeData(3, true));
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
     expect(screen.getByTestId("unsold-sentence").textContent).toBe(
       "미분양 100세대(2025-01) → 90세대(2025-02) → 80세대(2025-03)"
     );
@@ -100,14 +104,14 @@ describe("UnsoldChart", () => {
 
   it("data 4건(경계 바로 위) → 차트", () => {
     withData(makeData(4));
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
     expect(screen.getByTestId("line-chart")).toBeTruthy();
     expect(screen.queryByTestId("unsold-sentence")).toBeNull();
   });
 
   it("문장일 때도 제목 옆 ? 도움말이 있고, 그래프 대신 숫자로 적은 이유를 말한다", () => {
     withData(makeData(2));
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
     fireEvent.click(screen.getByRole("button", { name: "미분양 추이 풀이 보기" }));
     expect(screen.getByRole("tooltip")).toHaveTextContent(/그래프 대신 숫자로/);
   });
@@ -115,7 +119,7 @@ describe("UnsoldChart", () => {
   // 정상 렌더 + secondaryData 범례
   it("data 4건 + secondaryData → 미분양 추이 + 준공후 범례", () => {
     withData(makeData(4, true));
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
     expect(screen.getByText("미분양 추이")).toBeTruthy();
     expect(screen.getByText("┄ 준공후")).toBeTruthy();
     expect(screen.getByTestId("line-chart")).toBeTruthy();
@@ -124,7 +128,7 @@ describe("UnsoldChart", () => {
   // ? 도움말 노출
   it("차트일 때 제목 옆 ? 도움말이 보인다", () => {
     withData(makeData(4, true));
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
     const trigger = screen.getByRole("button", { name: "미분양 추이 풀이 보기" });
     fireEvent.click(trigger);
     expect(screen.getByText(/준공후 미분양/)).toBeTruthy();
@@ -133,7 +137,9 @@ describe("UnsoldChart", () => {
   // 세션578: 현재 미분양 값이 없으면(hold·비움) 옛 이력이 있어도 그리지 않는다
   it("unsold=null + 이력 4건 → 그리지 않는다", () => {
     withData(makeData(4));
-    const { container } = render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={null} />);
+    const { container } = render(
+      <UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={null} />
+    );
     expect(container.innerHTML).toBe("");
   });
 
@@ -142,20 +148,33 @@ describe("UnsoldChart", () => {
   // ⚠️ 뮤테이션 대상: 훅에 apartmentId 를 그대로 넘기면 red.
   it("unsold=null 이면 훅에 id 를 넘기지 않는다 (API 를 부르지 않는다)", () => {
     withData([]);
-    render(<UnsoldChart apartmentId="ap-1" siblingIds={["ap-1", "ap-2"]} unsold={null} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId="ap-1" siblingIds={["ap-1", "ap-2"]} unsold={null} />);
     expect(mockUseUnsoldHistory).toHaveBeenCalledWith(null, ["ap-1", "ap-2"]);
   });
 
+  // 세션719 — 이력 점의 대부분은 통계청 추정이고 점마다 출처가 없다. 명단에서 온 단지만 그린다.
+  it.each(["applyhome", "hold", null, undefined])(
+    "출처 %s — 이력 4건이 있어도 안 그리고 부르지도 않는다",
+    (unsoldSource) => {
+      withData(makeData(4));
+      const { container } = render(
+        <UnsoldChart apartmentId="ap-1" siblingIds={[]} unsold={10} unsoldSource={unsoldSource} />
+      );
+      expect(container.innerHTML).toBe("");
+      expect(mockUseUnsoldHistory).toHaveBeenCalledWith(null, []);
+    }
+  );
+
   it("unsold 값이 있으면(0 포함) 훅에 id 를 그대로 넘긴다", () => {
     withData([]);
-    render(<UnsoldChart apartmentId="ap-1" siblingIds={[]} unsold={0} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId="ap-1" siblingIds={[]} unsold={0} />);
     expect(mockUseUnsoldHistory).toHaveBeenCalledWith("ap-1", []);
   });
 
   // 0 은 "자료 있음"이라 그린다 (null 과 구분)
   it("unsold=0 + 이력 4건 → 차트를 그린다", () => {
     withData(makeData(4));
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={0} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={0} />);
     expect(screen.getByTestId("line-chart")).toBeTruthy();
   });
 
@@ -166,7 +185,7 @@ describe("UnsoldChart", () => {
     for (const n of [2, 5]) {
       mockUseUnsoldHistory.mockReturnValue({ data: makeData(n), loading: false, error: null, retry: vi.fn() });
       const { container, unmount } = render(
-        <UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />
+        <UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />
       );
       expect(screen.getByTestId(n <= UNSOLD_SENTENCE_MAX_POINTS ? "unsold-sentence" : "line-chart")).toBeTruthy(); // 양성 앵커
       expect(container.textContent).not.toMatch(/수집|누적/);
@@ -184,7 +203,7 @@ describe("UnsoldChart", () => {
       { base_month: "202602", unsold_count: 8, post_completion_unsold: 2 },
     ];
     mockUseUnsoldHistory.mockReturnValue({ data, loading: false, error: null, retry: vi.fn() });
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
     const chart = screen.getByTestId("line-chart");
     const xs = (chart.getAttribute("data-x") ?? "").split(",");
     expect(xs[0]).toBe("25.11"); // 첫 점 = 연도까지
@@ -206,7 +225,7 @@ describe("UnsoldChart", () => {
       { base_month: "202607", unsold_count: 9, post_completion_unsold: 2 },
     ];
     mockUseUnsoldHistory.mockReturnValue({ data, loading: false, error: null, retry: vi.fn() });
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
     const chart = screen.getByTestId("line-chart");
     expect(chart.getAttribute("data-x")).toBe("26.04,05,06,07");
     expect(chart.getAttribute("data-x2")).toBe("26.04,05,06,07");
@@ -221,7 +240,7 @@ describe("UnsoldChart", () => {
       { base_month: "202606", unsold_count: 10 },
     ];
     mockUseUnsoldHistory.mockReturnValue({ data, loading: false, error: null, retry: vi.fn() });
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={10} />);
     expect(screen.queryByTestId("line-chart")).toBeNull();
     expect(screen.getByTestId("unsold-sentence").textContent).toBe(
       "미분양 30세대(2026-04) → 20세대(2026-05) → 10세대(2026-06)"
@@ -230,7 +249,7 @@ describe("UnsoldChart", () => {
 
   it("unsold=0 + 이력 2건 → 문장을 그린다", () => {
     withData(makeData(2));
-    render(<UnsoldChart apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={0} />);
+    render(<UnsoldChart unsoldSource="govlist" apartmentId={/** @type {any} */ (1)} siblingIds={[]} unsold={0} />);
     expect(screen.getByTestId("unsold-sentence")).toBeTruthy();
   });
 });

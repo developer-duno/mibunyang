@@ -98,7 +98,6 @@ export const DeviationRow = memo(function DeviationRow({
   value,
   regionLabel,
   compact = true,
-  estimated = false,
 }: {
   spec: DeviationFieldSpec;
   dev: Deviation;
@@ -106,10 +105,8 @@ export const DeviationRow = memo(function DeviationRow({
   regionLabel: string;
   /** 카드용(true)은 문장 조각만, 팝업용(false)은 실제 값도 앞에 붙인다 */
   compact?: boolean;
-  /** `value` 가 실측이 아니라 spec.fallback 의 추정치인가 → 값 문구·스크린리더 문장에 `추정 ` (세션576 D5-b) */
-  estimated?: boolean;
 }) {
-  const shownValue = formatDeviationValue(spec, value, estimated);
+  const shownValue = formatDeviationValue(spec, value);
   const labelStyle = compact ? S.label : { ...S.label, width: LABEL_W_WIDE };
   // 상세(넓은 쪽)는 값 슬롯 끝을 2px 띄운다 — 굵은 끝 글자(「2.7배 멂」의 「멂」)가 창 오른쪽 끝에 붙어 잘려 보였다(세션675).
   const valueStyle = compact ? S.value : { ...S.value, paddingRight: 2 };
@@ -132,8 +129,7 @@ export const DeviationRow = memo(function DeviationRow({
   // 비교 자체가 성립하지 않는 줄(표본 부족·그 지역이 다 같은 값)은 안내문이 길다
   // ("비교할 단지가 적어요" = 10자). 트랙·끝말을 그대로 두면 1024 3열에서 폭이 넘친다.
   // 어차피 그릴 막대가 없으므로 안내문이 트랙 자리를 쓰게 한다 — 행 높이 22 는 그대로다.
-  // 세션576 D5-b: 추정치 줄(`estimated`)도 여기다 — 값(`추정 1.13대/세대`)만 보이고 막대 위치는 없다.
-  if (dev.state === "sparse" || dev.state === "uniform" || dev.state === "estimated") {
+  if (dev.state === "sparse" || dev.state === "uniform") {
     return (
       <div style={S.row} role="img" aria-label={aria}>
         <span style={labelStyle}>{spec.label}</span>

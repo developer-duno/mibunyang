@@ -228,7 +228,8 @@ describe("배선 가드 — 출력 길목에 실제로 꽂혀 있는가", () => 
   it("api/supabase/apartments.ts 가 sanitize 이전에 거르고 count 도 걸러진 수다", () => {
     const src = readStripped("api/supabase/apartments.ts");
     expect(src).toMatch(/const\s+visible\s*=\s*excludeLeaseUnits\(\s*allData\s*\)/);
-    expect(src).toMatch(/const\s+cleaned\s*=\s*visible\.map\(\s*sanitize\s*\)/);
+    // 세션719: 임대를 뺀 뒤 추정한 미분양 수를 지우고(hideEstimatedUnsold) sanitize 한다
+    expect(src).toMatch(/const\s+cleaned\s*=\s*visible\.map\(\s*hideEstimatedUnsold\s*\)\.map\(\s*sanitize\s*\)/);
     expect(src).toMatch(/count:\s*cleaned\.length/);
   });
 

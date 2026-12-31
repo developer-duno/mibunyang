@@ -79,7 +79,7 @@ export const AdminScoreBreakdown = memo(function AdminScoreBreakdown({
   const cityLabel = (CITY_TIER as Record<string, { label: string }>)[tier]?.label || tier;
 
   // 세션689 PR-3: 미분양 상태 3(명단 등재·수 비공개 / 명단 미등재 0 / 모름) — 손님 화면(칩·상세·점수 detail)과 같은 문구표.
-  //   숫자(1 이상)는 표 밖이라 「N세대」. 출처는 VIEW unsoldSource 그대로(칸 없으면 「없음」).
+  //   숫자(1 이상)는 표 밖이라 「N세대」. 출처는 VIEW unsoldSource 그대로(칸 없으면 「없음」) · 추정을 지운 단지는 「추정이라 뺌」.
   const unsoldSt = unsoldStateOf(apt);
   const unsoldStateText =
     unsoldSt == null
@@ -95,7 +95,8 @@ export const AdminScoreBreakdown = memo(function AdminScoreBreakdown({
           <div style={{ fontSize: F.md, fontWeight: 800, color: C.indigo }}>점수 산출 과정 (관리자)</div>
           <div style={{ fontSize: F.xs, color: C.muted, marginTop: 2 }}>도시등급: {cityLabel}</div>
           <div data-testid="admin-unsold-state" style={{ fontSize: F.xs, color: C.muted, marginTop: 2 }}>
-            미분양 상태: {unsoldStateText} · 출처 {apt.unsoldSource ?? "없음"}
+            미분양 상태: {unsoldStateText} ·{" "}
+            {apt.unsoldEstimated ? "추정이라 뺌" : `출처 ${apt.unsoldSource ?? "없음"}`}
           </div>
         </div>
         <button

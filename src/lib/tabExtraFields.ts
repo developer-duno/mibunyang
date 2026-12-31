@@ -94,7 +94,7 @@ export const FIELDS_SHOWN_IN_TABS: ReadonlySet<string> = new Set(
  * 자동으로 따라오게 하려는 것이다(손 목록이면 반드시 어긋난다 — 그게 이 파일이 처음부터
  * 차집합을 "계산"하는 이유다).
  *
- * 편차 스트립 8 + 거리 점 그림 12(거리) + 개수 11 + 지역 시장 추이 4(세션592: 분양가격지수 뺌).
+ * 편차 스트립 7 + 거리 점 그림 12(거리) + 개수 11 + 지역 시장 추이 4(세션592: 분양가격지수 뺌).
  *
  * ⚠️ 세션 505 에 **개수 필드**가 합류했다. 거리 점 그림이 라벨에 개수를 병기하면서
  * ("병원 3곳") 개수까지 흡수했고, 그래서 개수만 따로 늘어놓던 "생활인프라" 표를 없앴다.
@@ -173,9 +173,8 @@ export const FIELDS_SHOWN_IN_DETAIL_CARDS: readonly string[] = [
   "naverBuildYear",
   // (세션589 에 여기 두었던 `psr`(시세 탭 PSR 게이지 줄)은 세션609 라) 에 줄째 지웠다 — PSR 축 삭제(세션607 다) ·
   //  R4). 필드 정의(`fieldMeta`)도 지워 서랍으로 흘러들 수 없다.)
-  // ── 세션508 PR-3c C1: 분양 탭 `detail/UnsoldEventCard`(추가 모집 이력, ah- 단지만) 2필드.
+  // ── 세션508 PR-3c C1: 분양 탭 `detail/UnsoldEventCard`(추가 모집 이력, ah- 단지만) 1필드.
   "unsoldEventCount",
-  "lastUnsoldEventAt",
   // ── 세션508 PR-3c C2: 분양 탭 `detail/BuilderCard`(시공사 정보) 3필드. `builder` 는
   // 종합 탭 "단지 기본정보" 격자(OVERVIEW_SECTIONS)에서 뺀 자리 — 표면 중복 차단.
   "builder",
@@ -210,6 +209,8 @@ export const FIELDS_SHOWN_IN_DETAIL_CARDS: readonly string[] = [
  */
 export const INTERNAL_ONLY_FIELDS: readonly string[] = [
   "id",
+  // 미분양률 — 손님 화면에서 뺐다(👤 12-31). 여기 없으면 분양 탭 서랍으로 새어 나온다. 남은 손님 표면은 점수 탭 항목 하나다.
+  "unsoldRate",
   // 바로 위 "네이버 주변 중위가"와 같은 이야기를 한 번 더 하는 값 (세션 505 사장님 승인)
   "naverNearbyAvg",
   // 네이버 매물 수 3종·확인 시각 — 네이버 옛 주소가 닫혀 새로 채워지지 않는다. 시세 탭 줄을 같은 동 최근 6개월
@@ -259,6 +260,8 @@ export const INTERNAL_ONLY_FIELDS: readonly string[] = [
   // (관리자 전수 표·DB 는 그대로).
   "avgFloor",
   "floorRange",
+  // 추가 모집 카드가 「마지막」 날짜로 잘못 읽던 청약홈 마지막 모집공고일(세션719 — 카드는 `reofferYear` 의 해만 적는다).
+  "lastUnsoldEventAt",
   // `floors`(층수 범위 문자열)는 한 번 채워지면 갱신되지 않는데 `maxFloor`(숫자)는
   // 월간으로 덮어써져, 종합 탭 "건물 정보" 카드 안에서 "최고층 19층"과 "층수 범위
   // 중층(6~15F)"이 나란히 뜨며 어긋나는 단지가 손님 모수 1,754곳 중 306곳(18.1%)이었다.

@@ -277,7 +277,30 @@ describe("PresaleTimeline — 입주 시기가 지난 입주예정 (보완 G1)",
 
   it("지난 입주 시기라도 단계가 입주예정이 아니면 그대로 (다른 단계는 이 판정을 안 받는다)", () => {
     render(<PresaleTimeline stage="미분양" moveIn="2026-01" completion="202601" now={OCT_2026} />);
-    expect(screen.getByText("다 팔리지 않고 남은 집이 있어요")).toBeInTheDocument();
+    expect(screen.getByText("네이버 분양 정보에 「미분양」으로 올라 있어요")).toBeInTheDocument();
+  });
+});
+
+// 세션719 — 「미분양」은 우리가 확인한 사실이 아니라 네이버 분양 정보의 단계다. 언제 본 것인지(한국 달)를 붙인다.
+describe("PresaleTimeline — 「미분양」 단계 풀이", () => {
+  const HINT = "네이버 분양 정보에 「미분양」으로 올라 있어요";
+  it.each([
+    ["2026-12-20T03:00:00Z", `${HINT} (2026년 12월 확인)`],
+    ["2026-11-30T14:59:59Z", `${HINT} (2026년 11월 확인)`], // 한국 11-30 23:59
+    ["2026-11-30T15:00:00Z", `${HINT} (2026년 12월 확인)`], // 한국 12-01 00:00
+    [null, HINT],
+    [undefined, HINT],
+    ["", HINT],
+    ["모름", HINT],
+  ])("본 시각 %s", (fetchedAt, text) => {
+    render(<PresaleTimeline stage="미분양" fetchedAt={fetchedAt} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it("다른 단계에는 달을 붙이지 않는다", () => {
+    const { container } = render(<PresaleTimeline stage="분양중" fetchedAt="2026-12-20T03:00:00Z" />);
+    expect(screen.getByText("청약이 끝나고 남은 물량을 팔고 있어요")).toBeInTheDocument();
+    expect(container.textContent).not.toContain("확인)");
   });
 });
 

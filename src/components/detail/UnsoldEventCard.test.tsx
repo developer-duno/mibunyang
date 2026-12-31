@@ -13,14 +13,8 @@ function apt(overrides: Record<string, unknown> = {}): Apt {
 }
 
 /**
- * UnsoldEventCard — 세션508 PR-3c C1.
- *
- * 라이브 실측 4케이스를 그대로 표로 검증한다:
- *  A) count>0, last 있음 — 흔한 경우, 문장이 온전하다
- *  B) count>0, last 없음(224건, 28.8%) — "마지막" 절만 생략, 횟수는 정직하게 남는다
- *  C) count=0, last 있음(540건, 42.6%) — v1 이 "이력 없어요"라 거짓말하던 자리. 마지막
- *     날짜가 있으니 없다고 말하면 안 된다
- *  D) count=0, last 없음 — 진짜 이력 없음
+ * UnsoldEventCard — 세션508 PR-3c C1 · 세션719: 「마지막」은 다시 모집의 해(`reofferYear`)만 적는다.
+ * 옛 재료 `lastUnsoldEventAt` 은 첫 분양 공고일이라, 값이 있어도 화면에 나오면 안 된다.
  */
 describe("UnsoldEventCard — ah- 게이트", () => {
   it("id가 ah- 로 시작 안 하면 렌더하지 않는다 (비-ah 1,066건/52.2%는 구조적으로 늘 0)", () => {
@@ -38,37 +32,33 @@ describe("UnsoldEventCard — ah- 게이트", () => {
   });
 });
 
-describe("UnsoldEventCard — count/lastUnsoldEventAt 4케이스", () => {
-  it("A) count>0 · last 있음 — 횟수와 마지막 날짜를 함께 보여준다", () => {
+describe("UnsoldEventCard — 횟수와 마지막 해", () => {
+  const FIRST_NOTICE = "2023-03-15";
+
+  it("횟수·해가 다 있으면 승인한 글자 그대로", () => {
     const { container } = render(
-      <UnsoldEventCard apt={apt({ id: "ah-1", unsoldEventCount: 3, lastUnsoldEventAt: "2026-03-15" })} />
+      <UnsoldEventCard
+        apt={apt({ id: "ah-1", unsoldEventCount: 2, reofferYear: 2026, lastUnsoldEventAt: FIRST_NOTICE })}
+      />
     );
-    expect(container.textContent).toContain("추가 모집 3회");
-    expect(container.textContent).toContain("마지막 2026.03");
+    expect(container.textContent).toContain("추가 모집 2회 · 마지막 2026년");
+    expect(container.textContent).not.toContain("2023");
   });
 
-  it("B) count>0 · last 없음(28.8%) — 횟수는 남기고 '마지막' 절만 생략한다 (빈칸·Invalid Date 방지)", () => {
-    const { container } = render(
-      <UnsoldEventCard apt={apt({ id: "ah-2", unsoldEventCount: 2, lastUnsoldEventAt: null })} />
-    );
-    expect(container.textContent).toContain("추가 모집 2회");
-    expect(container.textContent).not.toContain("마지막");
-    expect(container.textContent).not.toContain("Invalid Date");
+  it("해를 모르면 「마지막」 절만 뺀다 — 첫 분양 공고일로 메우지 않는다", () => {
+    for (const reofferYear of [null, undefined]) {
+      const { container, unmount } = render(
+        <UnsoldEventCard apt={apt({ id: "ah-2", unsoldEventCount: 2, reofferYear, lastUnsoldEventAt: FIRST_NOTICE })} />
+      );
+      expect(container.textContent).toContain("추가 모집 2회");
+      expect(container.textContent).not.toContain("마지막");
+      expect(container.textContent).not.toContain("2023");
+      unmount();
+    }
   });
 
-  it("C) count=0 · last 있음(42.6%) — v1 이 '이력 없어요'라 거짓말하던 자리, 마지막 날짜는 정직하게 보여준다", () => {
-    const { container } = render(
-      <UnsoldEventCard apt={apt({ id: "ah-3", unsoldEventCount: 0, lastUnsoldEventAt: "2025-11-02" })} />
-    );
-    expect(container.textContent).not.toContain("이력 없어요");
-    expect(container.textContent).not.toContain("이력이 없어요");
-    expect(container.textContent).toContain("마지막 2025.11");
-  });
-
-  it("D) count=0 · last 없음 — 진짜 아무 이력도 없다 ('—'로 정직하게 표시, 횟수 0회로 우기지 않는다)", () => {
-    const { container } = render(
-      <UnsoldEventCard apt={apt({ id: "ah-4", unsoldEventCount: 0, lastUnsoldEventAt: null })} />
-    );
+  it("횟수가 0 이면 「—」 — 0회로 우기지 않는다", () => {
+    const { container } = render(<UnsoldEventCard apt={apt({ id: "ah-4", unsoldEventCount: 0, reofferYear: null })} />);
     expect(container.textContent).toContain("추가 모집 —");
     expect(container.textContent).not.toContain("마지막");
   });

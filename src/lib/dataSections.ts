@@ -5,9 +5,6 @@ import type { DataSection } from "@/types/components/DataSections.types";
 // 8섹션을 주제별 4그룹으로 분할해 각 탭(종합/입지/시세/분양)이 자기 데이터를 갖게 한다.
 // fieldsOf·dataValueColor 는 구 DataSections.tsx 인라인에서 추출 (DataSectionBlock 공용).
 
-const UNSOLD_WARN_THRESHOLD = 15;
-const UNSOLD_SAFE_THRESHOLD = 5;
-
 // 섹션의 평가 대상 필드 키 합집합 (highlight + grid).
 // 채움률 도넛(섹션별)과 hasAny 게이트가 같은 입력을 쓰게 추출 (세션 380).
 export function fieldsOf(section: DataSection): string[] {
@@ -18,7 +15,6 @@ export function fieldsOf(section: DataSection): string[] {
 export function dataValueColor(field: string, value: unknown): string {
   if (value == null) return C.muted;
   const n = Number(value);
-  if (field === "unsoldRate") return n > UNSOLD_WARN_THRESHOLD ? C.red : n <= UNSOLD_SAFE_THRESHOLD ? C.green : C.text;
   if (field === "subwayDist") return n <= 500 ? C.green : n <= 1000 ? C.blue : C.text;
   if (field === "popGrowth") return n > 0 ? C.green : n < 0 ? C.red : C.text;
   if (field === "dataReliability") return n >= 80 ? C.green : n >= 50 ? C.amber : C.red;
@@ -36,7 +32,7 @@ export function dataValueColor(field: string, value: unknown): string {
 
 // 종합 탭 — 단지 기본정보 1섹션.
 // ⚠️ 종합탭 핵심지표(DetailModal)와 중복되는 4필드 제외 (세션 408 적대검증 overview-tab-fit):
-//   unsoldRate("미분양률")·completion("입주")·dong(지역행)·roadAddress(헤더) — 핵심지표/헤더에 이미 노출.
+//   completion("입주")·dong(지역행)·roadAddress(헤더) — 핵심지표/헤더에 이미 노출 · unsoldRate 는 손님 화면에서 뺐다(👤 12-31).
 //   보강정보(units·builder·heating 등)만 남겨 "핵심지표가 안 보여주는 단지 상세"로 정직 분리.
 // ⚠️ 세션 505 에 4필드 추가 제외 — 같은 탭 위쪽이 이미 말하는 값이라 두 번 읽히던 것:
 //   pp·avgMaintenanceCost(편차 스트립 1·7번째 줄) · address·district(헤더 주소줄).

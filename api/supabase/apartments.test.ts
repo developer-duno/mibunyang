@@ -227,7 +227,7 @@ describe('sanitize (null → 기본값)', () => {
 
   // 세션 446: 무력화 대상은 unsoldRate(률)뿐. unsold(세대수)는 raw 보존 (collect-data·VIEW 와 동일).
   it('unsoldRate > 100%이면 unsoldRate만 null, unsold(세대수)는 raw 보존', async () => {
-    const row = { id: 1, name: 'Test', region: '경기', units: 100, unsold: 200, unsoldRate: 200 };
+    const row = { id: 1, name: 'Test', region: '경기', units: 100, unsold: 200, unsoldRate: 200, unsoldSource: 'applyhome' };
     mockQuery.range.mockResolvedValue({ data: [row], error: null, count: 1 });
     const res = makeRes();
     await handler(makeReq(), res);
@@ -240,7 +240,7 @@ describe('sanitize (null → 기본값)', () => {
   //   unsoldRate(130%)는 무력화(null)되지만 unsold(39 세대)는 raw 보존 → '미분양만 보기'에서
   //   사라지거나 '입주완료' 둔갑하던 잠복 P1 차단 (세션445 AptCard moveInDone 함정과 동형).
   it('회차 폭발 단지도 unsold(세대수)는 raw 보존 (입주완료 둔갑·미분양만보기 누락 방지)', async () => {
-    const row = { id: 1, name: 'Test', region: '경기', units: 17, unsold: 39, unsoldRate: 130 };
+    const row = { id: 1, name: 'Test', region: '경기', units: 17, unsold: 39, unsoldRate: 130, unsoldSource: 'applyhome' };
     mockQuery.range.mockResolvedValue({ data: [row], error: null, count: 1 });
     const res = makeRes();
     await handler(makeReq(), res);
@@ -251,11 +251,20 @@ describe('sanitize (null → 기본값)', () => {
 
   // 세션 445: 100% 이하는 그대로 (?? 50 폴백 제거 — raw 값 정직 통과). 100 정확히는 유지.
   it('unsoldRate 100 이하는 그대로 통과한다 (?? 50 폴백 제거)', async () => {
-    const row = { id: 1, name: 'Test', region: '경기', units: 100, unsold: 30, unsoldRate: 30 };
+    const row = { id: 1, name: 'Test', region: '경기', units: 100, unsold: 30, unsoldRate: 30, unsoldSource: 'applyhome' };
     mockQuery.range.mockResolvedValue({ data: [row], error: null, count: 1 });
     const res = makeRes();
     await handler(makeReq(), res);
     expect(res.json.mock.calls[0][0].data[0].unsoldRate).toBe(30);
+  });
+
+  // 세션719(👤 12-31): 통계청 비례배분 추정은 API 응답에서도 지운다.
+  it('추정한 미분양(kosis)은 수·률·출처를 비워서 내보낸다', async () => {
+    const row = { id: 1, name: 'Test', region: '경기', units: 100, unsold: 39, unsoldRate: 39, unsoldSource: 'kosis' };
+    mockQuery.range.mockResolvedValue({ data: [row], error: null, count: 1 });
+    const res = makeRes();
+    await handler(makeReq(), res);
+    expect(res.json.mock.calls[0][0].data[0]).toMatchObject({ unsold: null, unsoldRate: null, unsoldSource: null });
   });
 
   // 세션 445: units>1 인데 raw unsoldRate 가 null 이면 null 유지 (예전엔 50 으로 채웠음 → 점수 임의 등급).

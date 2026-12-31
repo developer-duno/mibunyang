@@ -2,7 +2,7 @@ import { memo, useMemo } from "react";
 import { C, F } from "@/theme";
 import { HelpHint } from "./HelpHint";
 import { DeviationRow, ROW_HEIGHT } from "./DeviationRow";
-import { computeDeviation, estimatedDeviation, resolveDeviationInput, withMissingText } from "@/lib/deviation";
+import { computeDeviation } from "@/lib/deviation";
 import type { DeviationFieldSpec } from "@/constants/deviationFields";
 import type { RegionalStats } from "@/scoring/regionalStats";
 import type { Apt } from "@/types/scoring";
@@ -21,7 +21,7 @@ export function stripHeight(rowCount: number): number {
 // 대조군(`regionalStats.ts:90`)은 `region` 하나로만 묶어 오피스텔·재건축이 섞여 있으므로
 // "아파트"는 그 모집단을 잘못 부르는 이름이다. 나중에 버킷을 유형별로 가르기로 결정하면
 // 이 세 자리를 **함께** 고쳐야 한다(모집단 서술을 하드코딩한 자리가 여기까지 셋).
-// 세션652(사장님 결정 ② 값 그대로): 옛 첫 문장 "오른쪽으로 길수록 이 단지가 유리해요"를 버렸다 — 지금 8줄은
+// 세션652(사장님 결정 ② 값 그대로): 옛 첫 문장 "오른쪽으로 길수록 이 단지가 유리해요"를 버렸다 — 지금 7줄은
 //   모두 "오른쪽일수록 값이 큼"이다(`neutral` 줄은 백분위 그대로, 남은 판정 줄 주차·전용률은 높을수록 좋은 줄).
 const HELP_TEXT =
   "막대가 가운데 세로선에서 오른쪽으로 길수록 이 단지 값이 크고, 왼쪽으로 길수록 작아요. " +
@@ -103,15 +103,9 @@ export const DeviationStrip = memo(function DeviationStrip({
     () =>
       fields
         .map((spec) => {
-          // 세션576 D5-b: 값이 비었으면 spec.fallback 의 추정치를 쓴다(점수 탭과 같은 숫자).
           //   필드명으로 분기하지 않는다 — 이 컴포넌트는 어느 필드인지 모른 채 그린다(G2 주석과 같은 원칙).
-          //   추정치는 지역 분포와 견주지 않는다 — 추정 오차가 분포 폭보다 커서 막대 위치가 소음이다.
-          const input = resolveDeviationInput(spec, raw);
-          // 세션689: 값이 빈 줄은 spec.missingText 가 아는 사실(미분양 「비공개」)로 끝 글자만 바꾼다.
-          const dev = input.estimated
-            ? estimatedDeviation(spec, input.value)
-            : withMissingText(spec, raw, computeDeviation(spec, input.value, region, regionStats));
-          return { spec, input, dev };
+          const dev = computeDeviation(spec, raw[spec.field], region, regionStats);
+          return { spec, dev };
         })
         // 세션651: 값이 없으면 줄을 안 그리는 필드(`hideWhenMissing` — 같은 단지 전세가율)는 "미수집" 대신 뺀다.
         .filter(({ spec, dev }) => !(spec.hideWhenMissing && dev.state === "missing")),
@@ -138,13 +132,12 @@ export const DeviationStrip = memo(function DeviationStrip({
         </div>
       )}
       <div style={S.rows}>
-        {rows.map(({ spec, input, dev }) => (
+        {rows.map(({ spec, dev }) => (
           <DeviationRow
             key={spec.field}
             spec={spec}
             dev={dev}
-            value={input.value}
-            estimated={input.estimated}
+            value={raw[spec.field]}
             regionLabel={regionLabel}
             compact={compact}
           />

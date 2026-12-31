@@ -35,12 +35,21 @@ describe("FieldTable — 빈 값 회색 이탤릭 처리 (A3)", () => {
   });
 
   it("옛 토큰('—')도 그대로 미수집 처리 (회귀 제로)", () => {
-    // unsold.fmt(null) = "—"
+    // floors.fmt(null) = "—"
+    const { container } = render(
+      <FieldTable apt={apt({ floors: null })} fields={["floors"]} title="개요" color={C.text} />
+    );
+    const el = valueEl(container, "floors");
+    expect(el.textContent).toBe("—");
+    expect(el.style.fontStyle).toBe("italic");
+  });
+
+  it("미분양 수를 모르면 「미수집」 회색 이탤릭 (세션719)", () => {
     const { container } = render(
       <FieldTable apt={apt({ unsold: null })} fields={["unsold"]} title="개요" color={C.text} />
     );
     const el = valueEl(container, "unsold");
-    expect(el.textContent).toBe("—");
+    expect(el.textContent).toBe("미수집");
     expect(el.style.fontStyle).toBe("italic");
   });
 

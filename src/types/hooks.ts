@@ -134,6 +134,8 @@ export interface UseDataPipelineReturn {
     regionCounts: Record<string, number>;
     guCounts: Record<string, number>;
     moveInCounts: Record<string, number>;
+    /** 입주 상태를 모르는 단지까지 센 수 — 「전체 (N)」 */
+    moveInTotal: number;
     tierCounts: Record<string, number>;
   } | null;
   dataFreshnessText: string | null;

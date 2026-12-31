@@ -63,7 +63,7 @@ const hasDevValue = (info?: string): info is string => !!info && info !== "없�
  * subContext.ts 가 맡는다"가 이 파일에 요구하는 책임) — 다른 소비처가 생기거나 그 방어선이
  * 바뀌어도 이 파일 혼자서 거짓을 안 만든다.
  */
-const hasInfoValue = (info?: string): info is string => !!info && info !== "정보 없음";
+const hasInfoValue = (info?: string): info is string => !!info && info !== "정보 없음" && info !== "미수집";
 
 /**
  * 혐오시설 `info`("장례식장,고압선,공장")에서 **점수를 깎는 시설만** 센다.
@@ -241,7 +241,7 @@ export const SUB_CONTEXT: Record<Category, Record<string, SubInterpret>> = {
       benchmark: "1,000세대+ 대단지",
     },
     주차: {
-      // ⚠️ `_noParking`(폴백도 못 쓴 경우) 이면 엔진이 parkingRatio 를 0.5로 채워 넣어
+      // ⚠️ `_noParking` 이면 엔진이 parkingRatio 를 0.5로 채워 넣어
       //    PARKING_LOW_SCORE(5점, 최저 구간)를 만든다 — "정보 없음"인데 "주차 부족"이라 단정하던 자리.
       interpret: (sc, info) =>
         !hasInfoValue(info) ? "주차 정보 미수집" : sc >= 12 ? "주차 여유" : sc >= 8 ? "주차 보통" : "주차 부족",
@@ -296,7 +296,8 @@ export const SUB_CONTEXT: Record<Category, Record<string, SubInterpret>> = {
       benchmark: "판상형 4Bay 최적",
     },
     내진: {
-      interpret: (sc) => (sc >= 5 ? "내진설계 적용" : "내진설계 미적용"),
+      interpret: (sc, info) =>
+        !hasInfoValue(info) ? "내진 정보 미수집" : sc >= 5 ? "내진설계 적용" : "내진설계 미적용",
       benchmark: "적용 필수",
     },
     // 이 축은 `apt.maxFloor` 하나만 읽는다 — 조망은 입지 자연환경 축이 별도 필드(VIEW_SCORES)로 잰다.

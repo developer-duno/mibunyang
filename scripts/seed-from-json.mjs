@@ -56,7 +56,7 @@ async function main() {
       lng: d.lng || null,
       builder: d.builder || null,
       units: d.units ?? 0,
-      unsold: d.unsold ?? 0,
+      unsold: d.unsold ?? null,
       unsold_rate: (d.units ?? 0) <= 1 ? null : (d.unsoldRate ?? null),
       completion: d.completion || null,
       updated_at: now,
