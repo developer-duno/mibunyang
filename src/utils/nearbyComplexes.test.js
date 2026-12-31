@@ -105,6 +105,12 @@ describe("인근 단지 칩 — 명단 등재·수 비공개 (세션689)", () =>
       "미분양 0 (대구시 2026-09 명단 미등재)"
     );
   });
+  it("청약홈 수는 「추가 모집 …」 한 줄 · 명단 수와 청약홈 0 은 지금 그대로", () => {
+    const a = { unsoldSource: "applyhome", unsoldNoticeAsOf: "2026-09-22" };
+    expect(nearbyUnsoldText(187, a)).toBe("추가 모집 187세대 · 청약홈 2026년 9월 공고");
+    expect(nearbyUnsoldText(0, a)).toBe("분양 완료");
+    expect(nearbyUnsoldText(25, { unsoldSource: "govlist" })).toBe("미분양 25세대");
+  });
   it("칸이 없거나 false·govlist 아님이면 지금 그대로(남음·분양 완료·모름)", () => {
     for (const a of [undefined, {}, { unsoldListedHidden: false, unsoldSource: "kosis" }]) {
       expect(nearbyUnsoldText(29, a)).toBe("미분양 29세대");

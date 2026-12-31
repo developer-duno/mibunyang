@@ -14,6 +14,7 @@ import {
   regionHubPath,
   fmtPriceNode,
   fmtMoveInNode,
+  hubAptLine,
   hubUnsoldText,
   hubUnitsText,
   hubAptOrder,
@@ -463,6 +464,13 @@ describe("허브 — 명단 등재·수 비공개 (세션689)", () => {
     const z = { ...HID, unsold: 0, unsoldListedHidden: false };
     expect(hubUnsoldText(0, z)).toBe(`미분양 ${fmt(0, z)}`);
     expect(hubUnsoldText(0, z)).toBe("미분양 0 (대구시 2026-09 명단 미등재)");
+  });
+  it("청약홈 수는 「추가 모집 …」 한 줄(단지 줄까지) · 명단 수와 청약홈 0 은 지금 그대로", () => {
+    const a = { id: "ah-1", name: "가", unsold: 187, unsoldSource: "applyhome", unsoldNoticeAsOf: "2026-09-22", units: 638 };
+    expect(hubUnsoldText(187, a)).toBe("추가 모집 187세대 · 청약홈 2026년 9월 공고");
+    expect(hubAptLine(a)).toContain(" · 추가 모집 187세대 · 청약홈 2026년 9월 공고 / 총 638세대 · ");
+    expect(hubUnsoldText(0, { ...a, unsold: 0 })).toBe("미분양 0 (분양 완료)");
+    expect(hubUnsoldText(25, { unsoldSource: "govlist" })).toBe("미분양 25세대");
   });
   it("칸이 없거나 false 면 지금 그대로(남음·0·모름)", () => {
     for (const a of [undefined, {}, { unsoldListedHidden: false, unsoldSource: "kosis" }]) {

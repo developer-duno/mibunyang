@@ -2,14 +2,16 @@
 /**
  * 화면 자료를 구울 때 미분양 칸을 「사실」만 남기고 근거 칸을 붙인다 (세션719). 규칙은 `src/utils/unsoldFacts.mjs`.
  * 붙이는 칸: `unsoldRecord`(첫 목록 근거) · `reofferYear`(마지막 다시 모집의 해) · `guUnsold`·`guUnsoldPlace`·`guUnsoldMonth`(시군구 공식 합계와
- * 그 합계가 가리키는 곳 이름·기준월) · `sidoUnsold`(시도 공식 합계 — 홈 막대) · `unsoldEstimated`(추정이라 지운 단지에만 true — 관리자 점수표).
+ * 그 합계가 가리키는 곳 이름·기준월) · `unsoldNoticeAsOf`(청약홈 수를 만든 공고일) · `sidoUnsold`(시도 공식 합계 — 홈 막대) · `unsoldEstimated`(추정이라 지운 단지에만 true — 관리자 점수표).
  */
 import {
   hideEstimatedUnsold,
+  kstDate,
   latestReofferById,
   reofferYearOf,
   unsoldRecordOf,
 } from "../src/utils/unsoldFacts.mjs";
+import { selectAll } from "./collectors/_shared.mjs";
 
 /**
  * @typedef {Record<string, any>} Row
@@ -79,16 +81,59 @@ function guOfficialUnsold(official, a) {
 }
 
 /**
+ * 청약홈 공고일의 재료 — VIEW 에 없어 `apartments` 에서 따로 읽는다(읽기만).
+ * 못 읽거나 덜 읽어도 굽기를 멈추지 않는다: 까닭을 warn 으로 남기고 빈 배열 → 글자가 달 없이 「청약홈 공고」로 나간다.
+ * @param {any} supabase @param {number} minRows 이미 센 `apartments` 행 수 @param {(msg: string) => void} warn
+ * @returns {Promise<Row[]>}
+ */
+export async function loadNoticeRows(supabase, minRows, warn) {
+  try {
+    /** @type {Row[]} */
+    const rows = await selectAll(
+      (s) => s.from("apartments").select("id,complex_key,unsold_source,unsold,unsold_as_of"), supabase, "id",
+    );
+    if (rows.length < minRows) throw new Error(`일부만 읽음 ${rows.length}/${minRows}행`);
+    return rows;
+  } catch (err) {
+    warn(`청약홈 공고일을 못 읽음 — 달 없이 「청약홈 공고」로 굽는다: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
+}
+
+/**
+ * 카드의 청약홈 수를 만든 공고일을 찾는 함수 — 같은 묶음에서 출처가 청약홈이고 수가 같은 행들 가운데 **가장 새 공고일**.
+ * 굽는 날(한국 날짜)보다 뒤인 날짜와 빈 날짜는 읽지 않고, 남는 것이 없으면 null. 그집얼마(`mb_bundle_units.py`)와 같은 규칙이라야
+ * 두 사이트의 달이 갈리지 않는다. 묶음 열쇠는 VIEW 와 같다(`COALESCE(complex_key, id)`).
+ * @param {Row[]} rows loadNoticeRows 결과 @param {Date} now @returns {(card: Row) => string | null}
+ */
+function noticeAsOfFinder(rows, now) {
+  const today = kstDate(now);
+  const keyOf = (/** @type {unknown} */ bundle, /** @type {unknown} */ n) => `${Number(n)}|${bundle}`;
+  /** @type {Map<string, string>} */
+  const newest = new Map();
+  for (const r of rows) {
+    if (r.unsold_source !== "applyhome" || !r.unsold_as_of || r.unsold_as_of > today) continue;
+    const key = keyOf(r.complex_key ?? r.id, r.unsold);
+    if (r.unsold_as_of > (newest.get(key) ?? "")) newest.set(key, r.unsold_as_of);
+  }
+  return (card) => {
+    if (card.unsoldSource !== "applyhome" || !(card.unsold > 0)) return null;
+    return newest.get(keyOf(card.complexKey ?? card.id, card.unsold)) ?? null;
+  };
+}
+
+/**
  * @param {Row[]} apartments VIEW `apartments_flat` 카드(임대형 뺀 뒤)
- * @param {{ events: ReofferEvent[], regions: Row[], guUnsoldMonth: string | null, now: Date }} src
+ * @param {{ events: ReofferEvent[], regions: Row[], guUnsoldMonth: string | null, noticeRows: Row[], now: Date }} src
  * @returns {Row[]} 새 배열(입력은 안 바꾼다)
  */
-export function attachUnsoldFacts(apartments, { events, regions, guUnsoldMonth, now }) {
+export function attachUnsoldFacts(apartments, { events, regions, guUnsoldMonth, noticeRows, now }) {
   // 빈 표로 구우면 첫 목록·구 합계가 조용히 비어 나간다
   if (events.length === 0) throw new Error("applyhome_events 0행 — 다시 모집 기록 없이 굽지 않는다");
   if (regions.length === 0) throw new Error("regions 0행 — 구 합계 없이 굽지 않는다");
   const byId = latestReofferById(events);
   const official = latestOfficialUnsold(regions);
+  const noticeAsOf = noticeAsOfFinder(noticeRows, now);
   return apartments.map((raw) => {
     const a = hideEstimatedUnsold(raw);
     const gu = guOfficialUnsold(official, a);
@@ -101,6 +146,7 @@ export function attachUnsoldFacts(apartments, { events, regions, guUnsoldMonth, 
       guUnsoldPlace: gu?.place ?? null,
       guUnsoldMonth: gu ? guUnsoldMonth : null,
       sidoUnsold: official.get(`${a.region}|`) ?? null,
+      unsoldNoticeAsOf: noticeAsOf(a),
     };
   });
 }

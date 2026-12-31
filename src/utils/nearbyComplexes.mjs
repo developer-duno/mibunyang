@@ -10,7 +10,7 @@
 // - 거리 = 직선(하버사인, 지구 반지름 6,371km). 글자는 distanceText.
 // - 허브를 만드는지는 정적 생성기(buildRegionPages)와 같은 판정: 시도 17종 안 · 구 이름이 폴더로 쓸 수 있는 꼴.
 
-import { inUnsoldList } from "./unsoldFacts.mjs";
+import { inUnsoldList, unsoldLine } from "./unsoldFacts.mjs";
 import { UNSOLD_STATE_LABEL, unsoldListSource, unsoldStateOf } from "./unsoldState.mjs";
 
 /** 칩 최대 개수 (결정 41) */
@@ -74,7 +74,7 @@ export function distanceText(d, shared = false) {
 }
 
 /**
- * 미분양 글자 — 남음 `미분양 29세대` · 0 `분양 완료` · 모름 빈 글자(조각째 뺀다 · 세션719 · 허브 hubUnsoldText 와 같은 말).
+ * 미분양 글자 — 남음 `미분양 29세대`(청약홈 수는 `추가 모집 …` — `unsoldLine`) · 0 `분양 완료` · 모름 빈 글자(조각째 뺀다 · 세션719 · 허브 hubUnsoldText 와 같은 말).
  * 세션689 PR-3: 지자체 명단 등재·수 비공개 → `미분양 비공개 (대구시 2026년 9월말 명단)`, 명단 출처 0 →
  *   `미분양 0 (… 명단 미등재)` — 허브 줄과 같은 문구표 `UNSOLD_STATE_LABEL`(unsoldState.mjs) 의 hub 글자.
  *   단지 행 `a` 가 없거나 명단 칸이 없으면 옛 그대로.
@@ -85,7 +85,7 @@ export function nearbyUnsoldText(v, a) {
   if (st === "hidden" || st === "listedZero") return UNSOLD_STATE_LABEL[st].hub(unsoldListSource(a));
   if (v == null) return UNSOLD_STATE_LABEL.unknown.hub(unsoldListSource(a));
   const n = Number(v);
-  if (n > 0) return `미분양 ${n.toLocaleString("ko-KR")}세대`;
+  if (n > 0) return unsoldLine({ ...a, unsold: v }) ?? `미분양 ${n.toLocaleString("ko-KR")}세대`;
   if (n === 0) return "분양 완료";
   return UNSOLD_STATE_LABEL.unknown.hub(unsoldListSource(a));
 }

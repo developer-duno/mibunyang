@@ -4,10 +4,10 @@
  *
  * 통계청 시군구 합계를 세대수 비율로 나눈 수(출처 `kosis`)는 그 단지의 미분양 수가 아니다. DB·VIEW·수집기는 그대로 두고,
  * 화면 자료를 굽는 길목(`scripts/collect-data.mjs`·`scripts/compute-scores.mjs`·`api/supabase/apartments.ts`)이
- * 이 파일의 `hideEstimatedUnsold` 로 거른다. 화면은 거른 자료와 굽기가 붙인 칸(`unsoldRecord`·`reofferYear`·`guUnsold`·`guUnsoldPlace`·`guUnsoldMonth`·`sidoUnsold`)만 읽는다.
+ * 이 파일의 `hideEstimatedUnsold` 로 거른다. 화면은 거른 자료와 굽기가 붙인 칸(`unsoldRecord`·`reofferYear`·`guUnsold`·`guUnsoldPlace`·`guUnsoldMonth`·`sidoUnsold`·`unsoldNoticeAsOf`)만 읽는다.
  * node 스크립트와 화면(.ts·.tsx)이 같이 읽어 `.mjs` 다(`unsoldState.mjs` 와 같은 자리).
  */
-import { countsAsUnsold, isUnsoldListedHidden } from "./unsoldState.mjs";
+import { countsAsUnsold, isUnsoldListedHidden, unsoldFieldLabel, unsoldName } from "./unsoldState.mjs";
 
 /**
  * @typedef {Record<string, any>} Apt
@@ -53,8 +53,18 @@ export function knownUnsoldCount(apt) {
   return a.unsold == null || isUnsoldListedHidden(a) ? null : Number(a.unsold);
 }
 
+/**
+ * 확인된 수 한 줄 — 「추가 모집 187세대 · 청약홈 2026년 9월 공고」 · 명단 수는 「미분양 25세대」.
+ * 0·모름·비공개·추정한 수는 null(부르는 곳이 자기 글자를 낸다). 단지 정적 장·지역 허브·가까운 단지가 같이 쓴다.
+ * @param {Apt} apt @returns {string | null}
+ */
+export function unsoldLine(apt) {
+  const n = knownUnsoldCount(apt);
+  return n ? `${unsoldName(apt)} ${unsoldFieldLabel(n, apt)}` : null;
+}
+
 /** 그 시각의 한국 날짜 `YYYY-MM-DD`. @param {Date} t */
-function kstDate(t) {
+export function kstDate(t) {
   return new Date(t.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
 }
 

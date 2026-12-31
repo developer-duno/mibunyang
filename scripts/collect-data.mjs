@@ -10,7 +10,7 @@ import { REGION_MAP, VALID_REGIONS, BUILDER_ALIASES, resolveBuilderForWrite as r
 import { buildListData, buildDetailBuckets, detailBucketName } from "./static-outputs.mjs";
 import { excludeLeaseUnits } from "../src/constants/leaseTypes.mjs";
 import { evaluateCountGuard } from "./_count-guard.mjs";
-import { attachUnsoldFacts, confirmGuUnsoldMonth } from "./_unsold-facts-bake.mjs";
+import { attachUnsoldFacts, confirmGuUnsoldMonth, loadNoticeRows } from "./_unsold-facts-bake.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
@@ -1223,14 +1223,17 @@ export async function supabaseOnlyMode() {
   }
   const { month: guUnsoldMonth, agree, total } = confirmGuUnsoldMonth(apartments, history);
   log(`  구 합계 기준월 ${guUnsoldMonth ?? "확인 못 함(화면에서 달을 뺀다)"} — 추정 카드 ${total}장 중 ${agree}장이 그 달 시계열과 같음 (${history.length}행)`);
+  const noticeRows = await loadNoticeRows(supabase, createdRows.length, (msg) => console.warn(`[collect:supabase-only] ⚠ ${msg}`));
   /** @type {Array<Record<string, any>>} */
   let output;
   try {
-    output = attachUnsoldFacts(apartments, { events, regions, guUnsoldMonth, now });
+    output = attachUnsoldFacts(apartments, { events, regions, guUnsoldMonth, noticeRows, now });
   } catch (err) {
     logError("supabase-only", err instanceof Error ? err.message : String(err));
     process.exit(1);
   }
+  const recruit = output.filter((a) => a.unsoldSource === "applyhome" && a.unsold > 0);
+  log(`  청약홈 수 ${recruit.length}장 중 공고일을 아는 것 ${recruit.filter((a) => a.unsoldNoticeAsOf != null).length}장`);
   log(`  미분양 기록 ${output.filter((a) => a.unsoldRecord != null).length}장 · 추정이라 지운 수 ${apartments.filter((a, i) => a.unsold != null && output[i].unsold == null).length}장 (다시 모집 ${events.length}행 · 지역 ${regions.length}행)`);
 
   // JSON 출력

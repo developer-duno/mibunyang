@@ -9,9 +9,10 @@ import {
   knownUnsoldCount,
   latestReofferById,
   reofferYearOf,
+  unsoldLine,
   unsoldRecordOf,
 } from "./unsoldFacts.mjs";
-import { unsoldFieldLabel } from "./unsoldState.mjs";
+import { unsoldFieldLabel, unsoldName, unsoldNoticeText } from "./unsoldState.mjs";
 
 /** 한국 시각으로 적은 순간. @param {string} s */
 const kst = (s) => new Date(`${s}+09:00`);
@@ -68,9 +69,51 @@ describe("knownUnsoldCount — 줄을 세워도 되는 수", () => {
   });
 
   it("1 이상이면 상세 「미분양 세대」 글자와 같은 수다", () => {
-    const apt = { unsold: 1187, unsoldSource: "applyhome" };
+    const apt = { unsold: 1187, unsoldSource: "govlist" };
     expect(unsoldFieldLabel(apt.unsold, apt)).toBe("1,187세대");
     expect(knownUnsoldCount(apt)).toBe(1187);
+  });
+});
+
+// 👤 12-31 결정 ⑨ — 그집얼마(naver-estate-web #1004 `mb-unsold-label.ts`)와 글자까지 같아야 한다
+describe("청약홈 수의 글자 — 이름 · 출처 · 한 줄", () => {
+  const recruit = { unsold: 187, unsoldSource: "applyhome", unsoldNoticeAsOf: "2026-09-22" };
+
+  it("공고 달을 알면 적고(앞 0 없이), 모르거나 꼴이 깨졌으면 달만 뺀다", () => {
+    expect(unsoldName(recruit)).toBe("추가 모집");
+    expect(unsoldNoticeText(recruit)).toBe("청약홈 2026년 9월 공고");
+    expect(unsoldLine(recruit)).toBe("추가 모집 187세대 · 청약홈 2026년 9월 공고");
+    expect(unsoldLine({ ...recruit, unsoldNoticeAsOf: "2026-12-01" })).toBe(
+      "추가 모집 187세대 · 청약홈 2026년 12월 공고"
+    );
+    for (const bad of [null, undefined, "", "2026-13-01", "202609"])
+      expect(unsoldLine({ ...recruit, unsoldNoticeAsOf: bad })).toBe("추가 모집 187세대 · 청약홈 공고");
+  });
+
+  it("천 단위 쉼표 · 상세 값은 이름 없이 같은 글자", () => {
+    const big = { ...recruit, unsold: 1187 };
+    expect(unsoldLine(big)).toBe("추가 모집 1,187세대 · 청약홈 2026년 9월 공고");
+    expect(unsoldFieldLabel(1187, big)).toBe("1,187세대 · 청약홈 2026년 9월 공고");
+  });
+
+  it("시도 명단 수는 지금 글자 그대로 — 공고일이 섞여 와도 읽지 않는다", () => {
+    const listed = { unsold: 25, unsoldSource: "govlist", unsoldNoticeAsOf: "2026-09-22" };
+    expect(unsoldName(listed)).toBe("미분양");
+    expect(unsoldNoticeText(listed)).toBeNull();
+    expect(unsoldLine(listed)).toBe("미분양 25세대");
+    expect(unsoldFieldLabel(25, listed)).toBe("25세대");
+  });
+
+  it.each([
+    ["청약홈 0", { unsold: 0, unsoldSource: "applyhome" }],
+    ["모름", { unsold: null, unsoldSource: null }],
+    ["추정", { unsold: 900, unsoldSource: "kosis" }],
+    ["출처를 모르는 수", { unsold: 12 }],
+    ["명단 비공개", { unsold: null, unsoldSource: "govlist", unsoldListedHidden: true }],
+  ])("%s — 한 줄도 출처도 없다", (_name, apt) => {
+    expect(unsoldLine(apt)).toBeNull();
+    expect(unsoldNoticeText(apt)).toBeNull();
+    expect(unsoldName(apt)).toBe("미분양");
   });
 });
 

@@ -789,8 +789,8 @@ describe("supabaseOnlyMode", () => {
 
     expect(flat.fromMock).toHaveBeenCalledWith("apartments");
     expect(flat.aptSelects).toHaveBeenCalledWith("id,created_at");
-    // 고유키 커서(id) — 1,565행이라 2페이지
-    expect(flat.aptCalls.orders).toEqual([["id", { ascending: true }], ["id", { ascending: true }]]);
+    // 고유키 커서(id) — 1,567행이라 2페이지 × 읽기 둘(들어온 날짜 · 청약홈 공고일)
+    expect(flat.aptCalls.orders).toEqual(Array(4).fill(["id", { ascending: true }]));
 
     /** @param {string} suffix */
     const bodyOf = (suffix) => JSON.parse(writeFileSpy.mock.calls.find((c) => String(c[0]).endsWith(suffix))?.[1] ?? "null");
@@ -837,6 +837,38 @@ describe("supabaseOnlyMode", () => {
     expect(list[1]).toMatchObject({ unsold: 72, unsoldRate: 5, unsoldSource: "applyhome", unsoldRecord: "fact" });
     expect(flat.gtes).toEqual([["base_month", expect.stringMatching(/^20\d{4}$/)], ["base_month", expect.stringMatching(/^20\d{4}$/)]]);
     expect(flat.countGtes).toEqual([flat.gtes[0]]); // 행 수도 같은 조건으로 센다
+  });
+
+  it.each([
+    ["읽었으면 공고일을 싣고", false, "2026-09-22"],
+    ["못 읽었으면 경고 한 줄 뒤 null 로", true, null],
+  ])("청약홈 공고일을 %s 굽는다 — 목록에 남아 카드·상세까지 간다", async (_name, fail, expected) => {
+    process.env.SUPABASE_URL = "https://test.supabase.co";
+    process.env.SUPABASE_ANON_KEY = "test-anon";
+    const mockRows = Array.from({ length: 1565 }, (_, i) => ({
+      id: `ah-${i}`, name: `단지${i}`, region: "서울", complexKey: `K${i}`, unsold: 187, unsoldSource: "applyhome",
+    }));
+    const aptRows = mockRows.map((r) => ({
+      id: r.id, created_at: "2026-01-01T00:00:00+00:00", complex_key: r.complexKey,
+      unsold_source: "applyhome", unsold: 187, unsold_as_of: "2026-09-22",
+    }));
+    const flat = makeFlatClient(mockRows, aptRows);
+    if (fail) {
+      const read = /** @type {any} */ (flat.aptSelects.getMockImplementation());
+      flat.aptSelects.mockImplementation((cols, opts) => {
+        if (cols.includes("unsold_as_of")) throw new Error("permission denied");
+        return read(cols, opts);
+      });
+    }
+    mockCreateClient.mockReturnValue(flat.client);
+    const warns = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await supabaseOnlyMode();
+
+    const call = writeFileSpy.mock.calls.find((c) => String(c[0]).endsWith("apartments-list.json"));
+    const list = JSON.parse(call[1]).data;
+    expect(list[0]).toMatchObject({ unsold: 187, unsoldNoticeAsOf: expected });
+    expect(warns.mock.calls.flat().filter((m) => String(m).includes("공고일을 못 읽음"))).toHaveLength(fail ? 1 : 0);
   });
 
   it.each(["applyhome_events", "regions"])("세션719: %s 가 0행이면 아무 파일도 쓰지 않고 exit 1", async (table) => {

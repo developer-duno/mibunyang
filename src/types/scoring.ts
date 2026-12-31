@@ -138,6 +138,8 @@ export interface Apt {
   unsoldListedHidden?: boolean | null;
   /** 명단 기준월 말일(YYYY-MM-DD · 이긴 행이 govlist 일 때만) */
   unsoldListedAsOf?: string | null;
+  /** 청약홈 수를 만든 공고일(YYYY-MM-DD · 굽기가 붙인다) — 청약홈 수가 아니거나 공고일을 모르면 null */
+  unsoldNoticeAsOf?: string | null;
   // 세션719 — 굽기(scripts/_unsold-facts-bake.mjs)가 붙이는 칸. 그 전에 구운 JSON 에는 없다(undefined).
   /** 첫 목록에 드는 근거 — 판정은 src/utils/unsoldFacts.mjs `inUnsoldList` */
   unsoldRecord?: "fact" | "reoffer" | "naver" | null;

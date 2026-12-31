@@ -28,10 +28,10 @@ export const SORTERS: Record<SortKey, (_a: ScoredApt, _b: ScoredApt) => number> 
   benefit: (a, b) => Number(b.res.cats.benefit?.totalWon ?? 0) - Number(a.res.cats.benefit?.totalWon ?? 0),
   newest: (a, b) => String(b.apt.updatedAt ?? "").localeCompare(String(a.apt.updatedAt ?? "")),
   // 미분양 많은 순 — 기준은 비율이 아니라 확인된 세대수(👤 12-31). 열쇠 이름은 옛것이다: 저장된 설정·주소(?sort=)와 맞물려 그대로 둔다.
-  // 수를 모르는 단지(null)는 -1 로 0세대보다도 뒤, 동률은 종합점수 tie-break
+  // 수가 1 이상인 단지만 앞에 세우고, 0세대와 모름은 같은 줄로 그 뒤(종합점수 순). 수가 같아도 종합점수 tie-break
   unsoldRate: (a, b) => {
-    const ca = knownUnsoldCount(a.apt) ?? -1,
-      cb = knownUnsoldCount(b.apt) ?? -1;
+    const ca = knownUnsoldCount(a.apt) || 0,
+      cb = knownUnsoldCount(b.apt) || 0;
     return ca === cb ? b.res.total - a.res.total : cb - ca;
   },
   // 대단지 순 (세대수 많은 순) — 인프라·관리비·환금성 선호, null=0 으로 미보유 단지 뒤로 (세션 423)

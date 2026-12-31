@@ -44,20 +44,20 @@ describe("SORTERS.price — 저가순 (미상은 맨 뒤)", () => {
 });
 
 // 👤 12-31 「미분양많은순」은 비율이 아니라 확인된 세대수로 — 열쇠 이름 unsoldRate 는 옛것 그대로다.
-describe("SORTERS.unsoldRate — 미분양 많은순 (수를 모르면 맨 뒤)", () => {
+describe("SORTERS.unsoldRate — 미분양 많은순 (수가 1 이상인 단지만 앞)", () => {
   const apt = (id: string, fields: Record<string, unknown>, total = 50): ScoredApt =>
     ({ apt: { id, ...fields }, res: { total } }) as unknown as ScoredApt;
   const ids = (items: ScoredApt[]) => [...items].sort(SORTERS.unsoldRate).map((x) => x.apt.id);
 
-  it("세대수 내림차순 — 187 > 14 > 0 > 모름, 비율은 보지 않는다", () => {
+  it("세대수 내림차순 — 187 > 14 > 그 밖, 비율은 보지 않는다", () => {
     const items = [
       apt("unknown", { unsold: null, unsoldRate: null }, 99),
       apt("zero", { unsold: 0, unsoldRate: 0, unsoldSource: "govlist" }, 10),
       apt("n14", { unsold: 14, unsoldRate: 90, unsoldSource: "govlist" }),
       apt("n187", { unsold: 187, unsoldRate: 5, unsoldSource: "applyhome" }),
     ];
-    expect(ids(items)).toEqual(["n187", "n14", "zero", "unknown"]);
-    expect(ids(items.reverse())).toEqual(["n187", "n14", "zero", "unknown"]);
+    expect(ids(items)).toEqual(["n187", "n14", "unknown", "zero"]);
+    expect(ids(items.reverse())).toEqual(["n187", "n14", "unknown", "zero"]);
   });
 
   it("추정한 수로는 줄을 세우지 않는다 — 수를 모르는 단지와 같은 줄에서 종합점수로 선다", () => {
@@ -70,13 +70,15 @@ describe("SORTERS.unsoldRate — 미분양 많은순 (수를 모르면 맨 뒤)"
     expect(ids(items)).toEqual(["one", "noSource", "unknown", "estimated"]);
   });
 
-  it("명단 비공개는 수를 모르는 단지와 같은 줄이다", () => {
+  it("0세대·명단 비공개·모름은 한 줄 — 그 안에서는 종합점수 순이다", () => {
     const items = [
       apt("hidden", { unsold: null, unsoldSource: "govlist", unsoldListedHidden: true }, 70),
+      apt("soldOut", { unsold: 0, unsoldSource: null }, 75),
       apt("unknown", { unsold: null }, 80),
-      apt("zero", { unsold: 0, unsoldSource: null }, 10),
+      apt("zero", { unsold: 0, unsoldSource: "govlist" }, 60),
+      apt("one", { unsold: 1, unsoldSource: "applyhome" }, 5),
     ];
-    expect(ids(items)).toEqual(["zero", "unknown", "hidden"]);
+    expect(ids(items)).toEqual(["one", "unknown", "soldOut", "hidden", "zero"]);
   });
 
   it("세대수가 같으면 종합점수가 높은 쪽이 앞", () => {

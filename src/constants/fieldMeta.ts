@@ -75,7 +75,7 @@ export const FIELD_META: Record<string, FieldMetaEntry> = {
     unit: "세대",
     // 세션689 PR-3: 지자체 명단 등재·수 비공개(VIEW unsoldListedHidden) → 「비공개 (대구시 2026년 9월말 명단)」,
     //   명단 출처 0 → 「0 (… 명단 미등재)」. 글자는 문구표 `UNSOLD_STATE_LABEL`(src/utils/unsoldState.mjs) 한 곳 —
-    //   카드 칩·정적 장·점수 detail 과 같은 말. 숫자 = N세대 · 0 = 「—」 · 모름 = 「미수집」(세션719).
+    //   카드 칩·정적 장·점수 detail 과 같은 말. 숫자 = N세대(청약홈 수면 뒤에 공고 달) · 0 = 「—」 · 모름 = 「미수집」(세션719).
     fmt: (v, apt) => unsoldFieldLabel(v, apt),
   },
   // 세션513: ① `resolveBuilder` 경유(표기 변형 68곳이 "기타"로 떨어지던 것 구제 — brands.ts 참조)

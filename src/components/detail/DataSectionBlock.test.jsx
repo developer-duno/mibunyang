@@ -226,12 +226,28 @@ describe("단지 기본정보 — 미분양 세대", () => {
   });
 
   it.each([
-    ["수를 앎", { unsold: 72 }, "72세대"],
+    ["명단 수", { unsold: 72, unsoldSource: "govlist" }, "미분양 세대72세대"],
+    ["청약홈 0", { unsold: 0, unsoldSource: "applyhome" }, "미분양 세대—"],
     ["완판", { unsold: 0 }, "—"],
     ["명단 비공개", { unsold: null, unsoldListedHidden: true, unsoldSource: "govlist", region: "대구" }, "비공개"],
   ])("%s — 구 합계 줄이 없다", (_name, o, text) => {
     expect(draw(o).textContent).toContain(text);
     expect(screen.queryByTestId("gu-unsold")).toBeNull();
+  });
+});
+
+// 👤 12-31 결정 ⑨ — 청약홈 수는 이름표도 「추가 모집」, 출처가 붙어 길어 가로 한 줄
+describe("단지 기본정보 — 청약홈 추가 모집 수", () => {
+  it.each([
+    ["2026-09-22", "187세대 · 청약홈 2026년 9월 공고"],
+    [undefined, "187세대 · 청약홈 공고"],
+  ])("공고일 %s", (unsoldNoticeAsOf, value) => {
+    const apt = /** @type {any} */ (makeApt({ unsold: 187, unsoldSource: "applyhome", unsoldNoticeAsOf }));
+    render(<DataSectionBlock section={/** @type {any} */ (find("단지 기본정보"))} apt={apt} defaultOpen />);
+    const row = screen.getByText("추가 모집 세대").parentElement;
+    expect(row?.textContent).toBe(`추가 모집 세대${value}`);
+    expect(row?.style.gridColumn).toBe("1 / -1");
+    expect(screen.queryByText("미분양 세대")).toBeNull();
   });
 });
 

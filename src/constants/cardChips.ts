@@ -6,8 +6,8 @@ import { BUILDER_DEBT_TIERS } from "@/constants/scoringTiers";
 // 번들 비용 0: `scoreLocation` 이 이미 이 파일을 쓰고, 카드는 그 스코어링을 이미 로드한다.
 import { NOXIOUS_PENALTY, consortiumRep } from "@/constants/brands";
 // 미분양 상태 문구표 — 상세 「미분양 세대」·정적 장·점수 detail 과 같은 출처(세션689 PR-3). 작은 .mjs 한 장이라 첫 화면 번들 영향 미미.
-import { UNSOLD_STATE_LABEL, isUnsoldListedHidden, unsoldListSource } from "@/utils/unsoldState.mjs";
-import { guUnsoldText } from "@/utils/unsoldFacts.mjs";
+import { UNSOLD_STATE_LABEL, isUnsoldListedHidden, unsoldListSource, unsoldName } from "@/utils/unsoldState.mjs";
+import { guUnsoldText, knownUnsoldCount } from "@/utils/unsoldFacts.mjs";
 import type { Apt } from "@/types/scoring";
 import type { ScoringResult } from "@/types/components";
 
@@ -88,6 +88,7 @@ export const CHIP_ORDER: Readonly<Record<string, number>> = {
   //             성격이 그대로여서 유지한다.
   // ── 약점: 계급 1 (0.5 이상) ── 계급 안에서는 드문 것부터
   parkingLow: 11, // 주차 1대/세대 미만 (−0.96 / 9.2%)
+  unsoldCount: 12, // 확인된 세대수(「추가 모집 187세대」·「미분양 25세대」) — 옛 미분양률 칩의 자리(👤 12-31 로 비율은 뺐다)
   builderCredit: 13, // 시공사 부채비율 150% 초과 — 옛 "시공사 신용"(세션592 글자만 바꿈, id 유지) (−0.72 / 15.3%)
   // ── 약점: 계급 2 (0 초과) ──
   crimeDanger: 15, // 치안위험 5등급 (−0.19 / 5.5%)
@@ -160,6 +161,9 @@ export function hasRange(apt: Pick<Apt, "cmpScope" | "cmpMin" | "cmpMax">): bool
 }
 
 /* ── 기존 카드의 상수 (AptCard.tsx 에서 그대로 옮김) ── */
+/** 확인된 세대수 칩을 달지 — false 면 칩이 통째로 빠진다(다른 곳은 안 바뀐다). */
+export const SHOW_UNSOLD_COUNT_CHIP = true;
+
 /** 청약 경쟁률 배지 노출 단계 — 청약 진행/예정만 (미분양 제외, 모순 표시 차단) */
 const PRESALE_ACTIVE_STAGES = new Set(["분양중", "청약중", "분양계획"]);
 
@@ -189,11 +193,13 @@ export interface BuildChipsOptions {
   isLoggedIn: boolean;
   /**
    * 편차 스트립이 카드에 떠 있는지. 떠 있으면 역세권 칩을 만들지 않는다 —
-   * 스트립 3번째 줄이 같은 정보를 "가까운가/먼가"까지 담아 보여주기 때문(세션 487).
+   * 스트립의 역세권 줄이 같은 정보를 "가까운가/먼가"까지 담아 보여주기 때문(세션 487).
    */
   showDeviation: boolean;
   /** 지금 화면에 뜬 시각 기준 연월(YYYYMM). 준공 과거/미래 판정에 쓴다. 테스트가 시각을 고정할 수 있게 주입받는다 */
   nowYm: string;
+  /** 확인된 세대수 칩을 달지 — 안 넘기면 `SHOW_UNSOLD_COUNT_CHIP`(시험이 끈 모양도 볼 수 있게 받는다) */
+  showUnsoldCount?: boolean;
 }
 
 /**
@@ -204,7 +210,7 @@ export interface BuildChipsOptions {
  * 임계는 전부 **라이브 분포 실측 후** 정해진 값이라 여기서 임의로 바꾸지 않는다.
  */
 export function buildCardChips(apt: Apt, res: ScoringResult, opts: BuildChipsOptions): CardChip[] {
-  const { isLoggedIn, showDeviation, nowYm } = opts;
+  const { isLoggedIn, showDeviation, nowYm, showUnsoldCount = SHOW_UNSOLD_COUNT_CHIP } = opts;
   const out: CardChip[] = [];
   const a = apt as unknown as Record<string, unknown>;
   const cats = res.cats as unknown as Record<string, Record<string, unknown> | undefined>;
@@ -413,6 +419,16 @@ export function buildCardChips(apt: Apt, res: ScoringResult, opts: BuildChipsOpt
   if (a.dsr40pass === true) {
     out.push({ id: "dsrPass", text: "DSR 통과", tone: "green", layer: "good", bold: true });
   }
+  // 확인된 수가 1 이상일 때만(추정·비공개·모름·0 은 없음). 수를 모를 때만 뜨는 구 합계 칩과는 한 카드에 같이 뜨지 않는다.
+  const unsoldCount = knownUnsoldCount(a);
+  if (showUnsoldCount && unsoldCount) {
+    out.push({
+      id: "unsoldCount",
+      text: `${unsoldName(a)} ${unsoldCount.toLocaleString("ko-KR")}세대`,
+      tone: "red",
+      layer: "bad",
+    });
+  }
   // 세션592 사장님 결정: 옛 칩은 "시공사 BBB" 처럼 등급 글자를 띄웠는데, 그 등급은 신용평가사 등급이 아니라
   //   부채비율로 계산한 값이다(`dart-builders.mjs estimateCreditGrade` — 정적 400/400 일치). 그래서 글자를
   //   부채비율 숫자로 바꾼다. 뜨는 조건은 그대로다 — 옛 판정 "등급이 SAFE_CREDIT_GRADES 밖" = 부채비율
@@ -493,8 +509,10 @@ export function buildCardChips(apt: Apt, res: ScoringResult, opts: BuildChipsOpt
     if (chipText)
       out.push({ id: "unsoldListedHidden", text: chipText(unsoldListSource(a)), tone: "amber", layer: "bad" });
   }
-  // 무순위 공고 발생 단지 — ah- 단지만 (다른 prefix 는 0 의 의미가 "정보 없음")
-  if (Number(a.unsoldEventCount ?? 0) > 0 && String(a.id ?? "").startsWith("ah-")) {
+  // 무순위 공고 발생 단지 — ah- 단지만 (다른 prefix 는 0 의 의미가 "정보 없음").
+  //   수 칩이 「추가 모집 N세대」로 이미 떴으면 같은 말이 두 번이라 내지 않는다
+  const recruitCountShown = showUnsoldCount && !!unsoldCount && a.unsoldSource === "applyhome";
+  if (!recruitCountShown && Number(a.unsoldEventCount ?? 0) > 0 && String(a.id ?? "").startsWith("ah-")) {
     out.push({ id: "unsoldEvent", text: "추가 모집", tone: "red", layer: "bad" });
   }
 

@@ -105,10 +105,14 @@ function refBasic(m) {
     out.push(`분양가: ${fmtPrice(m.price)}${hasKnownArea(m.area) ? ` (전용 ${fmtArea(m.area)})` : ""}`);
   const u = FIELD_META.units.fmt(m.units, m);
   const s = FIELD_META.unsold.fmt(m.unsold, m);
-  const uu = [u !== "정보 없음" ? `총 ${u}` : null, s !== "—" && s !== "미수집" ? `미분양 ${s}` : null].filter(Boolean);
+  const gu = draw(<DataSectionBlock section={{ title: "단지", grid: ["id", "unsold"] }} apt={m} defaultOpen />);
+  // 수의 이름(「미분양」·「추가 모집」)은 종합 탭 격자가 그린 이름표에서
+  const name = /(미분양|추가 모집) 세대/.exec(txt(gu))?.[1];
+  const uu = [u !== "정보 없음" ? `총 ${u}` : null, s !== "—" && s !== "미수집" ? `${name} ${s}` : null].filter(
+    Boolean
+  );
   if (uu.length) out.push(uu.join(" · "));
   // 시군구 공식 합계 줄(세션719) — 종합 탭 격자가 그린 그대로
-  const gu = draw(<DataSectionBlock section={{ title: "단지", grid: ["id", "unsold"] }} apt={m} defaultOpen />);
   const guRow = gu.querySelector('[data-testid="gu-unsold"]');
   if (guRow) out.push([...guRow.children].map((c) => c.textContent).join(" "));
   const mi = fmtMoveIn(m.completion, m.presaleMoveIn);
@@ -379,6 +383,13 @@ describe("목업 예시값 (고척 푸르지오 힐스테이트 ah-2025910101)",
       "잔여세대 청약 경쟁률: 90 : 1 (3,502명 신청 / 잔여 39세대 모집)",
       "추가 모집 1회",
     ]);
+  });
+  it("청약홈 수는 이름과 출처까지 — 상세 화면 칸의 이름표·값과 같은 글자 · 명단 수는 지금 그대로", () => {
+    const apt = { ...m, unsold: 187, unsoldSource: "applyhome", unsoldNoticeAsOf: "2026-09-22" };
+    expect(N.basicLinesNode(apt)).toContain("총 983세대 · 추가 모집 187세대 · 청약홈 2026년 9월 공고");
+    const box = draw(<DataSectionBlock section={{ title: "단지", grid: ["unsold"] }} apt={apt} defaultOpen />);
+    expect(box.textContent).toContain("추가 모집 세대187세대 · 청약홈 2026년 9월 공고");
+    expect(N.basicLinesNode({ ...m, unsold: 25, unsoldSource: "govlist" })).toContain("총 983세대 · 미분양 25세대");
   });
   it("세션719 — 마지막 다시 모집은 해만 · 미분양 수를 모르면 그 조각째 뺀다(화면과 같음)", () => {
     const apt = { ...m, reofferYear: 2026, unsold: null, unsoldSource: null };

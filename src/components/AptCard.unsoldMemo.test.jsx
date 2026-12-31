@@ -85,6 +85,19 @@ describe("AptCard — 단지 수를 모를 때 시군구 공식 합계 칩", () 
     expect(container.textContent).toContain(text);
   });
 
+  it.each([
+    ["unsold", 190, "추가 모집 190세대"],
+    ["unsoldSource", "govlist", "미분양 187세대"],
+  ])("확인된 수의 %s 만 바뀌어도 카드가 다시 그려진다", (field, value, text) => {
+    const known = { ...unknown, unsold: 187, unsoldSource: "applyhome" };
+    const props = makeProps(known);
+    const { container, rerender } = render(<AptCard {...props} />);
+    expect(container.textContent).toContain("추가 모집 187세대");
+    rerender(<AptCard {...props} apt={{ ...known, [field]: value }} />);
+    expect(container.textContent).toContain(text);
+    expect(container.textContent).not.toContain("추가 모집 187세대");
+  });
+
   it("단지 수가 새로 확인되면 칩이 사라진다", () => {
     const props = makeProps(unknown);
     const { container, rerender } = render(<AptCard {...props} />);
