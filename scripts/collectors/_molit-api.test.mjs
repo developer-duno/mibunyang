@@ -236,6 +236,24 @@ describe("molitApiCall", () => {
     expect(mockFetch).toHaveBeenCalledTimes(3);
   });
 
+  // ── 큰 숫자를 글자로(세션722 건축물대장) — mgmBldrgstPk 가 22자리 숫자로 와서 JSON.parse 가 뒷자리를 깨뜨린다 ──
+  // 실제 응답의 그 자리 꼴 = `"mgmBldrgstPk":1000000000000005742340,`(의정부역 진흥 마제스타워, 2026-12-31)
+  const PK_BODY = '{"response":{"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE"},"body":{"items":{"item":[{"mgmBldrgstPk":1000000000000005742340,"bldNm":"가 1000000000000005742340, 나","platArea":1102.5,"hhldCnt":82}]},"totalCount":"1"}}}';
+  const textRes = (/** @type {string} */ body) => ({ ok: true, status: 200, text: () => Promise.resolve(body) });
+
+  it("bigNumbersAsText → 22자리 번호가 글자 그대로 오고, 작은 수·글자 속 숫자는 그대로", async () => {
+    mockFetch.mockResolvedValueOnce(textRes(PK_BODY));
+    const r = /** @type {any} */ (await molitApiCall("test", API_LIST_BASE, "ep", {}, "key", { bigNumbersAsText: true }));
+    expect(r.response.body.items.item[0]).toEqual({ mgmBldrgstPk: "1000000000000005742340", bldNm: "가 1000000000000005742340, 나", platArea: 1102.5, hhldCnt: 82 });
+  });
+
+  it("인자를 안 주면 옛 동작 그대로 — 숫자로 읽는다(다른 수집기 회귀 0)", async () => {
+    mockFetch.mockResolvedValueOnce(textRes(PK_BODY));
+    const r = /** @type {any} */ (await molitApiCall("test", API_LIST_BASE, "ep", {}, "key"));
+    expect(r).toEqual(JSON.parse(PK_BODY));
+    expect(typeof r.response.body.items.item[0].mgmBldrgstPk).toBe("number");
+  });
+
   it("opts.maxRetries=2 → 2회 호출 후 throw", async () => {
     mockFetch.mockResolvedValue(errRes(503));
     await expect(molitApiCall("test", API_LIST_BASE, "ep", {}, "key", { maxRetries: 2 }))
@@ -641,6 +659,27 @@ describe("K-apt 실제 호출 간격 — 가상 시계", () => {
     await molitApiCall("t", API_DETAIL_BASE, "getAphusBassInfoV5", { kaptCode: "T" }, "k");
     expect(gaps(calls)[0]).toBeGreaterThanOrEqual(3000);
     expect(gaps(calls)[1]).toBeGreaterThanOrEqual(10000);
+  });
+});
+
+describe("molitApiCall — onRequest(나가는 요청마다)", () => {
+  const BASE = "https://apis.data.go.kr/1613000/BldRgstHubService";
+  const body = (/** @type {string} */ code) => ({ response: { header: { resultCode: code }, body: { totalCount: 0 } } });
+  beforeEach(() => { mockFetch.mockReset(); vi.spyOn(globalThis, "setTimeout").mockImplementation(/** @type {any} */ ((/** @type {() => void} */ fn) => { queueMicrotask(fn); return 0; })); });
+  afterEach(() => { vi.restoreAllMocks(); });
+  it("HTTP 재시도·끊김 재시도·일시 코드 재시도를 모두 센다", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 500 }).mockRejectedValueOnce(new Error("fetch failed")).mockResolvedValueOnce(jsonRes(body("04"))).mockResolvedValueOnce(jsonRes(body("00")));
+    const onRequest = vi.fn();
+    await molitApiCall("t", BASE, "getBrTitleInfo", {}, "k", { onRequest });
+    expect(mockFetch).toHaveBeenCalledTimes(4);
+    expect(onRequest).toHaveBeenCalledTimes(4);
+  });
+  it("onRequest 가 던지면 보내지 않고 그 오류를 그대로 던진다(재시도 없음)", async () => {
+    mockFetch.mockResolvedValue({ ok: false, status: 500 });
+    let n = 0;
+    await expect(molitApiCall("t", BASE, "getBrTitleInfo", {}, "k", { onRequest: () => { if (++n > 1) throw new Error("예산 끝"); } })).rejects.toThrow("예산 끝");
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(n).toBe(2);
   });
 });
 

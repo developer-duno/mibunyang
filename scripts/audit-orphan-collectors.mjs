@@ -35,6 +35,9 @@ const DATA_FILL = "scripts/collectors/data-fill.mjs";
  * @type {Set<string>}
  */
 export const ALLOWLIST = new Set([
+  // 세션722 PR-A: 건축물대장 수집기 — 첫 회차를 손으로(승인 파일) 돌린 뒤 맥미니 러너 주 1회에 올린다(PR-B).
+  //   러너(kosis-local-runner)에 등재할 때 이 줄을 지운다 — 남겨두면 진짜 고아가 됐을 때 이 감사가 침묵한다.
+  "collect-building-register",
   // 세션693 PR-4b: "collect-unsold-govlist" 를 **지웠다** — 위 항목이 적어 둔 조건(러너 8일 등재 때 뺀다)이 충족됐다
   //   (kosis-local-runner DAY_TABLE 매월 8일 `--apply --source=daegu`). 남겨두면 진짜 고아가 됐을 때 이 감사가 침묵한다.
   // 세션559: 에어코리아 **최종확정 측정자료**(data.go.kr 15122830)를 집계한 JSON 을 DB 에 넣는 도구.

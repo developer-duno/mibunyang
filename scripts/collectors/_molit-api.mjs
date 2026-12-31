@@ -206,6 +206,19 @@ class NonRetryableError extends Error {
   constructor(message) { super(message); this.name = "NonRetryableError"; }
 }
 
+/** JSON 낱말 하나 — 따옴표 글자(통째로 건너뛴다) 또는 숫자. */
+const JSON_STRING_OR_NUMBER_RE = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+/**
+ * `JSON.parse` 와 같되 16자리 이상 정수는 **글자로** 돌려준다. 건축물대장 고유번호(`mgmBldrgstPk`)는 22자리 숫자로 오는 것이 있어
+ * 그냥 읽으면 뒷자리가 깨진다(1000000000000006300123 → 1.0000000000000063e+21). 따옴표 안의 숫자는 건드리지 않는다.
+ * @param {string} text
+ * @returns {any}
+ */
+export function parseJsonBigText(text) {
+  return JSON.parse(text.replace(JSON_STRING_OR_NUMBER_RE, (t) => (/^-?\d{16,}$/.test(t) ? `"${t}"` : t)));
+}
+
 // ── API 호출 (재시도 + 선형 백오프) ──────────────────────────
 // phase: 로그 프리픽스, apiKey: 모듈 스코프 대신 파라미터로 주입
 // opts: 호출처가 timeout/retry 를 좁힐 수 있음 (기본 = 공유 상수 30s×3). collect-maintenance 의
@@ -217,7 +230,8 @@ class NonRetryableError extends Error {
  * @param {string} endpoint
  * @param {Record<string, string>} params
  * @param {string} apiKey
- * @param {{ timeoutMs?: number; maxRetries?: number }} [opts]
+ * @param {{ timeoutMs?: number; maxRetries?: number; bigNumbersAsText?: boolean; onRequest?: () => void }} [opts] bigNumbersAsText = 16자리 이상 정수를 글자로(기본 꺼짐) ·
+ *   onRequest = 실제 요청이 나가기 직전마다(HTTP·일시 코드 재시도 포함) 부른다 — 던지면 그 요청을 보내지 않고 그대로 던진다(호출 예산)
  * @returns {Promise<MolitApiResponse>}
  */
 export async function molitApiCall(phase, baseUrl, endpoint, params, apiKey, opts = {}) {
@@ -256,7 +270,7 @@ export function kaptTransientRetryCount() {
  * @param {string} endpoint
  * @param {Record<string, string>} params
  * @param {string} apiKey
- * @param {{ timeoutMs?: number; maxRetries?: number }} opts
+ * @param {{ timeoutMs?: number; maxRetries?: number; bigNumbersAsText?: boolean; onRequest?: () => void }} opts
  * @returns {Promise<MolitApiResponse>}
  */
 async function molitApiCallOnce(phase, baseUrl, endpoint, params, apiKey, opts) {
@@ -268,6 +282,7 @@ async function molitApiCallOnce(phase, baseUrl, endpoint, params, apiKey, opts) 
   let lastStatus = 0;
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
+    opts.onRequest?.(); // try 밖 — 여기서 던진 것은 재시도하지 않는다
     try {
       if (isKapt) await waitForKaptSlot(); // 재시도도 한 번의 호출이다 — 매번 간격을 지킨다
       const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
@@ -306,7 +321,7 @@ async function molitApiCallOnce(phase, baseUrl, endpoint, params, apiKey, opts) 
         throw new NonRetryableError(`XML 응답: ${text.slice(0, 200)}`);
       }
 
-      const json = JSON.parse(text);
+      const json = opts.bigNumbersAsText ? parseJsonBigText(text) : JSON.parse(text);
       // 결과 코드 검사(세션589 R2) — HTTP 200 + JSON 이어도 00 이 아니면 자료 없음이 아니라 실패다.
       // 03(자료 없음)만 빈 결과로 돌려준다(body 를 비워 호출처가 "항목 없음"으로 읽게).
       const rc = resultCodeOf(json);
