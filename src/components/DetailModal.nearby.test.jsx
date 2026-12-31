@@ -89,7 +89,7 @@ describe("DetailModal — 경로 줄 + 같은 구 가까운 단지 (세션671)",
     expect(chips.map((c) => [c.getAttribute("href"), c.textContent])).toEqual([
       ["/apt/a", "단지a0.9km · 미분양 29세대"],
       ["/apt/c", "단지c1.3km · 미분양 5세대"],
-      ["/apt/b", "단지b1.7km · 분양 완료"],
+      ["/apt/b", "단지b1.7km"],
     ]);
     const all = within(block).getByTestId("detail-nearby-all");
     expect(all.textContent).toBe("구로구 분양·미분양 4곳 전체 보기 ›");

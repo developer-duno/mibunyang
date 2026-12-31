@@ -74,7 +74,8 @@ export function distanceText(d, shared = false) {
 }
 
 /**
- * 미분양 글자 — 남음 `미분양 29세대`(청약홈 수는 `추가 모집 …` — `unsoldLine`) · 0 `분양 완료` · 모름 빈 글자(조각째 뺀다 · 세션719 · 허브 hubUnsoldText 와 같은 말).
+ * 미분양 글자 — 남음 `미분양 29세대`(청약홈 수는 `추가 모집 …` — `unsoldLine`) · 0·모름 빈 글자(조각째 뺀다 · 세션719·723 · 허브 hubUnsoldText 와 같은 말).
+ * 0 은 청약홈 한 회차의 신청이 다 찼다는 뜻이라 「분양 완료」라고 적지 않는다(👤 2027-01-01).
  * 세션689 PR-3: 지자체 명단 등재·수 비공개 → `미분양 비공개 (대구시 2026년 9월말 명단)`, 명단 출처 0 →
  *   `미분양 0 (… 명단 미등재)` — 허브 줄과 같은 문구표 `UNSOLD_STATE_LABEL`(unsoldState.mjs) 의 hub 글자.
  *   단지 행 `a` 가 없거나 명단 칸이 없으면 옛 그대로.
@@ -86,7 +87,6 @@ export function nearbyUnsoldText(v, a) {
   if (v == null) return UNSOLD_STATE_LABEL.unknown.hub(unsoldListSource(a));
   const n = Number(v);
   if (n > 0) return unsoldLine({ ...a, unsold: v }) ?? `미분양 ${n.toLocaleString("ko-KR")}세대`;
-  if (n === 0) return "분양 완료";
   return UNSOLD_STATE_LABEL.unknown.hub(unsoldListSource(a));
 }
 

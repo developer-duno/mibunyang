@@ -140,11 +140,11 @@ describe("값 표기 = 화면 함수와 같은 결과 (사본 drift 막기)", ()
   ]))("입주 %s / %s", (c, m) => {
     expect(fmtMoveInNode(c, m)).toBe(fmtMoveIn(c, m));
   });
-  it("수를 알면 화면 상세(FIELD_META unsold)와 같은 말, 모르면 빈 글자, 0 은 사장님 확인 시안의 말 '미분양 0 (분양 완료)'", () => {
+  it("수를 알면 화면 상세(FIELD_META unsold)와 같은 말, 0·모름은 빈 글자", () => {
     const fmt = /** @type {(v: any) => string} */ (FIELD_META.unsold.fmt);
     expect(hubUnsoldText(1234)).toBe(`미분양 ${fmt(1234)}`);
     expect(hubUnsoldText(null)).toBe("");
-    expect(hubUnsoldText(0)).toBe("미분양 0 (분양 완료)");
+    expect(hubUnsoldText(0)).toBe("");
   });
   it.each(/** @type {Array<[any, any]>} */ ([
     [983, 29],
@@ -231,9 +231,10 @@ describe("구 허브 — 그 구 단지 전부, 제목·순서·링크", () => {
     const order = [...p.html.matchAll(/<a href="\/apt\/([^"]+)">/g)].map((m) => m[1]);
     expect(order).toEqual(["g2", "g1", "g3"]); // 가단지·나단지(같은 300세대 → 이름순) → 완판단지(900세대여도 뒤)
   });
-  it("단지 줄 = /apt 링크 + 분양가 + 미분양/총 + 입주, 0 은 '미분양 0 (분양 완료)'", () => {
+  it("단지 줄 = /apt 링크 + 분양가 + 미분양/총 + 입주, 0 이면 미분양 조각 없이 총 세대만", () => {
     expect(p.html).toContain('<li><a href="/apt/g2">가단지</a> · 분양가 5억 · 미분양 9세대 / 총 300세대 · 입주 2027년 01월</li>');
-    expect(p.html).toContain("미분양 0 (분양 완료) / 총 900세대");
+    expect(p.html).toMatch(/완판단지<\/a> · 분양가 [^·]+ · 총 900세대 · 입주 /);
+    expect(p.html).not.toContain("분양 완료");
   });
   it("점수·등급 0 (결정 27)", () => {
     expect(p.html).not.toMatch(/점수|등급/);
@@ -465,17 +466,18 @@ describe("허브 — 명단 등재·수 비공개 (세션689)", () => {
     expect(hubUnsoldText(0, z)).toBe(`미분양 ${fmt(0, z)}`);
     expect(hubUnsoldText(0, z)).toBe("미분양 0 (대구시 2026-09 명단 미등재)");
   });
-  it("청약홈 수는 「추가 모집 …」 한 줄(단지 줄까지) · 명단 수와 청약홈 0 은 지금 그대로", () => {
+  it("청약홈 수는 「추가 모집 …」 한 줄(단지 줄까지) · 명단 수는 「미분양 …」 · 청약홈 0 은 빈 글자", () => {
     const a = { id: "ah-1", name: "가", unsold: 187, unsoldSource: "applyhome", unsoldNoticeAsOf: "2026-09-22", units: 638 };
     expect(hubUnsoldText(187, a)).toBe("추가 모집 187세대 · 청약홈 2026년 9월 공고");
     expect(hubAptLine(a)).toContain(" · 추가 모집 187세대 · 청약홈 2026년 9월 공고 / 총 638세대 · ");
-    expect(hubUnsoldText(0, { ...a, unsold: 0 })).toBe("미분양 0 (분양 완료)");
+    expect(hubUnsoldText(0, { ...a, unsold: 0 })).toBe("");
+    expect(hubAptLine({ ...a, unsold: 0 })).toContain(" · 총 638세대 · ");
     expect(hubUnsoldText(25, { unsoldSource: "govlist" })).toBe("미분양 25세대");
   });
   it("칸이 없거나 false 면 지금 그대로(남음·0·모름)", () => {
     for (const a of [undefined, {}, { unsoldListedHidden: false, unsoldSource: "kosis" }]) {
       expect(hubUnsoldText(1234, a)).toBe("미분양 1,234세대");
-      expect(hubUnsoldText(0, a)).toBe("미분양 0 (분양 완료)");
+      expect(hubUnsoldText(0, a)).toBe("");
       expect(hubUnsoldText(null, a)).toBe("");
     }
   });

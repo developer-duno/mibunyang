@@ -17,7 +17,7 @@ const apt = (id, km, o) => ({
 
 // 세션719 — 미분양 수를 모르면 칩에서 그 조각을 통째로 뺀다(정적 장 글자 `meta` 와 같다)
 describe("NearbyBlock — 칩 글자", () => {
-  it("수를 알면 「거리 · 미분양 N세대」, 모르면 거리만", () => {
+  it("수를 알면 「거리 · 미분양 N세대」, 모르거나 0 이면 거리만", () => {
     const list = /** @type {any[]} */ ([
       apt("s", 0, { unsold: 1 }),
       apt("known", 1.7, { unsold: 72 }),
@@ -26,6 +26,6 @@ describe("NearbyBlock — 칩 글자", () => {
     ]);
     render(<NearbyBlock apt={list[0]} index={createNearbyIndex(list)} />);
     const texts = screen.getAllByTestId("detail-nearby-chip").map((c) => c.lastElementChild?.textContent);
-    expect(texts).toEqual(["1.7km · 미분양 72세대", "0.5km", "0.9km · 분양 완료"]);
+    expect(texts).toEqual(["1.7km · 미분양 72세대", "0.5km", "0.9km"]);
   });
 });

@@ -43,12 +43,11 @@ const oldField = (/** @type {any} */ v) => {
   if (v == null) return "미수집";
   return v > 0 ? `${v.toLocaleString("ko-KR")}세대` : "—";
 };
-/** 옛 nearbyUnsoldText(인근 단지 칩 글자 — 9cccd36a^ src/utils/nearbyComplexes.mjs:76 그대로) */
+/** 옛 nearbyUnsoldText(인근 단지 칩 글자 — 9cccd36a^ src/utils/nearbyComplexes.mjs:76 · 0 만 세션723 👤 대로 빈 글자) */
 const oldNearby = (/** @type {any} */ v) => {
   if (v == null) return "";
   const n = Number(v);
   if (n > 0) return `미분양 ${n.toLocaleString("ko-KR")}세대`;
-  if (n === 0) return "분양 완료";
   return "";
 };
 /**
