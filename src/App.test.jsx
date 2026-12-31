@@ -1264,7 +1264,7 @@ describe("App 통합 테스트", () => {
       });
       expect(window.location.pathname).toBe("/apt/apt1");
       const chip = await screen.findByRole("link", { name: /옆동네완판/ });
-      expect(chip.textContent).toBe("옆동네완판1.1km · 분양 완료");
+      expect(chip.textContent).toBe("옆동네완판1.1km");
 
       // 점수 탭으로 옮기고 스크롤을 내린 뒤 칩을 누른다
       await act(async () => {

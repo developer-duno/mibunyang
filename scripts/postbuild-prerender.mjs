@@ -828,8 +828,8 @@ export function regionHubPath(sido, gu) {
 // fmtPriceNode·fmtMoveInNode·hubUnitsText(화면 표기 사본)는 세션672 에 src/utils/aptStaticBody.mjs 로 옮겼다(위 import · 다시 내보냄).
 
 /**
- * 미분양 표시 — 남음이면 화면 상세(FIELD_META unsold)와 같은 "미분양 29세대"(청약홈 수는 "추가 모집 …" — `unsoldLine`), 0 이면 사장님이 시안
- * (`.omc/artifacts/session668/hub-mockup.html`)에서 확인한 말 "미분양 0 (분양 완료)", 모르면 빈 글자(줄에서 조각째 뺀다 · 세션719).
+ * 미분양 표시 — 남음이면 화면 상세(FIELD_META unsold)와 같은 "미분양 29세대"(청약홈 수는 "추가 모집 …" — `unsoldLine`), 0 이거나
+ * 모르면 빈 글자(줄에서 조각째 뺀다 · 세션719·723 👤 — 0 에 "분양 완료"를 적지 않는다).
  * 세션689 PR-3: 명단 등재·비공개 → "미분양 비공개 (대구시 2026년 9월말 명단)", 명단 출처 0 → "미분양 0 (… 명단 미등재)",
  *   모름 → 문구표 그대로(`UNSOLD_STATE_LABEL` — 화면 상세·카드 칩과 같은 말). 단지 행 `a` 가 없으면 옛 그대로.
  * @param {unknown} v @param {Record<string, any>} [a] @returns {string}
@@ -840,7 +840,6 @@ export function hubUnsoldText(v, a) {
   if (v == null) return UNSOLD_STATE_LABEL.unknown.hub(unsoldListSource(a));
   const n = Number(v);
   if (n > 0) return unsoldLine({ ...a, unsold: v }) ?? `미분양 ${n.toLocaleString("ko-KR")}세대`;
-  if (n === 0) return "미분양 0 (분양 완료)";
   return UNSOLD_STATE_LABEL.unknown.hub(unsoldListSource(a));
 }
 

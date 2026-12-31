@@ -71,10 +71,11 @@ describe("distanceText — 결정 42", () => {
 });
 
 describe("nearbyUnsoldText — 허브와 같은 말", () => {
-  it("남음·0·모름", () => {
+  it("남음은 수, 0·모름은 빈 글자", () => {
     expect(nearbyUnsoldText(29)).toBe("미분양 29세대");
     expect(nearbyUnsoldText(1234)).toBe("미분양 1,234세대");
-    expect(nearbyUnsoldText(0)).toBe("분양 완료");
+    expect(nearbyUnsoldText(0)).toBe("");
+    expect(nearbyUnsoldText("0")).toBe("");
     expect(nearbyUnsoldText(null)).toBe("");
     expect(nearbyUnsoldText(undefined)).toBe("");
     expect(nearbyUnsoldText("x")).toBe("");
@@ -105,16 +106,16 @@ describe("인근 단지 칩 — 명단 등재·수 비공개 (세션689)", () =>
       "미분양 0 (대구시 2026-09 명단 미등재)"
     );
   });
-  it("청약홈 수는 「추가 모집 …」 한 줄 · 명단 수와 청약홈 0 은 지금 그대로", () => {
+  it("청약홈 수는 「추가 모집 …」 한 줄 · 명단 수는 「미분양 …」 · 청약홈 0 은 빈 글자", () => {
     const a = { unsoldSource: "applyhome", unsoldNoticeAsOf: "2026-09-22" };
     expect(nearbyUnsoldText(187, a)).toBe("추가 모집 187세대 · 청약홈 2026년 9월 공고");
-    expect(nearbyUnsoldText(0, a)).toBe("분양 완료");
+    expect(nearbyUnsoldText(0, a)).toBe("");
     expect(nearbyUnsoldText(25, { unsoldSource: "govlist" })).toBe("미분양 25세대");
   });
-  it("칸이 없거나 false·govlist 아님이면 지금 그대로(남음·분양 완료·모름)", () => {
+  it("칸이 없거나 false·govlist 아님이면 옛 규칙(남음은 수 · 0·모름은 빈 글자)", () => {
     for (const a of [undefined, {}, { unsoldListedHidden: false, unsoldSource: "kosis" }]) {
       expect(nearbyUnsoldText(29, a)).toBe("미분양 29세대");
-      expect(nearbyUnsoldText(0, a)).toBe("분양 완료");
+      expect(nearbyUnsoldText(0, a)).toBe("");
       expect(nearbyUnsoldText(null, a)).toBe("");
     }
   });
@@ -244,7 +245,7 @@ describe("pickNearby — 결정 41 후보·순서", () => {
     expect(byId.cs.meta).toBe("미분양 5세대");
     expect(byId.cs.distText).toBe("");
     expect(byId.n.meta).toBe("0.9km · 미분양 29세대");
-    expect(byId.d.meta).toBe("1.7km · 분양 완료");
+    expect(byId.d.meta).toBe("1.7km"); // 수 0 — 거리만(세션723)
     // 순서 계산엔 coordShared 거리도 그대로 쓴다(1.28km 라 0.91 뒤)
     expect(chips.map((c) => c.id)).toEqual(["twin", "n", "cs", "d"]);
     // 자기가 coordShared 면 전부 빈 거리 글자
