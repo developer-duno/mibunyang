@@ -127,7 +127,7 @@ export function buildPlanRow(a, picked, { tried, checkedAt, rev, ignored = false
     on: ignored ? null : j?.use_approved_on ?? null, src: isApproved(verdict) ? "bldrgst" : null, checked_at: checkedAt,
     basis: {
       verdict, why, bld_nm: j?.bld_nm ?? null, name_sim: j?.name_sim ?? null, units_sum: j?.units_sum ?? null, our_units: j?.our_units ?? null, dong_count: j?.dong_count ?? null,
-      date_min: j?.date_min ?? null, date_max: j?.date_max ?? null, date_kinds: j?.date_kinds ?? null, lot_src: picked?.result.lot.src ?? null, q_key: picked?.result.lot.key ?? null,
+      date_min: j?.date_min ?? null, date_max: j?.date_max ?? null, date_kinds: j?.date_kinds ?? null, mgm_bldrgst_pks: j?.mgm_bldrgst_pks ?? [], lot_src: picked?.result.lot.src ?? null, q_key: picked?.result.lot.key ?? null,
       batch_id: picked?.result.rows.length ? picked.result.batchId : null, decided: j?.decided ?? false, decisions_rev: rev, tried,
     },
   };
