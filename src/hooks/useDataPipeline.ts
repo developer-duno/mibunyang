@@ -4,7 +4,7 @@ import { REGIONS } from "@/constants/regions";
 import { calcCats, computeRegionalMedians, locationTotalForProfile } from "@/scoring/engine";
 import { classifyMoveIn, classifyTier, MOVEIN_VALUES, TIER_VALUES, NOW_YM } from "@/lib/classify";
 import { applyBaseFilters } from "@/lib/filterEngine";
-import { inUnsoldList } from "@/utils/unsoldFacts.mjs";
+import { inUnsoldList, knownUnsoldCount } from "@/utils/unsoldFacts.mjs";
 import { matchesQuery, normalizeQuery } from "@/lib/searchMatch";
 import type { LocationSubWeights } from "@/constants/scoringTiers";
 import type { Cats, ProfileWeights } from "@/types/scoring";
@@ -27,11 +27,12 @@ export const SORTERS: Record<SortKey, (_a: ScoredApt, _b: ScoredApt) => number> 
   safe: (a, b) => b.res.cats.risk.total - a.res.cats.risk.total,
   benefit: (a, b) => Number(b.res.cats.benefit?.totalWon ?? 0) - Number(a.res.cats.benefit?.totalWon ?? 0),
   newest: (a, b) => String(b.apt.updatedAt ?? "").localeCompare(String(a.apt.updatedAt ?? "")),
-  // 미분양 많은 순 (미분양 전문 서비스 관점) — null 은 -1 로 0% 단지보다도 뒤, 동률은 종합점수 tie-break
+  // 미분양 많은 순 — 기준은 비율이 아니라 확인된 세대수(👤 12-31). 열쇠 이름은 옛것이다: 저장된 설정·주소(?sort=)와 맞물려 그대로 둔다.
+  // 수를 모르는 단지(null)는 -1 로 0세대보다도 뒤, 동률은 종합점수 tie-break
   unsoldRate: (a, b) => {
-    const ra = a.apt.unsoldRate ?? -1,
-      rb = b.apt.unsoldRate ?? -1;
-    return ra === rb ? b.res.total - a.res.total : rb - ra;
+    const ca = knownUnsoldCount(a.apt) ?? -1,
+      cb = knownUnsoldCount(b.apt) ?? -1;
+    return ca === cb ? b.res.total - a.res.total : cb - ca;
   },
   // 대단지 순 (세대수 많은 순) — 인프라·관리비·환금성 선호, null=0 으로 미보유 단지 뒤로 (세션 423)
   units: (a, b) =>

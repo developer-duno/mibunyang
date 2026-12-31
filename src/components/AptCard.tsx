@@ -475,7 +475,6 @@ export const AptCard = memo(
     //   `cardChips.ts` consortiumRep) — 같은 id 에서 이것만 바뀌면 옛 제목·옛 칩이 남는다.
     if (pa.name !== na.name || pa.builder !== na.builder) return false;
     if (pa.completion !== na.completion) return false;
-    if (pa.unsoldRate !== na.unsoldRate) return false;
     // 세션719: 상태 칩(입주완료·미입주·날짜만)은 unsold 로 갈리고, 구 합계 칩은 guUnsold·guUnsoldPlace·guUnsoldMonth 로 그린다.
     if (pa.unsold !== na.unsold || pa.guUnsoldPlace !== na.guUnsoldPlace) return false;
     if (pa.guUnsold !== na.guUnsold || pa.guUnsoldMonth !== na.guUnsoldMonth) return false;

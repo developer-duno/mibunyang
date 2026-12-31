@@ -209,7 +209,7 @@ export const FIELDS_SHOWN_IN_DETAIL_CARDS: readonly string[] = [
  */
 export const INTERNAL_ONLY_FIELDS: readonly string[] = [
   "id",
-  // 미분양률 — 편차 줄에서 뺐다(세션719). 여기 없으면 분양 탭 서랍으로 새어 나온다. 카드 경고 칩·점수 탭은 그대로 쓴다.
+  // 미분양률 — 손님 화면에서 뺐다(👤 12-31). 여기 없으면 분양 탭 서랍으로 새어 나온다. 남은 손님 표면은 점수 탭 항목 하나다.
   "unsoldRate",
   // 바로 위 "네이버 주변 중위가"와 같은 이야기를 한 번 더 하는 값 (세션 505 사장님 승인)
   "naverNearbyAvg",

@@ -621,6 +621,16 @@ describe("buildCardChips — 추가 모집은 청약홈(ah-) 단지만", () => {
   });
 });
 
+// 👤 12-31 「미분양률을 빼기」 — 비율이 얼마든 칩을 만들지 않는다
+describe("buildCardChips — 미분양률 칩은 없다", () => {
+  it.each([30, 45, 100, 818.2])("비율 %s%% 여도 비율이 없을 때와 칩이 똑같다", (unsoldRate) => {
+    const apt = { completion: "202401", unsold: 30, unsoldSource: "applyhome" };
+    const chips = build({ ...apt, unsoldRate });
+    expect(chips).toEqual(build({ ...apt, unsoldRate: null }));
+    expect(chips.filter((c) => /미분양.*%/.test(c.text))).toEqual([]);
+  });
+});
+
 // 세션689 PR-3(설계서 govlist §6 · 👤 Q4·Q7) — 지자체 명단 등재·수 비공개 칩
 describe("buildCardChips — 명단 등재·수 비공개 칩 (세션689)", () => {
   const HIDDEN = { id: "ah-2025910146", region: "대구", unsold: null, unsoldRate: null, unsoldSource: "govlist" };
@@ -629,8 +639,6 @@ describe("buildCardChips — 명단 등재·수 비공개 칩 (세션689)", () =
     expect(chips.filter((c) => c.id === "unsoldListedHidden")).toEqual([
       { id: "unsoldListedHidden", text: "미분양 수 비공개 · 대구시 9월 명단", tone: "amber", layer: "bad" },
     ]);
-    // 수를 모르니 「미분양 30%↑」 칩은 없다
-    expect(idsOf(chips)).not.toContain("unsoldHigh");
   });
   it("칸이 없거나 false 면 칩 없음(운영 DB 적용 전 화면 그대로)", () => {
     for (const v of [undefined, null, false, "true"])
@@ -730,11 +738,11 @@ describe("splitCardChips — 강점이 모자라도 빈칸을 만들지 않는�
 describe("splitCardChips — 흔한 경고가 진짜 위험을 밀어내지 않는다", () => {
   it("점수를 실제로 깎는 약점이, 엔진에 연결도 안 된 약점보다 먼저 보인다", () => {
     // 복도식·LPG난방은 scoring/ 어디에도 등장하지 않는다(감점 0). 흔하기로는 LPG(18.1%)가
-    // 미분양(14.3%)과 비슷하지만, 점수를 깎는 쪽이 먼저다.
+    // 시공사 부채비율(15.3%)과 비슷하지만, 점수를 깎는 쪽이 먼저다.
     const s = splitCardChips(
-      build({ unsoldRate: 45, builderDebtRatio: 171.9, corridorType: "복도식", heatFuel: "LPG" })
+      build({ builderDebtRatio: 171.9, crimeSafetyGrade: 5, corridorType: "복도식", heatFuel: "LPG" })
     );
-    expect(s.bad.map((c) => c.id)).toEqual(["unsoldHigh", "builderCredit"]);
+    expect(s.bad.map((c) => c.id)).toEqual(["builderCredit", "crimeDanger"]);
     expect(s.hidden.map((c) => c.id)).toEqual(expect.arrayContaining(["corridor", "heatLpg"]));
   });
 
@@ -790,7 +798,7 @@ describe("CHIP_ORDER — 순서표 자체의 건전성", () => {
   });
 
   it("약점은 전부 강점보다 앞 번호다 (두 무리가 섞이면 순서표를 읽기 어려워진다)", () => {
-    const bads = ["unsoldHigh", "builderCredit", "crimeDanger", "noxiousNear", "corridor", "northFacing"];
+    const bads = ["builderCredit", "crimeDanger", "noxiousNear", "corridor", "northFacing"];
     const goods = ["discount", "transitDev", "dsrPass", "crimeGood", "exclusiveHigh"];
     for (const k of [...bads, ...goods]) expect(CHIP_ORDER[k], `${k} 가 순서표에 없다`).toBeTypeOf("number");
     const worstBad = Math.max(...bads.map((k) => CHIP_ORDER[k]));
@@ -807,7 +815,7 @@ describe("CHIP_ORDER — 순서표 자체의 건전성", () => {
       { complexJeonseRate: 40, parkingRatio: 0.7, exclusiveRatio: 60, naverSchoolWalkMin: 20 },
       { complexJeonseRate: 92 },
       { corridorType: "복도식", heatFuel: "LPG", schoolGrade: "D", primaryDirection: "북향" },
-      { unsoldRate: 45, builderDebtRatio: 171.9, crimeSafetyGrade: 5 },
+      { builderDebtRatio: 171.9, crimeSafetyGrade: 5 },
       { crimeSafetyGrade: 4 },
       { crimeSafetyGrade: 1, noxious: ["장례식장"], noxiousDist: 1500, dsr40pass: true },
       { noxious: ["소각장"], noxiousDist: 200, id: "ah-1", unsoldEventCount: 3 },

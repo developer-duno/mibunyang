@@ -7,7 +7,7 @@
  * 이 파일의 `hideEstimatedUnsold` 로 거른다. 화면은 거른 자료와 굽기가 붙인 칸(`unsoldRecord`·`reofferYear`·`guUnsold`·`guUnsoldPlace`·`guUnsoldMonth`·`sidoUnsold`)만 읽는다.
  * node 스크립트와 화면(.ts·.tsx)이 같이 읽어 `.mjs` 다(`unsoldState.mjs` 와 같은 자리).
  */
-import { countsAsUnsold } from "./unsoldState.mjs";
+import { countsAsUnsold, isUnsoldListedHidden } from "./unsoldState.mjs";
 
 /**
  * @typedef {Record<string, any>} Apt
@@ -41,6 +41,16 @@ export function hideEstimatedUnsold(apt) {
   const estimated = source == null ? Number(apt.unsold ?? 0) > 0 : !FACT_SOURCES.has(source);
   if (!estimated) return apt;
   return { ...apt, unsold: null, unsoldRate: null, unsoldSource: null };
+}
+
+/**
+ * 확인된 미분양 수 — 추정한 수와 명단 비공개는 null, 완판 확인은 0. 1 이상이면 상세 「미분양 세대」의 「N세대」와 같은 수다.
+ * 수로 줄을 세울 때는 `unsold` 를 바로 읽지 말고 이것을 쓴다(「미분양많은순」).
+ * @param {Apt} apt @returns {number | null}
+ */
+export function knownUnsoldCount(apt) {
+  const a = hideEstimatedUnsold(apt);
+  return a.unsold == null || isUnsoldListedHidden(a) ? null : Number(a.unsold);
 }
 
 /** 그 시각의 한국 날짜 `YYYY-MM-DD`. @param {Date} t */

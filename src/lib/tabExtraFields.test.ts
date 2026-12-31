@@ -32,7 +32,7 @@ const INTENTIONALLY_UNRENDERED: Record<string, string> = {
   id: "내부 식별자 — 손님에게 의미 0 (관리자 표에는 그대로 있음)",
   naverNearbyAvg: "바로 위 '네이버 주변 중위가'와 같은 이야기 (세션 505, 관리자 표에는 그대로 있음)",
   lastUnsoldEventAt: "첫 분양 공고일 — 「마지막」 추가 모집 날짜로 잘못 읽혔다, 카드는 reofferYear 의 해만 (세션719)",
-  unsoldRate: "편차 줄에서 뺐다 — 아는 47장 중 37장이 0%, 손님 표면은 카드 경고 칩·점수 탭 (세션719)",
+  unsoldRate: "손님 화면에서 뺐다(👤 12-31) — 남은 손님 표면은 점수 탭 항목 하나 (세션722)",
   schoolScore: "점수 재료 — 손님 표현은 등급(schoolGrade) 쪽이다 (세션 505)",
   isRegulated: "규제 이야기는 종합 탭 규제현황·분양 카드 '공고 당시 규제'가 자기 출처로 한다 (세션 505)",
   // 혜택 9종: 실측 채움률 전부 0.0%. 손님 표면은 종합 탭 혜택 칩(benefits)·카드 할인 배지 (세션 505 Q1 승인)

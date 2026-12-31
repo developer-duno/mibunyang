@@ -119,6 +119,12 @@ describe("GuideSections — 없는 기능을 안내하지 않는다", () => {
         expect(t, `"${expected}"(${o.key}) 이 안내에 없다`).toContain(expected);
       }
     });
+
+    it("미분양많은순은 비율이 아니라 세대수가 많은 순서라고 안내한다 (👤 12-31)", () => {
+      const t = guideText();
+      expect(t).toContain("미분양 세대수가 많은 순서. 미분양 물량이 많은 단지를 먼저 보고 싶을 때 유용합니다.");
+      expect(t).not.toContain("미분양률이 높은 순서");
+    });
   });
 
   // 세션539 A-5② — 신혼부부 프리셋(areaMin:60·areaMax:85)을 "소형"이라 불러, 바로 위 면적·

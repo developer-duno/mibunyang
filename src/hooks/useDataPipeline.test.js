@@ -251,16 +251,17 @@ describe("useDataPipeline", () => {
       }
     });
 
-    it("sortKey=unsoldRate → 미분양률 내림차순 (높은순), null 은 맨 뒤", () => {
+    it("sortKey=unsoldRate → 미분양 세대수 내림차순, 수를 모르는 단지는 맨 뒤 (비율과 순서가 반대인 재료)", () => {
+      const base = { region: "서울", price: 30000, unsoldSource: "applyhome" };
       const apts = [
-        makeApt({ id: "ah-a", region: "서울", price: 30000, unsoldRate: 5 }),
-        makeApt({ id: "ah-b", region: "서울", price: 30000, unsoldRate: 20 }),
-        makeApt({ id: "ah-c", region: "서울", price: 30000, unsoldRate: null }),
-        makeApt({ id: "ah-d", region: "서울", price: 30000, unsoldRate: 12 }),
+        makeApt({ ...base, id: "ah-a", unsold: 5, unsoldRate: 20 }),
+        makeApt({ ...base, id: "ah-b", unsold: 187, unsoldRate: 1 }),
+        makeApt({ ...base, id: "ah-c", unsold: null, unsoldRate: null }),
+        makeApt({ ...base, id: "ah-d", unsold: 14, unsoldRate: 12 }),
       ];
       const { result } = renderPipeline({ apartments: apts, sortKey: "unsoldRate" });
       const order = result.current.filtered.map((x) => x.apt.id);
-      expect(order).toEqual(["ah-b", "ah-d", "ah-a", "ah-c"]); // 20 > 12 > 5 > null
+      expect(order).toEqual(["ah-b", "ah-d", "ah-a", "ah-c"]); // 187 > 14 > 5 > 모름
     });
 
     // 세션 445 R1 회귀: hideNoUnsold("미분양만 보기")는 unsold(수) 기준.

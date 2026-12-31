@@ -210,19 +210,12 @@ describe("AptCard", () => {
     expect(screen.getByText(/입주/)).toBeInTheDocument();
   });
 
-  // 미분양률 30% 이상 경고
-  it("unsoldRate 30% 이상이면 미분양 경고 태그 표시", () => {
-    const apt = /** @type {any} */ (makeApt({ unsoldRate: 45 }));
-    render(<AptCard {...makeProps({ apt })} />);
-    expect(screen.getByText("미분양 45%")).toBeInTheDocument();
-  });
-
-  // 미분양률 100% 초과는 "100%+" 로 캡 (units 잔여공급분 오류 방어, 세션 444)
-  it("unsoldRate 100% 초과면 '미분양 100%+' 로 캡 표시 (818% 같은 이상값 숨김)", () => {
-    const apt = /** @type {any} */ (makeApt({ unsoldRate: 818.2 }));
-    render(<AptCard {...makeProps({ apt })} />);
-    expect(screen.getByText("미분양 100%+")).toBeInTheDocument();
-    expect(screen.queryByText(/818/)).toBeNull();
+  // 👤 12-31 「미분양률을 빼기」 — 카드 어디에도(접힌 지표까지) 비율이 없다
+  it.each([45, 818.2])("unsoldRate %s 여도 카드에 미분양 비율이 없다", (unsoldRate) => {
+    const apt = /** @type {any} */ (makeApt({ unsoldRate, heatFuel: "LPG", complexJeonseRate: 72 }));
+    const { container } = render(<AptCard {...makeProps({ apt })} />);
+    fireEvent.click(screen.getByRole("button", { name: /^지표 \d+개 더/ }));
+    expect(container.textContent).not.toMatch(/미분양률|미분양 \d+(\.\d+)?%/);
   });
 
   // 세션 445 회귀: 회차 폭발 단지(unsoldRate 무력화 null + unsold 잔여 보존)가 과거 입주월이어도
@@ -527,13 +520,12 @@ describe("AptCard", () => {
     expect(screen.queryByText("치안위험")).toBeNull();
   });
 
-  // memo comparator — alertRow 6필드 변경 시 카드 다시 그림 (BACKLOG 🟢)
-  // 같은 apt.id 로 6필드 중 하나만 바꿨을 때 새 배지가 화면에 반영되어야 함
-  describe("memo comparator — alertRow 6필드 변경 시 리렌더 (회귀 방지)", () => {
+  // memo comparator — alertRow 5필드 변경 시 카드 다시 그림 (BACKLOG 🟢)
+  // 같은 apt.id 로 5필드 중 하나만 바꿨을 때 새 배지가 화면에 반영되어야 함
+  describe("memo comparator — alertRow 5필드 변경 시 리렌더 (회귀 방지)", () => {
     const FIELD_CASES = [
       // 미래 시점으로 두어 "입주예정" 분기에 안정 진입 (NOW_YM 무관)
       { field: "completion", from: null, to: "210106", expectedText: /입주예정 2101년 06월/ },
-      { field: "unsoldRate", from: 0, to: 50, expectedText: /미분양 50%/ },
       { field: "presaleStage", from: null, to: "분양중", expectedText: /분양중/ },
       { field: "crimeSafetyGrade", from: null, to: 5, expectedText: /치안위험/ },
       // 세션592: 칩 재료가 등급 → 부채비율로 바뀌어 memo 비교도 builderDebtRatio 를 본다

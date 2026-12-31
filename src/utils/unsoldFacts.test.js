@@ -6,10 +6,12 @@ import {
   guUnsoldText,
   hideEstimatedUnsold,
   inUnsoldList,
+  knownUnsoldCount,
   latestReofferById,
   reofferYearOf,
   unsoldRecordOf,
 } from "./unsoldFacts.mjs";
+import { unsoldFieldLabel } from "./unsoldState.mjs";
 
 /** 한국 시각으로 적은 순간. @param {string} s */
 const kst = (s) => new Date(`${s}+09:00`);
@@ -45,6 +47,30 @@ describe("hideEstimatedUnsold — 추정한 수만 지운다", () => {
     const apt = { unsold: 39, unsoldRate: 2.6, unsoldSource: "kosis" };
     hideEstimatedUnsold(apt);
     expect(apt.unsold).toBe(39);
+  });
+});
+
+describe("knownUnsoldCount — 줄을 세워도 되는 수", () => {
+  /** @type {Array<[string, any, number | null]>} */
+  const cases = [
+    ["청약홈 수", { unsold: 1187, unsoldSource: "applyhome" }, 1187],
+    ["지자체 명단 수", { unsold: 14, unsoldSource: "govlist" }, 14],
+    ["명단 미등재 0", { unsold: 0, unsoldSource: "govlist" }, 0],
+    ["완판 확인 0", { unsold: 0, unsoldSource: null }, 0],
+    ["통계청 비례배분", { unsold: 900, unsoldSource: "kosis" }, null],
+    ["통계청 비례배분 0", { unsold: 0, unsoldSource: "kosis" }, null],
+    ["출처를 모르는 수", { unsold: 12 }, null],
+    ["모름", { unsold: null, unsoldSource: null }, null],
+    ["명단 비공개는 수가 있어도", { unsold: 30, unsoldSource: "govlist", unsoldListedHidden: true }, null],
+  ];
+  it.each(cases)("%s", (_name, apt, want) => {
+    expect(knownUnsoldCount(apt)).toBe(want);
+  });
+
+  it("1 이상이면 상세 「미분양 세대」 글자와 같은 수다", () => {
+    const apt = { unsold: 1187, unsoldSource: "applyhome" };
+    expect(unsoldFieldLabel(apt.unsold, apt)).toBe("1,187세대");
+    expect(knownUnsoldCount(apt)).toBe(1187);
   });
 });
 

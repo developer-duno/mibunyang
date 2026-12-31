@@ -170,6 +170,24 @@ describe("DetailModal", () => {
     expect(container.textContent).toContain("경기 수원시 영통동");
   });
 
+  // 👤 12-31 「미분양률을 빼기」 — 점수 탭만 아직 남았다(점수를 없애는 다음 조각에서 뺀다)
+  it.each([
+    ["종합", "#sec-overview"],
+    ["시세", "#sec-price"],
+    ["입지", "#sec-location"],
+    ["분양", "#sec-presale"],
+    ["금융", "#sec-finance"],
+  ])("%s 탭에는 펼친 서랍까지 「미분양률」 줄이 없다", (label, id) => {
+    const base = makeItem();
+    const item = { ...base, apt: { ...base.apt, unsold: 150, unsoldRate: 37.3, unsoldSource: "applyhome" } };
+    const { container } = render(<DetailModal {...makeProps({ item })} />);
+    fireEvent.click(screen.getByRole("tab", { name: label }));
+    const panel = /** @type {Element} */ (container.querySelector(id));
+    for (const b of panel.querySelectorAll('[aria-expanded="false"]')) fireEvent.click(b);
+    expect((panel.textContent ?? "").length).toBeGreaterThan(50);
+    expect(panel.textContent).not.toMatch(/미분양률|37\.3/);
+  });
+
   // 프로필 가중치 막대 (세션 434 점수 근거 투명화 A+B) — profile 전달 시 노출.
   // weight-bar-summary 단언은 세션508 PR-3a 로 사라짐(요약 줄은 아래 "판정 한 줄"로 이관).
   it("profile 전달 시 프로필 가중치 막대 노출", () => {

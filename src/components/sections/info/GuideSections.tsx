@@ -58,7 +58,7 @@ const SORT_DESC: Record<string, string> = {
   // 정렬 키는 `hooks/useDataPipeline.ts` 의 `cats.benefit.totalWon` 내림차순 하나뿐 (세션 513).
   benefit: "혜택 금액이 큰 순서입니다.",
   newest: "데이터가 최근 업데이트된 순서입니다.",
-  unsoldRate: "미분양률이 높은 순서. 미분양 물량이 많은 단지를 먼저 보고 싶을 때 유용합니다.",
+  unsoldRate: "미분양 세대수가 많은 순서. 미분양 물량이 많은 단지를 먼저 보고 싶을 때 유용합니다.",
   units: "세대수가 많은 순서. 대단지를 선호할 때 유용합니다.",
   moveInSoon: "지금 입주 가능한 단지(준공 후 미분양)부터, 곧 입주 예정 순으로 정렬합니다.",
   subwayNear: "가장 가까운 지하철역까지 거리가 짧은 순서. 대중교통 접근성을 중시할 때 유용합니다.",

@@ -1,5 +1,5 @@
 import { gr } from "@/theme";
-import { fmtMoveIn, fmtCompetitionRate, fmtUnsoldRate, fmtPrice, fmtPriceRangeEok1 } from "@/lib/format";
+import { fmtMoveIn, fmtCompetitionRate, fmtPrice, fmtPriceRangeEok1 } from "@/lib/format";
 import { BUILDER_DEBT_TIERS } from "@/constants/scoringTiers";
 // 점수를 깎는 혐오시설이 무엇인지 **점수 쪽 표를 그대로** 읽는다 — 화면이 따로 목록을 들면
 // 그 순간부터 둘이 어긋난다(이번 사고가 정확히 그 어긋남이었다).
@@ -88,7 +88,6 @@ export const CHIP_ORDER: Readonly<Record<string, number>> = {
   //             성격이 그대로여서 유지한다.
   // ── 약점: 계급 1 (0.5 이상) ── 계급 안에서는 드문 것부터
   parkingLow: 11, // 주차 1대/세대 미만 (−0.96 / 9.2%)
-  unsoldHigh: 12, // 미분양 30%↑ (−0.84 / 14.3%)
   builderCredit: 13, // 시공사 부채비율 150% 초과 — 옛 "시공사 신용"(세션592 글자만 바꿈, id 유지) (−0.72 / 15.3%)
   // ── 약점: 계급 2 (0 초과) ──
   crimeDanger: 15, // 치안위험 5등급 (−0.19 / 5.5%)
@@ -161,7 +160,6 @@ export function hasRange(apt: Pick<Apt, "cmpScope" | "cmpMin" | "cmpMax">): bool
 }
 
 /* ── 기존 카드의 상수 (AptCard.tsx 에서 그대로 옮김) ── */
-const UNSOLD_ALERT_THRESHOLD = 30;
 /** 청약 경쟁률 배지 노출 단계 — 청약 진행/예정만 (미분양 제외, 모순 표시 차단) */
 const PRESALE_ACTIVE_STAGES = new Set(["분양중", "청약중", "분양계획"]);
 
@@ -362,7 +360,7 @@ export function buildCardChips(apt: Apt, res: ScoringResult, opts: BuildChipsOpt
   //    C 는 39.8% 가 되어 "흔한 중간"이 됐고, 진짜 바닥은 D(9.6%)로 내려갔다. 게이트를 C 에
   //    두면 열 곳 중 네 곳에 약점 칩이 붙어 경고가 소음이 되고, 정작 더 나쁜 D 에는 아무 표시가
   //    없다(옛 분포에서 D 가 0곳이라 드러나지 않던 구멍). 칩 빈도 9.6% 는 다른 약점 칩
-  //    (미분양 14.3%·시공사신용 15.3%·전세가율낮음 17.3%)과 같은 대역이다.
+  //    (시공사신용 15.3%·전세가율낮음 17.3%)과 같은 대역이다.
   if (!coordUnknown && a.schoolGrade === "D") {
     out.push({ id: "schoolLow", text: "학군 D", tone: "amber", layer: "bad" });
   }
@@ -414,14 +412,6 @@ export function buildCardChips(apt: Apt, res: ScoringResult, opts: BuildChipsOpt
   /* ── 안전·자금 ── */
   if (a.dsr40pass === true) {
     out.push({ id: "dsrPass", text: "DSR 통과", tone: "green", layer: "good", bold: true });
-  }
-  if (Number(a.unsoldRate ?? 0) >= UNSOLD_ALERT_THRESHOLD) {
-    out.push({
-      id: "unsoldHigh",
-      text: `미분양 ${fmtUnsoldRate(a.unsoldRate as number)}`,
-      tone: "red",
-      layer: "bad",
-    });
   }
   // 세션592 사장님 결정: 옛 칩은 "시공사 BBB" 처럼 등급 글자를 띄웠는데, 그 등급은 신용평가사 등급이 아니라
   //   부채비율로 계산한 값이다(`dart-builders.mjs estimateCreditGrade` — 정적 400/400 일치). 그래서 글자를
@@ -496,7 +486,7 @@ export function buildCardChips(apt: Apt, res: ScoringResult, opts: BuildChipsOpt
     out.push({ id: "crimeGood", text: "치안우수", tone: "green", layer: "good" });
   }
   // 세션689 PR-3: 지자체 명단에 올라 있으나 수는 비공개(VIEW `unsoldListedHidden` — 칸이 없거나 거짓이면 칩 없음).
-  //   수를 모르므로 「미분양 30%↑」 칩(unsoldRate null)은 안 뜨고, 상태 칩도 날짜만(moveInUnknown) 그대로다.
+  //   수를 모르므로 상태 칩은 날짜만(moveInUnknown) 그대로다.
   //   글자는 문구표 `UNSOLD_STATE_LABEL`(src/utils/unsoldState.mjs) — 상세·정적 장·점수 detail 과 같은 말.
   if (isUnsoldListedHidden(a)) {
     const chipText = UNSOLD_STATE_LABEL.hidden.chip;
