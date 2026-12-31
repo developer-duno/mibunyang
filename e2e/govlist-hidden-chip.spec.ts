@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 import { gotoListTab, stubApartmentsWith, stubProxyApis } from "./helpers";
 
 // 세션689 PR-3(설계서 docs/superpowers/plans/2026-11-01-govlist-unsold-source.md §6 · 👤 Q7·Q8·11/04) —
-// 지자체 명단 등재·수 비공개 카드가 ① 기본 목록(「미분양 없는 단지 보기」 꺼짐 = hideNoUnsold)에 남고
+// 지자체 명단 등재·수 비공개 카드가 ① 기본 목록(「미분양 기록이 없는 단지도 보기」 꺼짐 = hideNoUnsold)에 남고
 // ② 칩 「미분양 수 비공개 · 대구시 9월 명단」 ③ 편차 막대 미분양 줄 끝 글자 「비공개」를 그리는지 실제 화면으로 본다.
 // 픽스처 = CI 공용 목록(운영 응답에서 고른 8곳)에 두류 꼴 한 장을 덧붙인 것 — 운영 DB 에는 아직 그 칸이 없다.
 

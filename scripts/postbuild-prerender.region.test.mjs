@@ -139,10 +139,10 @@ describe("값 표기 = 화면 함수와 같은 결과 (사본 drift 막기)", ()
   ]))("입주 %s / %s", (c, m) => {
     expect(fmtMoveInNode(c, m)).toBe(fmtMoveIn(c, m));
   });
-  it("미분양 남음·모름은 화면 상세(FIELD_META unsold)와 같은 말, 0 은 사장님 확인 시안의 말 '미분양 0 (분양 완료)'", () => {
+  it("수를 알면 화면 상세(FIELD_META unsold)와 같은 말, 모르면 빈 글자, 0 은 사장님 확인 시안의 말 '미분양 0 (분양 완료)'", () => {
     const fmt = /** @type {(v: any) => string} */ (FIELD_META.unsold.fmt);
     expect(hubUnsoldText(1234)).toBe(`미분양 ${fmt(1234)}`);
-    expect(hubUnsoldText(null)).toBe(`미분양 ${fmt(null)}`);
+    expect(hubUnsoldText(null)).toBe("");
     expect(hubUnsoldText(0)).toBe("미분양 0 (분양 완료)");
   });
   it.each(/** @type {Array<[any, any]>} */ ([
@@ -164,11 +164,11 @@ describe("구 허브 — 그 구 단지 전부, 제목·순서·링크", () => {
     expect(p.segments).toEqual(["서울", "구로구"]);
   });
   it("h1·title = 결정 34 꼴 + 시도(결정 38) (미분양 0 단지도 센다)", () => {
-    expect(p.html).toContain("<h1>서울 구로구 분양·미분양 아파트 3곳 (미분양 남음 2곳)</h1>");
-    expect(p.html).toContain("<title>서울 구로구 분양·미분양 아파트 3곳 (미분양 남음 2곳) | 미분양 비교</title>");
-    expect(p.html).toContain('<meta property="og:title" content="서울 구로구 분양·미분양 아파트 3곳 (미분양 남음 2곳) | 미분양 비교" />');
-    expect(p.html).toContain('<meta name="twitter:title" content="서울 구로구 분양·미분양 아파트 3곳 (미분양 남음 2곳) | 미분양 비교" />');
-    expect(p.html).toContain('<meta name="description" content="서울 구로구 분양·미분양 아파트 3곳 (미분양 남음 2곳) — ');
+    expect(p.html).toContain("<h1>서울 구로구 분양·미분양 아파트 3곳 (미분양 기록 2곳)</h1>");
+    expect(p.html).toContain("<title>서울 구로구 분양·미분양 아파트 3곳 (미분양 기록 2곳) | 미분양 비교</title>");
+    expect(p.html).toContain('<meta property="og:title" content="서울 구로구 분양·미분양 아파트 3곳 (미분양 기록 2곳) | 미분양 비교" />');
+    expect(p.html).toContain('<meta name="twitter:title" content="서울 구로구 분양·미분양 아파트 3곳 (미분양 기록 2곳) | 미분양 비교" />');
+    expect(p.html).toContain('<meta name="description" content="서울 구로구 분양·미분양 아파트 3곳 (미분양 기록 2곳) — ');
     expect(countOf(p.html, "<h1>")).toBe(1);
   });
   it("canonical·og:url = 인코딩된 절대 주소", () => {
@@ -345,7 +345,7 @@ describe("이름 방어 — 공백·한글·시도 아닌 값·폴더로 못 쓰
     expect(R.pages.some((p) => p.segments.some((s) => s.includes("/") || s.includes("..")))).toBe(false);
     expect(/** @type {any} */ (page("서울")).html).toContain('<li><a href="/apt/x2">');
     expect(/** @type {any} */ (page("경기")).html).toContain('<li><a href="/apt/x3">');
-    expect(/** @type {any} */ (page("경기")).html).toContain("<h1>경기 분양·미분양 아파트 4곳 (미분양 남음 4곳)</h1>");
+    expect(/** @type {any} */ (page("경기")).html).toContain("<h1>경기 분양·미분양 아파트 4곳 (미분양 기록 4곳)</h1>");
     expect(R.pages.filter((p) => p.html.includes("/apt/x2"))).toHaveLength(1);
   });
   it("단지 0곳 시도(부산)는 허브가 없다 · 시도 허브는 있는 시도만", () => {
@@ -360,8 +360,8 @@ describe("이름 방어 — 공백·한글·시도 아닌 값·폴더로 못 쓰
 describe("시도 허브 (결정 36) — 구 목록 + 단지 수, 구 빈 단지는 단지 줄로", () => {
   it("서울: h1 은 시도 전체 수, 구 목록은 단지 수 많은 순 → 이름순", () => {
     const p = /** @type {any} */ (page("서울"));
-    expect(p.html).toContain("<h1>서울 분양·미분양 아파트 7곳 (미분양 남음 5곳)</h1>"); // 폴더로 못 쓰는 구(x2)도 센다(F4)
-    const gus = [...p.html.matchAll(/<li><a href="\/region\/[^"]+">([^<]+)<\/a> (\d+)곳 \(미분양 남음 (\d+)곳\)<\/li>/g)].map(
+    expect(p.html).toContain("<h1>서울 분양·미분양 아파트 7곳 (미분양 기록 5곳)</h1>"); // 폴더로 못 쓰는 구(x2)도 센다(F4)
+    const gus = [...p.html.matchAll(/<li><a href="\/region\/[^"]+">([^<]+)<\/a> (\d+)곳 \(미분양 기록 (\d+)곳\)<\/li>/g)].map(
       (m) => `${m[1]}:${m[2]}:${m[3]}`,
     );
     expect(gus).toEqual(["구로구:3:2", "강서구:2:2", "중구:1:0"]);
@@ -371,7 +371,7 @@ describe("시도 허브 (결정 36) — 구 목록 + 단지 수, 구 빈 단지�
   });
   it("세종(구 빈 행): 구 목록 없이 단지 줄 2개, 빵부스러기 전국 › 세종", () => {
     const p = /** @type {any} */ (page("세종"));
-    expect(p.html).toContain("<h1>세종 분양·미분양 아파트 2곳 (미분양 남음 1곳)</h1>");
+    expect(p.html).toContain("<h1>세종 분양·미분양 아파트 2곳 (미분양 기록 1곳)</h1>");
     expect(p.html).not.toContain("<h2>시군구</h2>");
     expect(countOf(p.html, '<li><a href="/apt/')).toBe(2);
     expect(p.html).toContain('<a href="/">전국</a> › 세종');
@@ -408,7 +408,7 @@ describe("hubAptOrder 경계", () => {
   });
 });
 
-// 세션689 PR-3(👤 Q8 · 설계서 govlist §6) — 명단 등재·수 비공개도 「미분양 남음」으로 센다 · 글자는 화면 상세와 같다
+// 세션689 PR-3(👤 Q8 · 설계서 govlist §6) — 명단 등재·수 비공개도 「미분양 기록」으로 센다 · 글자는 화면 상세와 같다
 describe("허브 — 명단 등재·수 비공개 (세션689)", () => {
   const HID = { region: "대구", gu: "달서구", unsold: null, unsoldRate: null, unsoldSource: "govlist", unsoldListedHidden: true, unsoldListedAsOf: "2026-09-30" };
   it("단지 줄 글자 = 「미분양 비공개 (대구시 2026년 9월말 명단)」 = 「미분양 」 + 화면 상세(FIELD_META unsold)", () => {
@@ -424,10 +424,10 @@ describe("허브 — 명단 등재·수 비공개 (세션689)", () => {
     for (const a of [undefined, {}, { unsoldListedHidden: false, unsoldSource: "kosis" }]) {
       expect(hubUnsoldText(1234, a)).toBe("미분양 1,234세대");
       expect(hubUnsoldText(0, a)).toBe("미분양 0 (분양 완료)");
-      expect(hubUnsoldText(null, a)).toBe("미분양 —");
+      expect(hubUnsoldText(null, a)).toBe("");
     }
   });
-  it("정렬·제목 수 — 비공개 단지는 「남음」 쪽(모름보다 앞) · 제목 「미분양 남음」에 센다", () => {
+  it("정렬·제목 수 — 비공개 단지는 「기록」 쪽(모름보다 앞) · 제목 「미분양 기록」에 센다", () => {
     const xs = [apt("a", { unsold: null, units: 900 }), apt("h", { ...HID, units: 10 }), apt("b", { unsold: 0, units: 500 })];
     expect([...xs].sort(hubAptOrder).map((x) => x.id)).toEqual(["h", "a", "b"]);
     const L = [
@@ -436,8 +436,24 @@ describe("허브 — 명단 등재·수 비공개 (세션689)", () => {
       apt("d3", { region: "대구", gu: "달서구", name: "남음단지", unsold: 4 }),
     ];
     const p = buildRegionPages(TEMPLATE, L).pages.find((q) => q.segments.join("/") === "대구/달서구");
-    expect(p?.html).toContain("<h1>대구 달서구 분양·미분양 아파트 3곳 (미분양 남음 2곳)</h1>");
+    expect(p?.html).toContain("<h1>대구 달서구 분양·미분양 아파트 3곳 (미분양 기록 2곳)</h1>");
     expect(p?.html).toContain("미분양 비공개 (대구시 2026년 9월말 명단)");
+    expect(p?.html).not.toContain("미분양 —"); // 모르면 조각째 뺀다(세션719)
+    expect(p?.html).toMatch(/모름단지<\/a>[^<]* · 총 |모름단지<\/a>[^<]*총 /);
+  });
+});
+
+// 세션719 — 첫 목록과 같은 판정(근거 칸)으로 세고 줄 세운다. 근거가 있어도 수를 모르면 줄에 미분양 글자가 없다.
+describe("허브 — 근거 칸 (세션719)", () => {
+  it("근거가 있는 단지를 먼저 세우고 제목 수에 센다", () => {
+    const L = [
+      apt("r1", { region: "대구", gu: "중구", units: 900, unsold: null, unsoldRecord: null }),
+      apt("r2", { region: "대구", gu: "중구", units: 100, unsold: null, unsoldRecord: "naver" }),
+      apt("r3", { region: "대구", gu: "중구", units: 200, unsold: 4, unsoldRecord: "fact" }),
+    ];
+    expect([...L].sort(hubAptOrder).map((x) => x.id)).toEqual(["r3", "r2", "r1"]);
+    const p = buildRegionPages(TEMPLATE, L).pages.find((q) => q.segments.join("/") === "대구/중구");
+    expect(p?.html).toContain("<h1>대구 중구 분양·미분양 아파트 3곳 (미분양 기록 2곳)</h1>");
   });
 });
 

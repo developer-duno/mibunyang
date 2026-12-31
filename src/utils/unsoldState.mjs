@@ -33,8 +33,8 @@ export function isUnsoldListedHidden(a) {
 }
 
 /**
- * 「미분양 있음」으로 세는가 — 「미분양만 보기」(기본 목록)·필터 개수 배지·시장 요약 모집단·허브 정렬·허브 제목
- * 「미분양 남음 N곳」이 모두 이 한 함수를 부른다(👤 Q8 「미분양 있음으로 셈」).
+ * 이 단지의 미분양을 단지 자료로 아는가(수 1 이상 · 명단 비공개 등재 — 👤 Q8 「미분양 있음으로 셈」).
+ * 첫 목록·허브 정렬 같은 「기록」 판정은 `unsoldFacts.mjs` `inUnsoldList` 가 이 함수 위에 다른 근거를 더해 한다(세션719).
  * `scripts/govlist-screen-impact.mjs` `unsoldFilterPr3` 와 같은 규칙(unsoldState.test.js 가 맞댄다).
  * @param {AptLike} a
  */
@@ -98,7 +98,7 @@ function dashList(s) {
  * 상태 3 × 자리 문구표. 자리:
  *   chip        카드 칩(`src/constants/cardChips.ts`) — null 이면 칩 없음
  *   field       상세 「미분양 세대」 값(`FIELD_META.unsold.fmt`) · 정적 장 기본 정보 줄의 「미분양 …」 꼬리(`aptStaticBody.mjs`)
- *   hub         지역 허브 단지 줄(`postbuild-prerender.mjs` hubUnsoldText)
+ *   hub         지역 허브 단지 줄(`postbuild-prerender.mjs` hubUnsoldText)·가까운 단지 칩 — 모르면 빈 글자(부르는 쪽이 조각째 뺀다 · 세션719)
  *   scoreInfo   점수 탭 미분양률 info(`scoreRisk.ts`) — null 이면 기존 숫자 경로(listedZero = 0%)
  *   scoreDetail 점수 탭 미분양률 detail(`scoreRisk.ts`) — 점수는 그대로 「모름 40」(👤 Q3)
  *   admin       관리자 점수 분해표의 「미분양 상태」 한 줄
@@ -125,7 +125,7 @@ export const UNSOLD_STATE_LABEL = Object.freeze({
   unknown: {
     chip: null,
     field: () => "—",
-    hub: () => "미분양 —",
+    hub: () => "",
     scoreInfo: () => "미분양 자료 없음 (중립)",
     scoreDetail: () => "미분양 자료 없음 (중립 40점)",
     admin: () => "모름",
@@ -136,13 +136,13 @@ export const UNSOLD_STATE_LABEL = Object.freeze({
 export const UNSOLD_DEVIATION_HIDDEN_TEXT = "비공개";
 
 /**
- * 상세 「미분양 세대」 값 — 정적 장(`aptStaticBody.mjs` unsoldFieldText)이 이 함수를 부른다. 화면 상세 `FIELD_META.unsold.fmt`
- * (`fieldMeta.ts` unsold.fmt)는 같은 판정·문구표를 따로 쓰는 쌍둥이라 두 글자가 같은지는 `aptStaticBody.test.jsx`(unsoldFieldText ↔ fmt)가 지킨다.
- * 숫자(1 이상)는 기존 꼴 `N세대`(천 단위 쉼표), 그 밖은 문구표.
+ * 상세 「미분양 세대」 값 — 화면 `FIELD_META.unsold.fmt`(`fieldMeta.ts`)와 정적 장(`aptStaticBody.mjs` unsoldFieldText)이 같이 부른다.
+ * 숫자(1 이상)는 기존 꼴 `N세대`(천 단위 쉼표), 수를 모르면(null) 「미수집」(세션719), 그 밖은 문구표.
  * @param {unknown} v @param {AptLike} [a]
  */
 export function unsoldFieldLabel(v, a) {
   const st = unsoldStateOf({ ...(a ?? {}), unsold: v });
   if (st == null) return `${Number(v).toLocaleString("ko-KR")}세대`;
+  if (st === "unknown" && v == null) return "미수집";
   return UNSOLD_STATE_LABEL[st].field(unsoldListSource(a));
 }

@@ -251,6 +251,26 @@ describe("buildCardChips — 상태(status) 층", () => {
     expect(find(chips, "moveInDone")).toBeUndefined();
   });
 
+  it("세션719 — 수를 모르면 준공 날짜 칩 바로 옆에 구 합계 한 칩, 수를 알면(0 포함) 없다", () => {
+    const gu = { gu: "강동구", guUnsold: 185, guUnsoldPlace: "강동구", guUnsoldMonth: "202610", completion: "202401" };
+    const chips = build({ ...gu, unsold: null });
+    const ids = idsOf(chips);
+    expect(ids.indexOf("guUnsold")).toBe(ids.indexOf("moveInUnknown") + 1);
+    expect(find(chips, "guUnsold")).toEqual({
+      id: "guUnsold",
+      text: "강동구 전체 미분양 185세대 (10월)",
+      tone: "plain",
+      layer: "status",
+    });
+    for (const over of [
+      { unsold: 0 },
+      { unsold: 7 },
+      { unsold: null, unsoldListedHidden: true },
+      { unsold: null, guUnsold: null },
+    ])
+      expect(find(build({ ...gu, ...over }), "guUnsold")).toBeUndefined();
+  });
+
   it("미분양 미상이어도 준공이 아직 안 지났으면 입주예정 그대로(변경 없음)", () => {
     const chips = build({ completion: "209912", unsold: null });
     expect(find(chips, "moveInSoon")).toBeDefined();

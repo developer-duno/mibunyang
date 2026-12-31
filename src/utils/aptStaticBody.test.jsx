@@ -104,7 +104,7 @@ function refBasic(m) {
     out.push(`분양가: ${fmtPrice(m.price)}${hasKnownArea(m.area) ? ` (전용 ${fmtArea(m.area)})` : ""}`);
   const u = FIELD_META.units.fmt(m.units, m);
   const s = FIELD_META.unsold.fmt(m.unsold, m);
-  const uu = [u !== "정보 없음" ? `총 ${u}` : null, s !== "—" ? `미분양 ${s}` : null].filter(Boolean);
+  const uu = [u !== "정보 없음" ? `총 ${u}` : null, s !== "—" && s !== "미수집" ? `미분양 ${s}` : null].filter(Boolean);
   if (uu.length) out.push(uu.join(" · "));
   const mi = fmtMoveIn(m.completion, m.presaleMoveIn);
   if (mi !== "-") out.push(`입주: ${mi}`);
@@ -138,7 +138,7 @@ function refBasic(m) {
   const ue = draw(<UnsoldEventCard apt={m} />);
   const cnt = txt(ue.querySelector('[data-field="unsoldEventCount"]'));
   if (cnt && !cnt.endsWith("—")) {
-    const last = txt(ue.querySelector('[data-field="lastUnsoldEventAt"]'));
+    const last = txt(ue.querySelector('[data-field="reofferYear"]'));
     out.push(`${cnt}${last && !last.endsWith("—") ? ` ${last}` : ""}`);
   }
   cleanup();
@@ -372,8 +372,15 @@ describe("목업 예시값 (고척 푸르지오 힐스테이트 ah-2025910101)",
       "입주: 2028년 08월",
       "시공사: (주)대우건설, 현대엔지니어링(주)",
       "잔여세대 청약 경쟁률: 90 : 1 (3,502명 신청 / 잔여 39세대 모집)",
-      "추가 모집 1회 · 마지막 2025.05",
+      "추가 모집 1회",
     ]);
+  });
+  it("세션719 — 마지막 다시 모집은 해만 · 미분양 수를 모르면 그 조각째 뺀다(화면과 같음)", () => {
+    const apt = { ...m, reofferYear: 2026, unsold: null, unsoldSource: null };
+    const L = N.basicLinesNode(apt);
+    expect(L).toContain("추가 모집 1회 · 마지막 2026년");
+    expect(L).toContain("총 983세대");
+    expect(L).toEqual(refBasic(apt));
   });
   it("실거래 비교 — 「분양가」 줄 없음 · 평형 표 h3", () => {
     const L = lines("실거래 비교");

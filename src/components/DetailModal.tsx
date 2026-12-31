@@ -738,6 +738,7 @@ export const DetailModal = memo(function DetailModal({
                     apartmentId={apt.id as string}
                     siblingIds={apt.siblingIds as string[] | undefined}
                     unsold={(apt.unsold as number | null | undefined) ?? null}
+                    unsoldSource={apt.unsoldSource}
                   />
                 </div>
 

@@ -14,6 +14,7 @@ import { getSupabase } from "../_lib/supabase.js";
 import { withHandler } from "../_lib/handler.js";
 import { validateApartmentListQuery } from "../_lib/proxyValidation.js";
 import { excludeLeaseUnits } from "../../src/constants/leaseTypes.mjs";
+import { hideEstimatedUnsold } from "../../src/utils/unsoldFacts.mjs";
 
 const BATCH_SIZE = 1000;
 
@@ -86,8 +87,9 @@ export default withHandler({ method: "GET", rateLimit: "proxy", handler: async (
     // presaleType 미수집 단지(전체의 약 36%)까지 사라진다.
     const visible = excludeLeaseUnits(allData);
 
-    // null → 기본값 정리 (기존 JSON과 호환)
-    const cleaned = visible.map(sanitize);
+    // 추정한 미분양 수 제외(정적 JSON 과 같은 거름 · 세션719) + null → 기본값 정리 (기존 JSON과 호환).
+    // 근거 칸(unsoldRecord 등)은 안 붙인다 — 이 길로 켜면 첫 목록은 사실 있는 단지만 남는다.
+    const cleaned = visible.map(hideEstimatedUnsold).map(sanitize);
 
     // 데이터 최신성: 가장 최근 updated_at
     const { data: latestRow } = await supabase

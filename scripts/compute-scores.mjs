@@ -14,6 +14,7 @@
  */
 import { loadEnv, getSupabase, upsertBatch, log, logError, createReporter, recordCollectorRun, selectAll, sleep } from "./collectors/_shared.mjs";
 import { computeRegionalMedians, calcCats } from "@/scoring/engine";
+import { hideEstimatedUnsold } from "../src/utils/unsoldFacts.mjs";
 
 // ── 설정 ─────────────────────────────────────────────────────
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -144,7 +145,7 @@ export async function main() {
 
   // 1) 전체 아파트 로드 (apartments_flat VIEW)
   log("compute-scores", "아파트 데이터 로드 중...");
-  const allApartments = [];
+  let allApartments = [];
   let offset = 0;
 
   while (true) {
@@ -184,6 +185,9 @@ export async function main() {
     await recordCollectorRun(PHASE, { ...reporter.summary(), status: "failure", errorMessage: notReady });
     process.exit(EXIT_CMP_NOT_READY);
   }
+
+  // 1-2) 추정한 미분양 수를 지운다 — 지역 중앙값이 추정으로 만들어지지 않게 중앙값 **앞**에서(세션719)
+  allApartments = allApartments.map(hideEstimatedUnsold);
 
   // 2) 지역 중앙값 계산
   const regionMedians = computeRegionalMedians(allApartments);

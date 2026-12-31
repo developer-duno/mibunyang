@@ -1,4 +1,4 @@
-import { formatDeviationValue, type DeviationFieldSpec } from "@/constants/deviationFields";
+import type { DeviationFieldSpec } from "@/constants/deviationFields";
 import {
   MIN_ANY_SAMPLE,
   MIN_REGION_SAMPLE,
@@ -19,9 +19,8 @@ export type Deviation = {
    * `sparse`  비교할 단지가 너무 적음 (G1)
    * `uniform` 그 지역이 다 같은 값이라 비교가 무의미 (G2)
    * `missing` 이 단지 값이 없음 / 센티널 (G3)
-   * `estimated` 실측 없이 추정치만 있음 — 값만 보이고 막대 위치·비교 문구는 없다(세션576 D5-b)
    */
-  state: "ok" | "sparse" | "uniform" | "missing" | "estimated";
+  state: "ok" | "sparse" | "uniform" | "missing";
   /**
    * 0~100. 판정하는 줄은 **클수록 유리**(낮을수록 좋은 지표는 뒤집는다), `neutral` 줄은 백분위 그대로
    * (클수록 값이 큼). 지금 8줄은 둘 다 "막대가 오른쪽일수록 값이 큼"이다 — 남은 판정 줄(주차·전용률)이
@@ -174,22 +173,6 @@ export function computeDeviation(
 }
 
 /**
- * 편차 한 줄에 넘길 값 — 이 단지 값이 비었고 spec 에 `fallback` 이 있으면 추정치를 쓴다.
- *
- * 추정 조건은 `== null` 하나다(점수 엔진 engine.ts `_noParking: apt.parkingRatio == null` 과 같다).
- * 실측값이 있으면 절대 덮지 않는다. 추정도 못 하면 원값을 그대로 돌려줘 `미수집` 이 된다.
- */
-export function resolveDeviationInput(
-  spec: DeviationFieldSpec,
-  apt: Record<string, unknown>
-): { value: unknown; estimated: boolean } {
-  const own = apt[spec.field];
-  if (own != null || !spec.fallback) return { value: own, estimated: false };
-  const est = spec.fallback.estimate(...spec.fallback.from.map((f) => apt[f]));
-  return est == null ? { value: own, estimated: false } : { value: est, estimated: true };
-}
-
-/**
  * 값이 빈 줄(`missing`)의 끝 글자 — spec 에 `missingText` 가 있고 그 재료가 사실을 알려 주면 「미수집」 대신 그 글자
  * (세션689 PR-3 · 미분양 줄 「비공개」). 상태·막대 모양(회색 빗금)은 그대로. 그 밖의 상태·spec 은 받은 그대로 돌려준다.
  */
@@ -200,27 +183,9 @@ export function withMissingText(spec: DeviationFieldSpec, apt: Record<string, un
 }
 
 /**
- * 추정치 줄 — **지역 분포와 견주지 않는다**(세션576 D5-b, 사장님 결정).
- *
- * 검사관 실측: 주차 추정치와 실측값의 오차가 p10 −0.61 · p90 +0.69 인데 실측 분포의 사분위 폭은
- * 0.28 이다. 오차가 분포 폭보다 커서 막대 위치(백분위)와 "평균 수준"·"여유" 같은 비교 문구는 소음이다.
- * 그래서 값(`추정 1.13대/세대`)만 보이고 막대는 비교 불가 줄과 같은 회색으로 둔다(fav null).
- */
-export function estimatedDeviation(spec: DeviationFieldSpec, value: unknown): Deviation {
-  return {
-    state: "estimated",
-    fav: null,
-    text: formatDeviationValue(spec, value, true),
-    tone: "neutral",
-    nationalFallback: false,
-  };
-}
-
-/**
  * 편차 줄들이 읽는 입력이 두 단지에서 같은가 — memo 비교 함수용.
  *
- * 필드 값과 **추정에 쓰는 필드(`fallback.from`)** 를 같은 순회에서 본다. 필드 값만 보면
- * 추정 재료(주차대수 등)만 바뀐 단지가 옛 화면으로 남는다(스킬 silent-cache "키에 빠진 입력").
+ * 필드 값과 빈 줄 끝 글자 재료(`missingText.from`)를 같은 순회에서 본다 — 재료만 바뀐 단지가 옛 화면으로 남지 않게.
  */
 export function deviationInputsEqual(
   fields: readonly DeviationFieldSpec[],
@@ -229,9 +194,6 @@ export function deviationInputsEqual(
 ): boolean {
   for (const f of fields) {
     if (a[f.field] !== b[f.field]) return false;
-    for (const dep of f.fallback?.from ?? []) {
-      if (a[dep] !== b[dep]) return false;
-    }
     // 세션689: 빈 줄 끝 글자 재료(`missingText.from` — 미분양 줄 「비공개」)도 같은 순회에서 본다
     for (const dep of f.missingText?.from ?? []) {
       if (a[dep] !== b[dep]) return false;
@@ -262,8 +224,6 @@ export function deviationAriaLabel(
       return `${spec.label} ${formattedValue}. ${where}에 비교할 단지가 적어 견주지 못했습니다.`;
     case "uniform":
       return `${spec.label} ${formattedValue}. ${where} 단지들이 모두 같은 값이라 견줄 수 없습니다.`;
-    case "estimated":
-      return `${spec.label} ${formattedValue}. 추정치라 지역 단지들과 견주지 않았습니다.`;
     default:
       // 세션539 A-6: DeviationStrip.tsx 헤더와 같은 이유로 "아파트"라 단정하지 않는다 —
       // 대조군(regionalStats.ts:90)은 region 하나로만 묶여 오피스텔·재건축이 섞여 있다.

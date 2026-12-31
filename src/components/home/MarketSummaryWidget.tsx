@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from "react";
 import { C, F } from "@/theme";
 import { WidgetCard } from "./WidgetCard";
-import { countsAsUnsold } from "@/utils/unsoldState.mjs";
+import { inUnsoldList, officialUnsoldSource } from "@/utils/unsoldFacts.mjs";
 import type { ScoredApt } from "@/types/hooks";
 
 /** 가격대 칸 클릭 = 그 예산으로 목록 보기. 억 단위(BudgetPanel 과 같은 단위). */
@@ -40,29 +40,11 @@ const BUDGET_BANDS: Array<{ label: string; minEok: number | null; maxEok: number
 const EOK = 10000;
 
 /**
- * 표본이 이보다 적은 지역은 중위값이 한두 단지에 휘둘린다.
- * 값을 감추지는 않되(그 지역 손님에게는 자기 지역이 보여야 한다) 몇 곳 기준인지 함께 적는다.
- * 실측 근거(2026-09-20 라이브 1,895곳): 제주 10곳 55.5% · 세종 10곳 0.5% —
- * 2위 부산(9.7%)의 5.7배인 제주가 오류가 아니라 실제값이라, 감추면 거짓이 되고
- * 표식 없이 두면 "제주가 전국 최악"으로 읽힌다.
- */
-const SMALL_SAMPLE_N = 20;
-
-/**
  * 처음에 보여줄 지역 수. 17개를 다 펼치면 현황판이 휴대폰 화면의 73%(1,171px)를 먹어
  * 홈의 다른 위젯(추천·지도·최근 본)이 한참 아래로 밀린다(세션552 화면 실측).
- * 미분양률이 높은 5곳이 이 위젯의 요지라 그것만 먼저 보이고, 나머지는 눌러서 편다.
+ * 미분양이 많은 5곳이 이 위젯의 요지라 그것만 먼저 보이고, 나머지는 눌러서 편다.
  */
 const REGION_PREVIEW_N = 5;
-
-function median(sorted: number[]): number | null {
-  return sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
-}
-
-/** 유효한 숫자만 오름차순으로 (null·비유한 제외) */
-function numsAsc(values: Array<number | null | undefined>): number[] {
-  return values.filter((v): v is number => typeof v === "number" && Number.isFinite(v)).sort((a, b) => a - b);
-}
 
 export type BudgetBucket = { label: string; count: number; minEok: number | null; maxEok: number | null };
 
@@ -92,67 +74,31 @@ export function buildBudgetBuckets(scored: ScoredApt[]): BudgetBucket[] {
       const p = s.apt.price;
       // 가격이 없거나 0 이하면 제외 — "3억 미만"에 쓸어 담지 않는다
       if (typeof p !== "number" || !Number.isFinite(p) || p <= 0) return false;
-      // 목록의 기본값(hideNoUnsold)과 같은 모집단 — 미분양이 없는 단지는 목록에 안 뜬다
-      //   세션689 PR-3: 목록 필터와 **같은 함수**(countsAsUnsold — 명단 등재·수 비공개도 「있음」, 👤 Q8)
-      if (!countsAsUnsold(s.apt)) return false;
+      // 목록의 기본값(hideNoUnsold)과 같은 모집단 — 목록 필터와 **같은 함수**라 칸의 수 = 눌렀을 때 목록 수
+      if (!inUnsoldList(s.apt)) return false;
       return p >= lo && p <= hi; // 폐구간 — filterEngine 과 같은 잣대
     }).length;
     return { label: b.label, count, minEok: b.minEok, maxEok: b.maxEok };
   });
 }
 
-export type RegionBar = {
-  region: string;
-  /** 그 지역 단지 수(전체) */
-  count: number;
-  /** 미분양률 값이 있는 단지 수 = 중위값의 실제 표본 */
-  sampleN: number;
-  medUnsoldRate: number | null;
-  /** 표본이 적어 중위값이 흔들릴 수 있는 지역 */
-  smallSample: boolean;
-};
+export type RegionBar = { region: string; unsold: number };
 
 /**
- * 지역별 미분양률 중위 — 높은 순. 값이 없는 지역은 뒤로 민다.
- * 여기서는 중위를 쓴다 — 지역 안에서는 "그 지역이 대체로 어떤가"가 곧 손님의 물음이고,
- * 17개 지역을 나란히 놓는 것 자체가 전국 하나로 줄이지 않는다는 뜻이다.
+ * 시도별 미분양 세대수(국토교통부 공식 합계) — 많은 순. 값은 굽기가 그 시도의 모든 카드에 똑같이 붙인 `sidoUnsold` 다.
+ * 단지 미분양률의 중위를 쓰지 않는다 — 단지 수를 아는 곳이 지역마다 두어 곳뿐이라 지역을 대표하지 못한다(세션719).
+ * 칸이 없는 옛 자료면 빈 배열(= 막대를 그리지 않는다).
  */
 export function buildRegionBars(scored: ScoredApt[]): RegionBar[] {
-  const byRegion = new Map<string, ScoredApt[]>();
-  for (const s of scored) {
-    const r = s.apt.region;
-    if (!r) continue;
-    const bucket = byRegion.get(r);
-    if (bucket) bucket.push(s);
-    else byRegion.set(r, [s]);
+  const byRegion = new Map<string, number>();
+  for (const { apt } of scored) {
+    if (apt.region && apt.sidoUnsold != null) byRegion.set(apt.region, apt.sidoUnsold);
   }
-  const bars: RegionBar[] = [];
-  for (const [region, items] of byRegion) {
-    const rates = numsAsc(items.map((s) => s.apt.unsoldRate));
-    bars.push({
-      region,
-      count: items.length,
-      sampleN: rates.length,
-      medUnsoldRate: median(rates),
-      smallSample: rates.length > 0 && rates.length < SMALL_SAMPLE_N,
-    });
-  }
-  return bars.sort((a, b) => {
-    // 순서 = ①값 있는 것 먼저 ②표본 충분한 것 먼저 ③미분양률 높은 순 ④단지 많은 순.
-    // ②가 핵심 — 표본 10곳짜리 제주(55.5%)가 맨 위에서 가장 긴 막대를 차지하면,
-    // 회색·표식을 붙여도 눈에는 "제주가 전국 최악"으로 읽힌다(세션552 화면 실측).
-    // 값을 감추지 않으면서 순위만 내려 그 인상을 없앤다.
-    if (a.medUnsoldRate == null && b.medUnsoldRate == null) return b.count - a.count;
-    if (a.medUnsoldRate == null) return 1;
-    if (b.medUnsoldRate == null) return -1;
-    if (a.smallSample !== b.smallSample) return a.smallSample ? 1 : -1;
-    if (b.medUnsoldRate !== a.medUnsoldRate) return b.medUnsoldRate - a.medUnsoldRate;
-    return b.count - a.count;
-  });
+  return [...byRegion].map(([region, unsold]) => ({ region, unsold })).sort((a, b) => b.unsold - a.unsold);
 }
 
 /**
- * 시장 현황판 (PR-5) — 가격대별 단지 수 + 지역별 미분양률 막대.
+ * 시장 현황판 (PR-5) — 가격대별 단지 수 + 시도별 미분양 세대수 막대.
  * 점수 파생 금지(비로그인 공개 정책). 이미 로드된 scored 를 클라이언트 집계, 새 fetch 0.
  */
 export const MarketSummaryWidget = memo(function MarketSummaryWidget({
@@ -168,9 +114,10 @@ export const MarketSummaryWidget = memo(function MarketSummaryWidget({
   const shownBars = regionsOpen ? bars : bars.slice(0, REGION_PREVIEW_N);
 
   const maxBucket = useMemo(() => buckets.reduce((m, b) => (b.count > m ? b.count : m), 0), [buckets]);
-  const maxRate = useMemo(
-    () => bars.reduce((m, b) => (b.medUnsoldRate != null && b.medUnsoldRate > m ? b.medUnsoldRate : m), 0),
-    [bars]
+  const maxUnsold = bars[0]?.unsold ?? 0; // 많은 순이라 첫 막대가 가장 길다
+  const unsoldSource = useMemo(
+    () => officialUnsoldSource(scored.find((s) => s.apt.guUnsoldMonth)?.apt.guUnsoldMonth),
+    [scored]
   );
 
   const bucketInner = (b: BudgetBucket) => (
@@ -192,33 +139,24 @@ export const MarketSummaryWidget = memo(function MarketSummaryWidget({
     </>
   );
 
-  const barRow = (b: RegionBar) => {
-    const pct = b.medUnsoldRate != null && maxRate > 0 ? (b.medUnsoldRate / maxRate) * 100 : 0;
-    // 표본이 적은 지역은 값을 감추지 않고 "N곳 기준"을 함께 적는다
-    const valueText = b.medUnsoldRate != null ? `${b.medUnsoldRate.toFixed(1)}%` : "—";
-    const noteText = b.smallSample ? ` · ${b.sampleN}곳 기준` : "";
-    return (
-      <>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
-          <span style={{ fontSize: F.sm, fontWeight: 700, color: C.text }}>{b.region}</span>
-          <span style={{ fontSize: F.xs, color: b.smallSample ? C.muted : C.text, fontWeight: 700 }}>
-            {valueText}
-            {noteText && <span style={{ fontWeight: 400 }}>{noteText}</span>}
-          </span>
-        </div>
-        <div style={{ background: C.slate100, borderRadius: 4, height: 6, overflow: "hidden", marginTop: 3 }}>
-          <div
-            style={{
-              width: `${pct}%`,
-              height: "100%",
-              background: b.smallSample ? C.muted : C.blue,
-              borderRadius: 4,
-            }}
-          />
-        </div>
-      </>
-    );
-  };
+  const barRow = (b: RegionBar) => (
+    <>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
+        <span style={{ fontSize: F.sm, fontWeight: 700, color: C.text }}>{b.region}</span>
+        <span style={{ fontSize: F.xs, color: C.text, fontWeight: 700 }}>{b.unsold.toLocaleString("ko-KR")}세대</span>
+      </div>
+      <div style={{ background: C.slate100, borderRadius: 4, height: 6, overflow: "hidden", marginTop: 3 }}>
+        <div
+          style={{
+            width: `${maxUnsold > 0 ? (b.unsold / maxUnsold) * 100 : 0}%`,
+            height: "100%",
+            background: C.blue,
+            borderRadius: 4,
+          }}
+        />
+      </div>
+    </>
+  );
 
   return (
     <WidgetCard title="📊 시장 현황판">
@@ -255,14 +193,14 @@ export const MarketSummaryWidget = memo(function MarketSummaryWidget({
 
       {bars.length > 0 && (
         <div style={{ marginTop: 4 }}>
-          <div style={{ fontSize: F.xs, color: C.muted, marginBottom: 6 }}>지역별 미분양률 (중위, 높은 순)</div>
+          <div style={{ fontSize: F.xs, color: C.muted, marginBottom: 6 }}>시도별 미분양 세대수 · {unsoldSource}</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {shownBars.map((b) =>
               onRegionNav ? (
                 <button
                   key={b.region}
                   onClick={() => onRegionNav(b.region)}
-                  aria-label={`${b.region} 미분양률 중위 ${b.medUnsoldRate != null ? `${b.medUnsoldRate.toFixed(1)}%` : "정보 없음"}${b.smallSample ? ` (${b.sampleN}곳 기준)` : ""} — ${b.region} 목록 보기`}
+                  aria-label={`${b.region} 미분양 ${b.unsold.toLocaleString("ko-KR")}세대 — ${b.region} 목록 보기`}
                   style={{
                     display: "block",
                     width: "100%",

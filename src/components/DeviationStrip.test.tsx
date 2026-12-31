@@ -189,9 +189,9 @@ describe("DeviationStrip — 통계가 없을 때", () => {
   });
 });
 
-// 세션576 D5-b — 점수 탭은 `추정 1.13대/세대` 로 채점하는데 종합 탭 편차 막대만 `미수집` 이던 결함.
-describe("DeviationStrip — 주차 추정 폴백 (세션576 D5-b)", () => {
-  /** 경기 21단지, 주차 비율 0.625~1.625(가운데 1.125) — 추정치 1.125 가 정확히 가운데에 온다 */
+// 세션719 — 옛 추정치(`추정 1.13대/세대`)를 뺐다. 추정 재료가 다 있어도 「미수집」이다.
+describe("DeviationStrip — 주차 비율을 모르면 미수집", () => {
+  /** 경기 21단지, 주차 비율 0.625~1.625(가운데 1.125) */
   function parkingStats() {
     return computeRegionalStats(
       Array.from({ length: 21 }, (_, i) => ({ region: "경기", parkingRatio: 0.625 + i * 0.05 }) as unknown as Apt)
@@ -200,29 +200,9 @@ describe("DeviationStrip — 주차 추정 폴백 (세션576 D5-b)", () => {
   /** 용문역 리체스트(ah-2023910096) 모양 — 실측 비율 없음 · 주차 99 · 총세대 59 · 일반분양 88 */
   const yongmun = { parkingRatio: null, presaleParking: 99, units: 59, presaleGeneralSupply: 88 };
 
-  it("팝업: 실측 비율이 없으면 추정치 값만 보인다 — 막대 위치·비교 문구 없음", () => {
-    render(
-      <DeviationStrip
-        apt={apt(yongmun)}
-        fields={OVERVIEW_DEVIATION_FIELDS}
-        regionStats={parkingStats()}
-        compact={false}
-      />
-    );
-    const row = screen.getByRole("img", { name: "주차 추정 1.13대/세대. 추정치라 지역 단지들과 견주지 않았습니다." });
-    expect(row.textContent).toBe("주차추정 1.13대/세대");
-    expect(row.querySelector('[style*="border-radius: 99px"][style*="width"]')).toBeNull();
-  });
-
-  it("카드(compact)도 같은 값 문구 하나 — `추정 1.13대/세대`", () => {
-    render(<DeviationStrip apt={apt(yongmun)} fields={OVERVIEW_DEVIATION_FIELDS} regionStats={parkingStats()} />);
-    expect(
-      screen.getByRole("img", { name: "주차 추정 1.13대/세대. 추정치라 지역 단지들과 견주지 않았습니다." }).textContent
-    ).toBe("주차추정 1.13대/세대");
-  });
-
-  it("추정할 수 없으면 지금처럼 `미수집` — 주차 0 / 3 초과(총세대 오염)", () => {
+  it("주차대수·세대수를 다 알아도, 0 이거나 오염돼도 모두 `미수집`", () => {
     for (const over of [
+      yongmun,
       { parkingRatio: null, presaleParking: 0, units: 500, presaleGeneralSupply: null },
       { parkingRatio: null, presaleParking: 1468, units: 5, presaleGeneralSupply: 102 },
     ]) {

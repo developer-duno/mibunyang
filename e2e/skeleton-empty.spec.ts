@@ -62,7 +62,7 @@ test.describe("스켈레톤 & 빈 상태", () => {
       .catch(() => false);
     expect(hasCards, "픽스처인데 카드 0 — 픽스처·가로채기 깨짐").toBe(true);
 
-    // 기본 화면 = 픽스처 8곳 중 미분양 있는 단지만(「미분양 없는 단지 보기」 기본 꺼짐 — 미분양 0 1곳 숨김, 세션664 실측 7장)
+    // 기본 화면 = 픽스처 8곳 중 미분양 있는 단지만(「미분양 기록이 없는 단지도 보기」 기본 꺼짐 — 미분양 0 1곳 숨김, 세션664 실측 7장)
     const cards = page.getByTestId("apt-card");
     await expect(cards).toHaveCount(CI_SHOWN.length);
     const before = await cards.count();

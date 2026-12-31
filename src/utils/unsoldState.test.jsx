@@ -41,16 +41,19 @@ const DURYU = {
   unsoldListedAsOf: "2026-09-30",
 };
 
-// ── 옛 식(세션689 이전 코드 그대로) ──
+// ── 옛 식(세션689 이전 코드 그대로 · 모름(null)의 글자만 세션719 👤 승인대로: 상세 「미수집」, 가까운 단지는 빈 글자) ──
 /** 옛 FIELD_META.unsold.fmt */
-const oldField = (/** @type {any} */ v) => (v != null && v > 0 ? `${v.toLocaleString("ko-KR")}세대` : "—");
+const oldField = (/** @type {any} */ v) => {
+  if (v == null) return "미수집";
+  return v > 0 ? `${v.toLocaleString("ko-KR")}세대` : "—";
+};
 /** 옛 nearbyUnsoldText(인근 단지 칩 글자 — 9cccd36a^ src/utils/nearbyComplexes.mjs:76 그대로) */
 const oldNearby = (/** @type {any} */ v) => {
-  if (v == null) return "미분양 —";
+  if (v == null) return "";
   const n = Number(v);
   if (n > 0) return `미분양 ${n.toLocaleString("ko-KR")}세대`;
   if (n === 0) return "분양 완료";
-  return "미분양 —";
+  return "";
 };
 /**
  * 옛 카드 칩(9cccd36a^ src/constants/cardChips.ts — PR-3 전)이 이 44곳에 만든 칩 id 배열 전체(OPTS 그대로 · 세션692 PR-4 보완 S5).

@@ -10,6 +10,7 @@ import { REGION_MAP, VALID_REGIONS, BUILDER_ALIASES, resolveBuilderForWrite as r
 import { buildListData, buildDetailBuckets, detailBucketName } from "./static-outputs.mjs";
 import { excludeLeaseUnits } from "../src/constants/leaseTypes.mjs";
 import { evaluateCountGuard } from "./_count-guard.mjs";
+import { attachUnsoldFacts, confirmGuUnsoldMonth } from "./_unsold-facts-bake.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
@@ -1183,13 +1184,38 @@ export async function supabaseOnlyMode() {
     }
   }
 
-  // JSON 출력
-  const fetchedAt = new Date().toISOString();
-  meta.fetchedAt = fetchedAt;
-  meta.count = apartments.length;
-  meta.phases.supabaseOnly = { ok: true, count: apartments.length };
+  // 추정한 미분양 수를 지우고 근거 칸을 붙인다(세션719 👤 12-31) — 기준월 확인은 추정값이 남아 있을 때 먼저 한다.
+  const now = new Date();
+  log("applyhome_events · regions · unsold_history SELECT...");
+  const events = await selectAll(
+    (s) => s.from("applyhome_events").select("id,apartment_id,house_manage_no,raw_response"), supabase, "id",
+  );
+  const regions = await selectAll(
+    (s) => s.from("regions").select("id,region,gu,regional_unsold,recorded_at"), supabase, "id",
+  );
+  const historyFrom = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 6, 1)).toISOString().slice(0, 7).replace("-", "");
+  const history = await selectAll(
+    (s) => s.from("unsold_history").select("id,apartment_id,base_month,unsold_count").gte("base_month", historyFrom), supabase, "id",
+  );
+  const { month: guUnsoldMonth, agree, total } = confirmGuUnsoldMonth(apartments, history);
+  log(`  구 합계 기준월 ${guUnsoldMonth ?? "확인 못 함(화면에서 달을 뺀다)"} — 추정 카드 ${total}장 중 ${agree}장이 그 달 시계열과 같음 (${history.length}행)`);
+  /** @type {Array<Record<string, any>>} */
+  let output;
+  try {
+    output = attachUnsoldFacts(apartments, { events, regions, guUnsoldMonth, now });
+  } catch (err) {
+    logError("supabase-only", err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
+  log(`  미분양 기록 ${output.filter((a) => a.unsoldRecord != null).length}장 · 추정이라 지운 수 ${apartments.filter((a, i) => a.unsold != null && output[i].unsold == null).length}장 (다시 모집 ${events.length}행 · 지역 ${regions.length}행)`);
 
-  writeOutputs(apartments, fetchedAt);
+  // JSON 출력
+  const fetchedAt = now.toISOString();
+  meta.fetchedAt = fetchedAt;
+  meta.count = output.length;
+  meta.phases.supabaseOnly = { ok: true, count: output.length };
+
+  writeOutputs(output, fetchedAt);
   log(`완료! ${apartments.length}건 출력`);
 }
 

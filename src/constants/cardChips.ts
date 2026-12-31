@@ -7,6 +7,7 @@ import { BUILDER_DEBT_TIERS } from "@/constants/scoringTiers";
 import { NOXIOUS_PENALTY, consortiumRep } from "@/constants/brands";
 // 미분양 상태 문구표 — 상세 「미분양 세대」·정적 장·점수 detail 과 같은 출처(세션689 PR-3). 작은 .mjs 한 장이라 첫 화면 번들 영향 미미.
 import { UNSOLD_STATE_LABEL, isUnsoldListedHidden, unsoldListSource } from "@/utils/unsoldState.mjs";
+import { guUnsoldText } from "@/utils/unsoldFacts.mjs";
 import type { Apt } from "@/types/scoring";
 import type { ScoringResult } from "@/types/components";
 
@@ -236,6 +237,10 @@ export function buildCardChips(apt: Apt, res: ScoringResult, opts: BuildChipsOpt
         unsoldUnknown
       )
     );
+
+  // 이 단지의 미분양 수를 모를 때만 — 그 시군구의 공식 합계(세션719 👤 12-31). 단지 수처럼 읽히지 않게 구 이름을 앞에 적는다.
+  const guUnsold = guUnsoldText(a);
+  if (guUnsold) out.push({ id: "guUnsold", text: guUnsold.chip, tone: "plain", layer: "status" });
 
   /* ── core: 손님이 늘 확인하는 값 (상한 밖 상시 노출) ──
      손님 질문 4단계의 ①이 "얼마인가"라서 가격 판정은 언제나 보여야 한다(재설계 D3). */

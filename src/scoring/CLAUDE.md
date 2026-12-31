@@ -11,8 +11,9 @@
 
 ⚠️ 파일을 안 읽고 `node -e` 로 DB 만 만지는 세션에서는 안 불려온다 — 해당하면 직접 Read.
 
-## 세션576 (2026-09-26) — 주차 산식 위치
-- 주차 비율 **추정 산식은 `src/constants/parkingEstimate.ts` 한 곳**(`estimateParkingRatio(presaleParking, units, presaleGeneralSupply)` = 주차대수 ÷ max(총세대, 일반분양, 1), `0 < r ≤ 3` 만 값). `scoreProduct.ts` 는 이 함수를 부른다(값·문구 무변경, 리팩터 전후 동일성 시험 `parkingEstimate.test.js`). constants → scoring 방향 import 금지(순환) — 그래서 constants 층에 둔다.
+## 세션719 (2026-12-31) — 추정한 숫자를 쓰지 않는다
+- 주차: 실측 `parkingRatio` 가 없으면 모름(`_noParking` → `PARKING_UNKNOWN_SCORE` · info 「미수집」). 옛 추정 산식(`parkingEstimate.ts` — 세션576)은 지웠다.
+- 미분양: `compute-scores.mjs` 가 지역 중앙값을 내기 **전에** `hideEstimatedUnsold`(`src/utils/unsoldFacts.mjs`)로 거른다 — 통계청 비례배분 단지는 `unsoldRate` 모름 = `UNSOLD_UNKNOWN_SCORE`.
 
 ## 세션607 (2026-10-07) — 가격 점수 입력 교체
 

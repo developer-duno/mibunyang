@@ -476,6 +476,9 @@ export const AptCard = memo(
     if (pa.name !== na.name || pa.builder !== na.builder) return false;
     if (pa.completion !== na.completion) return false;
     if (pa.unsoldRate !== na.unsoldRate) return false;
+    // 세션719: 상태 칩(입주완료·미입주·날짜만)은 unsold 로 갈리고, 구 합계 칩은 guUnsold·guUnsoldPlace·guUnsoldMonth 로 그린다.
+    if (pa.unsold !== na.unsold || pa.guUnsoldPlace !== na.guUnsoldPlace) return false;
+    if (pa.guUnsold !== na.guUnsold || pa.guUnsoldMonth !== na.guUnsoldMonth) return false;
     if (pa.presaleStage !== na.presaleStage) return false;
     if (pa.competitionRate !== na.competitionRate) return false;
     if (pa.crimeSafetyGrade !== na.crimeSafetyGrade) return false;
@@ -524,8 +527,7 @@ export const AptCard = memo(
     // ── 편차 스트립 신호 (세션 487) ──
     // **손으로 적지 않고 상수를 돈다.** 이 목록을 손으로 관리하면 필드가 늘 때 빠뜨리고,
     // 그러면 값이 바뀌어도 카드가 옛 화면 그대로 남는다(세션 430·461·479 에 세 번 당했다).
-    // 세션576 D5-b: 필드 값과 **추정 재료(spec.fallback.from)** 를 같은 순회에서 본다 — 추정 재료만
-    //   바뀌어도 막대가 달라지기 때문이다(`deviationInputsEqual`).
+    // 필드 값과 빈 줄 끝 글자 재료를 같은 순회에서 본다(`deviationInputsEqual`).
     if (
       !deviationInputsEqual(
         CARD_DEVIATION_FIELDS,

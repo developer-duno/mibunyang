@@ -277,6 +277,18 @@ describe("useDataPipeline", () => {
       expect(ids).toEqual(["ah-clamped", "ah-normal"]); // 미분양 0 단지만 빠짐
     });
 
+    it("세션719: hideNoUnsold=true → 굽기가 붙인 근거 칸으로 정한다(목록·개수 배지 둘 다)", () => {
+      const base = { region: "대구", price: 30000, unsold: null, unsoldRate: null };
+      const apts = [
+        makeApt({ ...base, id: "ah-naver", unsoldRecord: "naver" }),
+        makeApt({ ...base, id: "ah-reoffer", unsoldRecord: "reoffer" }),
+        makeApt({ ...base, id: "ah-none", unsoldRecord: null }),
+      ];
+      const { result } = renderPipeline({ apartments: apts, hideNoUnsold: true });
+      expect(result.current.filtered.map((x) => x.apt.id).sort()).toEqual(["ah-naver", "ah-reoffer"]);
+      expect(result.current.filterOptionCounts?.regionCounts?.["대구"]).toBe(2);
+    });
+
     // 세션689 PR-3(👤 Q8): 지자체 명단 등재·수 비공개(unsold null · unsoldListedHidden)는 「있음」으로 남고
     //   필터 개수 배지(filterOptionCounts)도 같은 모집단으로 센다. 옛 조건(unsold>0)으로 되돌리면 red.
     it("hideNoUnsold=true → 명단 비공개 단지는 남고(목록·개수 배지 둘 다), 칸 없는 모름은 빠진다", () => {

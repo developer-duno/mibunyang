@@ -87,6 +87,16 @@ describe("AptListSection", () => {
     expect(screen.getByText(/15개 단지/)).toBeInTheDocument();
   });
 
+  // 세션719(👤 12-31) — 거르기가 켜졌을 때만 이 목록이 무엇인지 한 줄로 적는다
+  it("「미분양 기록만」이 켜졌을 때만 안내 한 줄을 보인다", () => {
+    const { rerender } = render(<AptListSection {...makeProps({ filteredLength: 278, unsoldRecordOnly: true })} />);
+    expect(screen.getByTestId("unsold-record-note").textContent).toBe(
+      "미분양 기록이 있는 단지예요. 지금 남은 세대가 있다는 뜻은 아니에요."
+    );
+    rerender(<AptListSection {...makeProps({ filteredLength: 1770, unsoldRecordOnly: false })} />);
+    expect(screen.queryByTestId("unsold-record-note")).toBeNull();
+  });
+
   // 데이터 로딩 중이면 빈 상태 미표시
   it("데이터 로딩 중이면 빈 상태 메시지를 표시하지 않음", () => {
     render(<AptListSection {...makeProps({ dataLoading: true })} />);

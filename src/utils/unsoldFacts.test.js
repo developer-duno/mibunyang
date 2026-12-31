@@ -1,0 +1,198 @@
+// @vitest-environment node
+// @ts-check
+// 세션719 — 미분양 「사실」만 남기는 규칙. 시각은 모두 인자로 넣는다.
+import { describe, it, expect } from "vitest";
+import {
+  guUnsoldText,
+  hideEstimatedUnsold,
+  inUnsoldList,
+  latestReofferById,
+  reofferYearOf,
+  unsoldRecordOf,
+} from "./unsoldFacts.mjs";
+
+/** 한국 시각으로 적은 순간. @param {string} s */
+const kst = (s) => new Date(`${s}+09:00`);
+const NOW = kst("2026-12-31T09:00:00");
+
+/** @param {string} id @param {string} no @param {Array<[string, string]>} [lines] [공급, 신청] */
+const event = (id, no, lines = [["10", "3"]]) => ({
+  apartment_id: id,
+  house_manage_no: no,
+  raw_response: lines.map(([SUPLY_HSHLDCO, REQ_CNT]) => ({ SUPLY_HSHLDCO, REQ_CNT })),
+});
+
+describe("hideEstimatedUnsold — 추정한 수만 지운다", () => {
+  /** @type {Array<[string, any, boolean]>} [뜻, 단지, 지워지나] */
+  const cases = [
+    ["통계청 비례배분 1 이상", { unsold: 39, unsoldRate: 2.6, unsoldSource: "kosis" }, true],
+    ["통계청 비례배분 0", { unsold: 0, unsoldRate: 0, unsoldSource: "kosis" }, true],
+    ["출처 빈칸 1 이상", { unsold: 12, unsoldRate: 3, unsoldSource: null }, true],
+    ["출처 빈칸 0 = 완판 확인", { unsold: 0, unsoldRate: 0, unsoldSource: null }, false],
+    ["허용 목록에 없는 새 출처", { unsold: 7, unsoldRate: 1, unsoldSource: "new-source" }, true],
+    ["청약홈", { unsold: 72, unsoldRate: 5, unsoldSource: "applyhome" }, false],
+    ["지자체 명단", { unsold: 20, unsoldRate: 4, unsoldSource: "govlist" }, false],
+    ["보류", { unsold: null, unsoldRate: null, unsoldSource: "hold" }, false],
+  ];
+  it.each(cases)("%s", (_name, apt, hidden) => {
+    const full = { id: "a", name: "가", ...apt };
+    const out = hideEstimatedUnsold(full);
+    if (hidden) expect(out).toEqual({ id: "a", name: "가", unsold: null, unsoldRate: null, unsoldSource: null });
+    else expect(out).toBe(full); // 지울 것이 없으면 같은 객체
+  });
+
+  it("입력 객체는 바꾸지 않는다", () => {
+    const apt = { unsold: 39, unsoldRate: 2.6, unsoldSource: "kosis" };
+    hideEstimatedUnsold(apt);
+    expect(apt.unsold).toBe(39);
+  });
+});
+
+describe("unsoldRecordOf — 첫 목록에 넣는 근거", () => {
+  const none = latestReofferById([]);
+  const unknown = { id: "a", unsold: null, completion: "202506" };
+
+  it("단지 수·명단 비공개는 fact", () => {
+    expect(unsoldRecordOf({ id: "a", unsold: 3 }, none, NOW)).toBe("fact");
+    expect(unsoldRecordOf({ id: "a", unsold: null, unsoldListedHidden: true }, none, NOW)).toBe("fact");
+  });
+
+  it("완판 확인(0)이면 다시 모집·네이버 단계가 있어도 기록 없음", () => {
+    const events = latestReofferById([event("a", "2026930001")]);
+    const apt = { ...unknown, unsold: 0, presaleStage: "미분양", presaleFetchedAt: "2026-12-20T00:00:00Z" };
+    expect(unsoldRecordOf(apt, events, NOW)).toBeNull();
+  });
+
+  it("묶음의 다른 구성원에 붙은 다시 모집도 그 카드의 기록이다", () => {
+    const events = latestReofferById([event("b", "2026930001")]);
+    expect(unsoldRecordOf({ ...unknown, memberIds: ["a", "b"] }, events, NOW)).toBe("reoffer");
+    expect(unsoldRecordOf(unknown, events, NOW)).toBeNull();
+  });
+
+  /** @type {Array<[string, Array<[string, string]>, "reoffer" | null]>} */
+  const rounds = [
+    [
+      "모든 주택형이 다 참",
+      [
+        ["10", "10"],
+        ["5", "80"],
+      ],
+      null,
+    ],
+    [
+      "한 주택형만 남음",
+      [
+        ["10", "10"],
+        ["5", "4"],
+      ],
+      "reoffer",
+    ],
+    ["신청 빈칸은 0", [["10", ""]], "reoffer"],
+    ["쉼표 든 수", [["1,000", "1,200"]], null],
+    [
+      "공급 수를 모르는 줄",
+      [
+        ["10", "10"],
+        ["", "9"],
+      ],
+      "reoffer",
+    ],
+    ["줄이 없음", [], "reoffer"],
+  ];
+  it.each(rounds)("다시 모집 회차 — %s", (_name, lines, expected) => {
+    expect(unsoldRecordOf(unknown, latestReofferById([event("a", "2026930001", lines)]), NOW)).toBe(expected);
+  });
+
+  it("가장 최근 공고만 본다 — 옛 공고가 남았어도 최근 공고가 다 찼으면 기록 없음", () => {
+    const rows = [event("a", "2026930009", [["5", "9"]]), event("a", "2026930001", [["10", "1"]])];
+    expect(unsoldRecordOf(unknown, latestReofferById(rows), NOW)).toBeNull();
+    expect(unsoldRecordOf(unknown, latestReofferById([...rows].reverse()), NOW)).toBeNull();
+  });
+
+  it("새해 — 지난해 공고는 6월 30일(한국)까지 기록이고 7월 1일에 빠진다", () => {
+    const events = latestReofferById([event("a", "2026930001")]);
+    const at = (/** @type {string} */ s) => unsoldRecordOf(unknown, events, kst(s));
+    expect(at("2027-01-01T00:00:00")).toBe("reoffer");
+    expect(at("2027-06-30T23:59:59")).toBe("reoffer");
+    expect(at("2027-07-01T00:00:00")).toBeNull();
+    expect(unsoldRecordOf(unknown, latestReofferById([event("a", "2025930001")]), NOW)).toBeNull();
+  });
+
+  it("네이버 「미분양」 단계 — 2026-12 뒤에 봤고 여섯 달 안이며 준공 2024-01 뒤일 때만", () => {
+    const naver = { ...unknown, presaleStage: "미분양", presaleFetchedAt: "2026-12-10T03:00:00Z" };
+    const at = (/** @type {any} */ over, now = NOW) => unsoldRecordOf({ ...naver, ...over }, none, now);
+    expect(at({})).toBe("naver");
+    expect(at({}, kst("2027-06-10T12:00:00"))).toBe("naver");
+    expect(at({}, kst("2027-06-11T00:00:00"))).toBeNull();
+    expect(at({ presaleFetchedAt: "2026-11-30T14:59:59Z" })).toBeNull(); // 한국 11-30
+    expect(at({ presaleFetchedAt: "2026-11-30T15:00:00Z" })).toBe("naver"); // 한국 12-01
+    expect(at({ presaleFetchedAt: null })).toBeNull();
+    expect(at({ completion: "202312" })).toBeNull();
+    expect(at({ completion: "202401" })).toBe("naver");
+    expect(at({ completion: null })).toBeNull();
+    expect(at({ presaleStage: "분양중" })).toBeNull();
+  });
+});
+
+describe("reofferYearOf — 마지막 다시 모집의 해", () => {
+  it("묶음 전체에서 가장 큰 공고 번호의 해, 없거나 꼴이 어긋나면 null", () => {
+    const events = latestReofferById([event("a", "2024930001"), event("b", "2026930001"), event("c", "X1")]);
+    expect(reofferYearOf({ id: "a", memberIds: ["a", "b"] }, events)).toBe(2026);
+    expect(reofferYearOf({ id: "a" }, events)).toBe(2024);
+    expect(reofferYearOf({ id: "z" }, events)).toBeNull();
+    expect(reofferYearOf({ id: "c" }, events)).toBeNull();
+  });
+});
+
+describe("inUnsoldList — 첫 목록 한 판정", () => {
+  it("굽기가 붙인 칸이 있으면 그 칸으로만 정한다", () => {
+    expect(inUnsoldList({ unsold: null, unsoldRecord: "naver" })).toBe(true);
+    expect(inUnsoldList({ unsold: null, unsoldRecord: null })).toBe(false);
+  });
+  it("칸이 없는 옛 자료는 옛 규칙", () => {
+    expect(inUnsoldList({ unsold: 5 })).toBe(true);
+    expect(inUnsoldList({ unsold: null, unsoldListedHidden: true })).toBe(true);
+    expect(inUnsoldList({ unsold: 0 })).toBe(false);
+    expect(inUnsoldList(null)).toBe(false);
+  });
+});
+
+describe("guUnsoldText — 단지 수를 모를 때만 시군구 공식 합계", () => {
+  const apt = { unsold: null, gu: "평택시", guUnsold: 3125, guUnsoldPlace: "평택시", guUnsoldMonth: "202610" };
+  it("승인한 글자 그대로", () => {
+    expect(guUnsoldText(apt)).toEqual({
+      label: "평택시 전체 미분양",
+      value: "3,125세대 · 국토교통부 2026년 10월",
+      chip: "평택시 전체 미분양 3,125세대 (10월)",
+    });
+  });
+  it("달을 모르면 달만 뺀다", () => {
+    expect(guUnsoldText({ ...apt, guUnsoldMonth: null })).toEqual({
+      label: "평택시 전체 미분양",
+      value: "3,125세대 · 국토교통부",
+      chip: "평택시 전체 미분양 3,125세대",
+    });
+  });
+  it("구 합계 0 도 사실이라 적는다", () => {
+    expect(guUnsoldText({ ...apt, guUnsold: 0 })?.chip).toBe("평택시 전체 미분양 0세대 (10월)");
+  });
+  it("이름은 단지의 구가 아니라 합계가 가리키는 곳이다 — 구를 모르는 세종도 나온다", () => {
+    const suwon = { ...apt, gu: "수원시 권선구", guUnsold: 14, guUnsoldPlace: "수원시" };
+    expect(guUnsoldText(suwon)?.chip).toBe("수원시 전체 미분양 14세대 (10월)");
+    expect(guUnsoldText({ ...apt, gu: null, guUnsold: 43, guUnsoldPlace: "세종시" })).toMatchObject({
+      label: "세종시 전체 미분양",
+      value: "43세대 · 국토교통부 2026년 10월",
+    });
+  });
+  it("단지 수·완판 확인·명단 비공개·합계 이름 모름·합계 없음이면 없다", () => {
+    for (const over of [
+      { unsold: 3 },
+      { unsold: 0 },
+      { unsoldListedHidden: true },
+      { guUnsoldPlace: null },
+      { guUnsold: null },
+    ])
+      expect(guUnsoldText({ ...apt, ...over })).toBeNull();
+    expect(guUnsoldText(null)).toBeNull();
+  });
+});

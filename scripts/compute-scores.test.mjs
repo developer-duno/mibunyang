@@ -16,7 +16,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 
 // main() 행동 시험(세션611 B1)용 — DB·환경·기록만 갈아 끼운다. 순수 함수 시험은 영향 없다(log 만 조용해짐).
-const mocks = vi.hoisted(() => ({ sb: /** @type {any} */ (null), recordCollectorRun: /** @type {any} */ (null) }));
+const mocks = vi.hoisted(() => ({ sb: /** @type {any} */ (null), recordCollectorRun: /** @type {any} */ (null), engineSaw: { medians: /** @type {any[]} */ ([]), cats: /** @type {any[]} */ ([]) } }));
 vi.mock("./collectors/_shared.mjs", async (importOriginal) => {
   const orig = /** @type {Record<string, unknown>} */ (await importOriginal());
   mocks.recordCollectorRun = vi.fn(async () => {});
@@ -32,8 +32,8 @@ vi.mock("./collectors/_shared.mjs", async (importOriginal) => {
 vi.mock("@/scoring/engine", () => {
   const cat = { total: 50, subs: [{ name: "x" }], label: "보통" };
   return {
-    computeRegionalMedians: () => ({}),
-    calcCats: () => ({ price: cat, location: cat, product: cat, benefit: cat, risk: cat, future: cat }),
+    computeRegionalMedians: (/** @type {any[]} */ apts) => { mocks.engineSaw.medians = apts; return {}; },
+    calcCats: (/** @type {any} */ apt) => { mocks.engineSaw.cats.push(apt); return { price: cat, location: cat, product: cat, benefit: cat, risk: cat, future: cat }; },
   };
 });
 // 순수 함수만 골라 import — isCLI 가드가 있어 import 만으로 main() 이 돌지 않는다.
@@ -389,8 +389,8 @@ describe("compute-scores — 저장 실패 시 종료 (세션611 B1)", () => {
   /** @param {(id: string) => { data: unknown, error: unknown }} updateResult */
   const fakeSb = (updateResult) => {
     const flatRows = [
-      { id: "a1", name: "단지1", cmpScope: "complex" },
-      { id: "a2", name: "단지2", cmpScope: "complex" },
+      { id: "a1", name: "단지1", cmpScope: "complex", unsold: 39, unsoldRate: 2.6, unsoldSource: "kosis" },
+      { id: "a2", name: "단지2", cmpScope: "complex", unsold: 72, unsoldRate: 5, unsoldSource: "applyhome" },
     ];
     const build = (/** @type {string} */ table) => {
       const st = { isUpdate: false, id: "" };
@@ -411,7 +411,17 @@ describe("compute-scores — 저장 실패 시 종료 (세션611 B1)", () => {
     return { from: build };
   };
 
-  afterEach(() => { vi.restoreAllMocks(); mocks.recordCollectorRun.mockClear(); });
+  afterEach(() => { vi.restoreAllMocks(); mocks.recordCollectorRun.mockClear(); mocks.engineSaw.cats = []; });
+
+  it("세션719 — 추정한 미분양은 지역 중앙값 재료에도, 단지 채점에도 들어가지 않는다", async () => {
+    mocks.sb = fakeSb((id) => ({ data: [{ id }], error: null }));
+    await main();
+    for (const seen of [mocks.engineSaw.medians, mocks.engineSaw.cats])
+      expect(seen.map((a) => [a.id, a.unsold, a.unsoldRate, a.unsoldSource])).toEqual([
+        ["a1", null, null, null],
+        ["a2", 72, 5, "applyhome"],
+      ]);
+  });
 
   it("UPDATE error 1건 → failure 기록(저장 실패 1건) + exit 1", async () => {
     mocks.sb = fakeSb((id) => (id === "a2" ? { data: null, error: { message: "boom" } } : { data: [{ id }], error: null }));

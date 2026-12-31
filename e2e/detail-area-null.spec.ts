@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   await stubProxyApis(page);
 });
 
-// 면적 빈칸 단지(D2)·주차 추정(D5-b)이 화면에 실제로 그려지는지 지키는 e2e (검사관 C 6a, 세션577).
+// 면적 빈칸 단지(D2)·주차 모름(세션719 — 추정하지 않고 「미수집」)이 화면에 실제로 그려지는지 지키는 e2e (검사관 C 6a, 세션577).
 //
 // ⚠️ `detail-modal.spec.ts` 의 `firstCard`(hasText: "㎡")를 이 spec 에는 그대로 못 쓴다 — 이 spec 의
 // 픽스처는 첫 대상 단지(루원시티 SK 리더스뷰)의 area 가 null 이라 카드에 "㎡" 텍스트 자체가 없다
@@ -53,7 +53,7 @@ async function searchAndOpenCard(page: Page, query: string, cardName: string) {
   await card.first().click();
 }
 
-test.describe("면적 빈칸 단지 상세 · 주차 추정 문구", () => {
+test.describe("면적 빈칸 단지 상세 · 주차 모름 문구", () => {
   test.beforeEach(async ({ page }) => {
     await loginViaToken(page);
     await stubApartmentsWith(page, LIST_FIXTURE, DETAIL_BUCKETS);
@@ -64,9 +64,9 @@ test.describe("면적 빈칸 단지 상세 · 주차 추정 문구", () => {
       await listTab.click();
     }
 
-    // "미분양 없는 단지 보기" 토글은 기본 켜짐(hideNoUnsold=true, App.tsx:96)이라 unsold=0인
+    // "미분양 기록이 없는 단지도 보기" 토글은 기본 켜짐(hideNoUnsold=true, App.tsx:96)이라 unsold=0인
     // 단지(루원시티 SK 리더스뷰)가 목록에서 걸러진다 — 두 픽스처 행 모두 보이도록 끈다.
-    await page.getByRole("button", { name: "미분양 없는 단지 보기" }).click();
+    await page.getByRole("button", { name: "미분양 기록이 없는 단지도 보기" }).click();
   });
 
   test("루원시티 SK 리더스뷰 — 헤더에 ㎡ 없음 + 시세 탭에 시·군·구 전체 표 없음", async ({ page }) => {
@@ -91,7 +91,7 @@ test.describe("면적 빈칸 단지 상세 · 주차 추정 문구", () => {
     await expect(modal.locator("#sec-price")).not.toContainText("면적별 실거래가");
   });
 
-  test("용문역 리체스트(임의공급) — 종합 탭 주차 편차 '추정 1.13대/세대', 막대 없음", async ({ page }) => {
+  test("용문역 리체스트(임의공급) — 종합 탭 주차 편차 「미수집」, 추정값 없음", async ({ page }) => {
     // 모달을 새로 열기 전, 앞선 테스트와 독립적으로 동작하도록 이 테스트 안에서 바로 검색.
     await searchAndOpenCard(page, "용문역 리체스트", "용문역 리체스트(임의공급)");
 
@@ -101,19 +101,9 @@ test.describe("면적 빈칸 단지 상세 · 주차 추정 문구", () => {
     // 종합 탭이 기본 활성 탭(detail-modal.spec.ts 확인 패턴과 동일).
     await expect(modal.locator("#sec-overview")).toBeVisible();
 
-    // 편차 줄 자체(estimated 상태)는 aria-label 이 정확히 이 문장이다(deviationAriaLabel).
-    const parkingRow = modal.getByRole("img", {
-      name: "주차 추정 1.13대/세대. 추정치라 지역 단지들과 견주지 않았습니다.",
-    });
+    const parkingRow = modal.getByRole("img", { name: "주차 자료가 아직 없습니다." });
     await expect(parkingRow).toBeVisible({ timeout: 5000 });
-    await expect(parkingRow).toContainText("추정 1.13대/세대");
-
-    // 막대(트랙 div)가 없음 — ok 상태 행은 lowWord("빠듯")/highWord("여유") 끝말이 함께 그려지는데,
-    // estimated 상태는 label + text 두 span 뿐이라 그 끝말이 없다.
-    const rowText = await parkingRow.textContent();
-    expect(rowText).not.toContain("빠듯");
-    expect(rowText).not.toContain("여유");
-    // DOM 상으로도 트랙에 해당하는 하위 div 가 없어야 한다(estimated 분기는 span 2개만 렌더).
-    await expect(parkingRow.locator("div")).toHaveCount(0);
+    await expect(parkingRow).toContainText("미수집");
+    await expect(modal).not.toContainText("추정 1.13대/세대");
   });
 });

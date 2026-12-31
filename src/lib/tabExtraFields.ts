@@ -173,9 +173,8 @@ export const FIELDS_SHOWN_IN_DETAIL_CARDS: readonly string[] = [
   "naverBuildYear",
   // (세션589 에 여기 두었던 `psr`(시세 탭 PSR 게이지 줄)은 세션609 라) 에 줄째 지웠다 — PSR 축 삭제(세션607 다) ·
   //  R4). 필드 정의(`fieldMeta`)도 지워 서랍으로 흘러들 수 없다.)
-  // ── 세션508 PR-3c C1: 분양 탭 `detail/UnsoldEventCard`(추가 모집 이력, ah- 단지만) 2필드.
+  // ── 세션508 PR-3c C1: 분양 탭 `detail/UnsoldEventCard`(추가 모집 이력, ah- 단지만) 1필드.
   "unsoldEventCount",
-  "lastUnsoldEventAt",
   // ── 세션508 PR-3c C2: 분양 탭 `detail/BuilderCard`(시공사 정보) 3필드. `builder` 는
   // 종합 탭 "단지 기본정보" 격자(OVERVIEW_SECTIONS)에서 뺀 자리 — 표면 중복 차단.
   "builder",
@@ -259,6 +258,8 @@ export const INTERNAL_ONLY_FIELDS: readonly string[] = [
   // (관리자 전수 표·DB 는 그대로).
   "avgFloor",
   "floorRange",
+  // 추가 모집 카드가 「마지막」 날짜로 잘못 읽던 청약홈 마지막 모집공고일(세션719 — 카드는 `reofferYear` 의 해만 적는다).
+  "lastUnsoldEventAt",
   // `floors`(층수 범위 문자열)는 한 번 채워지면 갱신되지 않는데 `maxFloor`(숫자)는
   // 월간으로 덮어써져, 종합 탭 "건물 정보" 카드 안에서 "최고층 19층"과 "층수 범위
   // 중층(6~15F)"이 나란히 뜨며 어긋나는 단지가 손님 모수 1,754곳 중 306곳(18.1%)이었다.

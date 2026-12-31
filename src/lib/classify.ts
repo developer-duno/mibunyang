@@ -37,7 +37,7 @@ export function classifyMoveIn(apt: Apt): string | null {
   // unsold 가 null(모름)이면 0 으로 보지 않는다 — 모르는 것을 "입주완료"로 단정하지 않는다
   //   (백로그 A-10 2차 E1, 세션573 조사 — cardChips.ts 와 같은 판정).
   // 단 지자체 명단 등재·수 비공개(unsoldListedHidden)는 「미분양 있음」으로 센다 — 👤 D3(세션691 11/04) ·
-  //   「미분양만 보기」(Q8)와 같은 셈법이라 규칙은 countsAsUnsold 한 곳(세션692 PR-4).
+  //   규칙은 countsAsUnsold 한 곳(세션692 PR-4). 첫 목록 거르기(`inUnsoldList` — 세션719)는 「기록」까지 세는 다른 규칙이다.
   if (apt.unsold == null && !isUnsoldListedHidden(apt)) return null;
   if (countsAsUnsold(apt)) return MOVEIN_STATUS.NOT_MOVED;
   return MOVEIN_STATUS.COMPLETED;

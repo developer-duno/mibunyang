@@ -599,10 +599,22 @@ describe("상수 무결성", () => {
  * 으로 시끄럽게 깨진다 — 조용히 통과하면 그날 화면 JSON 에서 단지가 사라져도 아무도 모른다
  * (`unordered-pagination-loses-rows.md` 세션535 답습).
  * 세션698: `apartments` 표(들어온 날짜 `id,created_at`)는 따로 받는다 — `aptRows` · 호출 기록 `aptCalls`·`aptSelects`.
+ * 세션719: 미분양 사실 굽기가 읽는 세 표는 `facts` 로 — 기본값은 「0행이면 굽지 않는다」에 걸리지 않을 만큼의 한 행씩.
  * @param {Array<Record<string, any>>} rows
  * @param {Array<Record<string, any>>} [aptRows]
+ * @param {{ applyhome_events?: any[], regions?: any[], unsold_history?: any[] }} [facts]
  */
-function makeFlatClient(rows, aptRows = []) {
+function makeFlatClient(rows, aptRows = [], facts = {}) {
+  /** @type {Record<string, any[]>} */
+  const factRows = {
+    applyhome_events: [{ id: 1, apartment_id: "zz", house_manage_no: "2024900001", raw_response: [] }],
+    regions: [
+      { id: 1, region: "서울", gu: "강동구", regional_unsold: 185, recorded_at: "2026-12-05" },
+      { id: 2, region: "서울", gu: null, regional_unsold: 796, recorded_at: "2026-12-05" },
+    ],
+    unsold_history: [],
+    ...facts,
+  };
   const PAGE = 1000;
   /**
    * @param {Array<Record<string, any>>} src
@@ -615,6 +627,11 @@ function makeFlatClient(rows, aptRows = []) {
       return { data: src.slice(start, start + PAGE), error: null };
     };
     return vi.fn((/** @type {string} */ _cols) => ({
+      /** 가짜는 거르지 않는다 — 어느 칸을 어디부터 달라고 했는지만 적는다 */
+      gte(/** @type {string} */ col, /** @type {any} */ from) {
+        gtes.push([col, from]);
+        return this;
+      },
       order: (/** @type {string} */ key, /** @type {any} */ opts) => {
         calls.orders.push([key, opts]);
         return {
@@ -633,12 +650,19 @@ function makeFlatClient(rows, aptRows = []) {
       },
     }));
   };
+  /** @type {any[]} */
+  const gtes = [];
   const calls = { orders: [], limits: [], gts: [] };
   const aptCalls = { orders: [], limits: [], gts: [] };
   const selectMock = makeSelect(rows, calls);
   const aptSelects = makeSelect(aptRows, aptCalls);
-  const fromMock = vi.fn((/** @type {string} */ table) => ({ select: table === "apartments" ? aptSelects : selectMock }));
-  return { client: { from: fromMock }, fromMock, selectMock, calls, aptSelects, aptCalls };
+  const factSelects = Object.fromEntries(
+    Object.entries(factRows).map(([t, r]) => [t, makeSelect(r, { orders: [], limits: [], gts: [] })]),
+  );
+  const fromMock = vi.fn((/** @type {string} */ table) => ({
+    select: table === "apartments" ? aptSelects : (factSelects[table] ?? selectMock),
+  }));
+  return { client: { from: fromMock }, fromMock, selectMock, calls, aptSelects, aptCalls, gtes };
 }
 
 describe("supabaseOnlyMode", () => {
@@ -776,6 +800,44 @@ describe("supabaseOnlyMode", () => {
     for (const c of bucketCalls) {
       for (const r of JSON.parse(c[1]).data) expect("createdAt" in r).toBe(false);
     }
+  });
+
+  // 세션719 — 추정은 지우고 근거·구 합계를 붙여 굽는다. 기준월은 추정이 남아 있을 때 이력 점과 맞대어 확인한다.
+  it("세션719: 추정한 미분양은 비우고 구 공식 합계·기준월을 싣고, 청약홈 수는 그대로 둔다", async () => {
+    process.env.SUPABASE_URL = "https://test.supabase.co";
+    process.env.SUPABASE_ANON_KEY = "test-anon";
+    const mockRows = Array.from({ length: 1565 }, (_, i) => ({
+      id: `ah-${i}`, name: `단지${i}`, region: "서울", gu: "강동구", unsold: 7, unsoldRate: 1.4, unsoldSource: "kosis",
+    }));
+    mockRows[1] = { ...mockRows[1], unsold: 72, unsoldRate: 5, unsoldSource: "applyhome" };
+    const flat = makeFlatClient(mockRows, [], {
+      unsold_history: mockRows.map((r) => ({ id: r.id, apartment_id: r.id, base_month: "202610", unsold_count: 7 })),
+    });
+    mockCreateClient.mockReturnValue(flat.client);
+
+    await supabaseOnlyMode();
+
+    const call = writeFileSpy.mock.calls.find((c) => String(c[0]).endsWith("apartments-list.json"));
+    const list = JSON.parse(call[1]).data;
+    expect(list[0]).toMatchObject({
+      unsold: null, unsoldRate: null, unsoldSource: null, unsoldRecord: null,
+      guUnsold: 185, guUnsoldPlace: "강동구", guUnsoldMonth: "202610", sidoUnsold: 796,
+    });
+    expect(list[1]).toMatchObject({ unsold: 72, unsoldRate: 5, unsoldSource: "applyhome", unsoldRecord: "fact" });
+    expect(flat.gtes).toEqual([["base_month", expect.stringMatching(/^20\d{4}$/)], ["base_month", expect.stringMatching(/^20\d{4}$/)]]);
+  });
+
+  it.each(["applyhome_events", "regions"])("세션719: %s 가 0행이면 아무 파일도 쓰지 않고 exit 1", async (table) => {
+    process.env.SUPABASE_URL = "https://test.supabase.co";
+    process.env.SUPABASE_ANON_KEY = "test-anon";
+    const mockRows = Array.from({ length: 1565 }, (_, i) => ({ id: `ah-${i}`, name: `단지${i}`, region: "서울" }));
+    mockCreateClient.mockReturnValue(makeFlatClient(mockRows, [], { [table]: [] }).client);
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("exit called");
+    });
+    await expect(supabaseOnlyMode()).rejects.toThrow("exit called");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(writeFileSpy).not.toHaveBeenCalled();
   });
 
   it("count < 1000 이면 회귀 가드 fail (process.exit(1))", async () => {

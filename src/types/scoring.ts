@@ -138,6 +138,19 @@ export interface Apt {
   unsoldListedHidden?: boolean | null;
   /** 명단 기준월 말일(YYYY-MM-DD · 이긴 행이 govlist 일 때만) */
   unsoldListedAsOf?: string | null;
+  // 세션719 — 굽기(scripts/_unsold-facts-bake.mjs)가 붙이는 칸. 그 전에 구운 JSON 에는 없다(undefined).
+  /** 첫 목록에 드는 근거 — 판정은 src/utils/unsoldFacts.mjs `inUnsoldList` */
+  unsoldRecord?: "fact" | "reoffer" | "naver" | null;
+  /** 가장 최근 추가 모집 공고의 해 */
+  reofferYear?: number | null;
+  /** 그 시군구 전체 미분양(국토교통부 공식 합계 — 이 단지의 수가 아니다) */
+  guUnsold?: number | null;
+  /** 구 합계가 가리키는 곳 이름 — 일반구가 있는 시는 통계가 시 하나라 「수원시」(단지의 gu 는 「수원시 권선구」) */
+  guUnsoldPlace?: string | null;
+  /** 구 합계의 기준월 YYYYMM — 확인 못 하면 null */
+  guUnsoldMonth?: string | null;
+  /** 그 시도 전체 미분양(국토교통부 공식 합계) — 홈 현황판 막대. 기준월은 guUnsoldMonth 와 같은 회차 */
+  sidoUnsold?: number | null;
   /** 세션513: 폴백 0 제거, null 보존(모름=중립). 값은 **구(區) 단위 6개월 거래 합계**. */
   recentTrades6m?: number | null;
   cancelRatio6m?: number | null;

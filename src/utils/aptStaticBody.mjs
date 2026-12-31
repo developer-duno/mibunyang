@@ -89,7 +89,7 @@ export function hubUnitsText(units, unsold) {
 }
 
 /**
- * 미분양 표시 — 원본 fieldMeta.ts FIELD_META.unsold.fmt(0·모름은 "—" · 세션689: 명단 등재·비공개 = 「비공개 (… 명단)」,
+ * 미분양 표시 — 원본 fieldMeta.ts FIELD_META.unsold.fmt(0 은 "—" · 모름은 "미수집" · 세션689: 명단 등재·비공개 = 「비공개 (… 명단)」,
  * 명단 출처 0 = 「0 (… 명단 미등재)」 — 글자는 문구표 `UNSOLD_STATE_LABEL`(unsoldState.mjs)).
  * @param {unknown} v @param {Record<string, any>} [a] 단지 행(명단 칸을 읽는다 · 없으면 옛 그대로) @returns {string}
  */
@@ -844,18 +844,12 @@ export function competitionLineNode(apt) {
   return `잔여세대 청약 경쟁률: ${fmtRateNode(Number(r))} : 1${tail}`;
 }
 
-/** 추가 모집 줄 — 원본 UnsoldEventCard.tsx(ah- 만 · 횟수 없으면 뺌 · 「마지막 YYYY.MM」) @param {Record<string, any>} apt @returns {string | null} */
+/** 추가 모집 줄 — 원본 UnsoldEventCard.tsx(ah- 만 · 횟수 없으면 뺌 · 「마지막 YYYY년」) @param {Record<string, any>} apt @returns {string | null} */
 export function unsoldEventLineNode(apt) {
   if (!String(apt.id ?? "").startsWith("ah-")) return null;
   const count = Number(apt.unsoldEventCount ?? 0);
   if (!((count ?? 0) > 0)) return null;
-  const last = apt.lastUnsoldEventAt;
-  let tail = "";
-  if (last != null) {
-    const d = new Date(last);
-    if (!Number.isNaN(d.getTime())) tail = ` · 마지막 ${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}`;
-  }
-  return `추가 모집 ${count}회${tail}`;
+  return `추가 모집 ${count}회${apt.reofferYear != null ? ` · 마지막 ${apt.reofferYear}년` : ""}`;
 }
 
 /** 분양 칸에서 빼는 값(빈칸 글자) */
@@ -952,7 +946,8 @@ export function basicLinesNode(a) {
   if (price !== "-") out.push(`분양가: ${price}${hasKnownAreaNode(a.area) ? ` (전용 ${fmtAreaNode(a.area)})` : ""}`);
   const units = hubUnitsText(a.units, a.unsold);
   const unsold = unsoldFieldText(a.unsold, a);
-  const uu = [units !== "정보 없음" ? `총 ${units}` : null, unsold !== "—" ? `미분양 ${unsold}` : null].filter(Boolean);
+  const unsoldKnown = unsold !== "—" && unsold !== "미수집";
+  const uu = [units !== "정보 없음" ? `총 ${units}` : null, unsoldKnown ? `미분양 ${unsold}` : null].filter(Boolean);
   if (uu.length) out.push(uu.join(" · "));
   const moveIn = fmtMoveInNode(a.completion, a.presaleMoveIn);
   if (moveIn !== "-") out.push(`입주: ${moveIn}`);

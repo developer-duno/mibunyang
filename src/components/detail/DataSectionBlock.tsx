@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { Fragment, memo, useState } from "react";
 import { C, F } from "@/theme";
 import { FIELD_META } from "@/constants/fieldMeta";
 import { computeCompleteness } from "@/lib/completeness";
@@ -6,6 +6,7 @@ import { fieldsOf, dataValueColor } from "@/lib/dataSections";
 import { HighlightField } from "./HighlightField";
 import { CompletenessDonut } from "./CompletenessDonut";
 import { HelpHint } from "@/components/HelpHint";
+import { guUnsoldText } from "@/utils/unsoldFacts.mjs";
 import type { Apt } from "@/types/scoring";
 import type { DataSection } from "@/types/components/DataSections.types";
 
@@ -109,13 +110,25 @@ export const DataSectionBlock = memo(function DataSectionBlock({
                 )[f];
                 if (!meta) return null;
                 const val = apt[f];
+                // 이 단지의 수를 모르면 바로 아래에 그 시군구의 공식 합계를 한 줄로(세션719 👤 12-31)
+                const guUnsold = f === "unsold" ? guUnsoldText(apt) : null;
                 return (
-                  <div key={f} style={DSB_S.gridCell}>
-                    <span style={DSB_S.gridLabel}>{meta.label}</span>
-                    <span style={{ ...DSB_S.gridValueBase, color: dataValueColor(f, val) }}>
-                      {String(meta.fmt ? meta.fmt(val, apt) : (val ?? ""))}
-                    </span>
-                  </div>
+                  <Fragment key={f}>
+                    <div style={DSB_S.gridCell}>
+                      <span style={DSB_S.gridLabel}>{meta.label}</span>
+                      <span style={{ ...DSB_S.gridValueBase, color: dataValueColor(f, val) }}>
+                        {String(meta.fmt ? meta.fmt(val, apt) : (val ?? ""))}
+                      </span>
+                    </div>
+                    {guUnsold && (
+                      <div data-testid="gu-unsold" style={{ ...DSB_S.gridCell, gridColumn: "1 / -1", gap: 8 }}>
+                        <span style={DSB_S.gridLabel}>{guUnsold.label}</span>
+                        <span style={{ ...DSB_S.gridValueBase, color: C.text, textAlign: "right" }}>
+                          {guUnsold.value}
+                        </span>
+                      </div>
+                    )}
+                  </Fragment>
                 );
               })}
             </div>

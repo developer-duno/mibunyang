@@ -26,6 +26,8 @@ type AptListSectionProps = {
   budgetMin: string;
   budgetMax: string;
   filterRegion: string;
+  /** 「미분양 기록만」 거르기가 켜져 있나 — 켜졌을 때만 그 목록이 무엇인지 한 줄로 적는다 */
+  unsoldRecordOnly?: boolean;
   moveInFilter: string;
   builderTier: string;
   minScore: string | number;
@@ -60,6 +62,7 @@ export const AptListSection = memo(function AptListSection({
   budgetMin,
   budgetMax,
   filterRegion,
+  unsoldRecordOnly = false,
   moveInFilter,
   builderTier,
   minScore,
@@ -94,6 +97,11 @@ export const AptListSection = memo(function AptListSection({
         </span>
         {budgetMin && budgetMax && Number(budgetMin) > Number(budgetMax) && (
           <span style={{ color: C.red, fontWeight: 700 }}>(최소&gt;최대)</span>
+        )}
+        {unsoldRecordOnly && (
+          <span data-testid="unsold-record-note" style={{ flexBasis: "100%" }}>
+            미분양 기록이 있는 단지예요. 지금 남은 세대가 있다는 뜻은 아니에요.
+          </span>
         )}
       </div>
 

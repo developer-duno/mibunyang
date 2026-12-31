@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { DeviationRow, ROW_HEIGHT } from "./DeviationRow";
 import { CARD_DEVIATION_FIELDS, deviationSpec } from "@/constants/deviationFields";
-import { computeDeviation, estimatedDeviation, type Deviation } from "@/lib/deviation";
+import { computeDeviation, type Deviation } from "@/lib/deviation";
 import { computeRegionalStats } from "@/scoring/regionalStats";
 import type { Apt } from "@/types/scoring";
 
@@ -256,26 +256,19 @@ describe("카드 3줄 정의", () => {
   });
 });
 
-describe("DeviationRow — 추정치 표시 (세션576 D5-b)", () => {
+describe("DeviationRow — 주차 줄 (세션719: 추정 표시 없음)", () => {
   const parkingSpec = deviationSpec("parkingRatio")!;
   const avg = dev({ fav: 50, text: "평균 수준", tone: "neutral" });
-  const est = estimatedDeviation(parkingSpec, 1.125);
 
-  for (const compact of [false, true]) {
-    it(`${compact ? "카드" : "팝업"}: 값 문구 \`추정 1.13대/세대\` 하나만 — 막대·끝말·비교 문구 없음`, () => {
-      const { container } = render(
-        <DeviationRow spec={parkingSpec} dev={est} value={1.125} estimated regionLabel="경기" compact={compact} />
-      );
-      const { kids } = rowOf(container);
-      expect(kids.map((k) => k.textContent)).toEqual(["주차", "추정 1.13대/세대"]);
-      expect(container.querySelector('[style*="border-radius: 99px"]')).toBeNull();
-      expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
-        "주차 추정 1.13대/세대. 추정치라 지역 단지들과 견주지 않았습니다."
-      );
-    });
-  }
+  it("값을 모르면 「미수집」", () => {
+    const missing = computeDeviation(parkingSpec, null, "경기", null);
+    render(<DeviationRow spec={parkingSpec} dev={missing} value={null} regionLabel="경기" compact={false} />);
+    const row = screen.getByRole("img", { name: "주차 자료가 아직 없습니다." });
+    expect(row.textContent).toContain("미수집");
+    expect(row.textContent).not.toContain("추정");
+  });
 
-  it("추정이 아니면 `추정` 이 없다", () => {
+  it("실측 값은 값과 비교 문구를 그대로 적는다", () => {
     const { container } = render(
       <DeviationRow spec={parkingSpec} dev={avg} value={1.49} regionLabel="경기" compact={false} />
     );
