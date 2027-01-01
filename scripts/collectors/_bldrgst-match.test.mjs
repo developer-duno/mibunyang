@@ -217,8 +217,14 @@ describe("여러 지번의 결과 고르기", () => {
 describe("검수 판정 파일", () => {
   const base = { apartment_id: "ah-1", q_key: UIJEONGBU, mgm_bldrgst_pk: null, status: "active", names: ["가"], why: "이름이 바뀜", decided_at: "2026-12-31", evidence: [{ source: "naver_complex", value: "준공 2025-05", seen_on: "2026-12-31" }, { source: "molit_trade", value: "건축년도 2025", seen_on: "2026-12-31" }] };
   const parse = (/** @type {any[]} */ ...d) => parseBldDecisions({ decisions: d }, T);
-  it("레포에 든 파일이 읽힌다", () => {
-    expect(Array.isArray(parseBldDecisions(JSON.parse(readFileSync(resolve(HERE, "../../docs/audits/bldrgst-match-decisions.json"), "utf8")), T))).toBe(true);
+  it("레포에 든 파일이 형식 검사를 통과하고, 근거가 모자라 무시되는 줄이 없다", () => {
+    const file = JSON.parse(readFileSync(resolve(HERE, "../../docs/audits/bldrgst-match-decisions.json"), "utf8"));
+    /** @type {string[]} */ const warned = [];
+    // 「오늘」 = 파일의 updatedAt — 판정을 더하고 그 칸을 안 고치면 seen_on 이 뒤라 던진다
+    const read = parseBldDecisions(file, file.updatedAt, (m) => warned.push(m));
+    expect(warned).toEqual([]);
+    expect(read.map((d) => d.status)).toEqual(file.decisions.map((/** @type {any} */ d) => d.status));
+    expect(read.length).toBeGreaterThan(0);
   });
   const EV = { source: "gov_list", value: "준공 2025-05", seen_on: T };
   it.each(/** @type {Array<[string, any, RegExp]>} */ ([
