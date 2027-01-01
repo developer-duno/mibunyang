@@ -92,7 +92,7 @@
 - **호출 수 = 하루 11회**(쪽 수의 합) + 다시 시도. `recordApiQuota` 로 장부에 적는다. 이 창구의 하루 한도는 확인하지 못했다.
 - **쓰기**: ① 은 `(channel, house_manage_no)` upsert — 보내는 칸에 짝 칸을 넣지 않아 짝이 지워지지 않는다. `raw` 가 달라졌으면 `raw_changed_at`. ② 는 `(channel, house_manage_no, house_ty)` upsert. **지우지 않는다.**
 - **하루 쓰는 양 = 약 7,000~9,300행**(공고 2,518 + 경쟁률 6,753 = 9,271 에서 거절 · 고아로 빠지는 줄을 뺀 수 — 첫 미리보기에서 확정). 원문이 그대로인 줄도 매일 다시 보낸다 — `fetched_at`(마지막으로 받은 때)이 매일 올라야 창구에서 사라진 줄을 가려낼 수 있다.
-- **한 창구만 비었을 때**: `takeOdcloudPage`(`_shared.mjs:200`)가 모자란 응답은 던진다. 여기에 창구별 바닥 — **받은 줄 수가 표에 이미 있는 그 창구 줄 수보다 적으면** 그 창구는 아무것도 쓰지 않고 failure `RNT_SHRINK <창구> 받음/있음`. 다른 창구는 그대로 쓴다(「공고는 줄지 않는다」는 전제 — 틀리면 첫 달에 이 경보로 드러난다). 쪽이 되풀이돼 겹친 줄을 뺀 수가 총량보다 5줄 넘게 모자라도 `RNT_FETCH` 로 던진다(5줄까지는 `RNT_DUP_ROW` 로 알리고 쓴다). 경쟁률에만 있고 공고에 없는 번호는 `RNT_ORPHAN_CMPET n`(지금 0).
+- **한 창구만 비었을 때**: `takeOdcloudPage`(`_shared.mjs:200`)가 모자란 응답은 던진다. 여기에 창구별 바닥 — **받은 줄 수가 표에 이미 있는 그 창구 줄 수보다 적으면** 그 창구는 아무것도 쓰지 않고 failure `RNT_SHRINK <창구> 받음/있음`. 다른 창구는 그대로 쓴다(「공고는 줄지 않는다」는 전제 — 틀리면 첫 달에 이 경보로 드러난다). 쪽이 되풀이돼 겹친 줄을 뺀 수가 받은 줄 수보다 5줄 넘게 모자라도 `RNT_FETCH` 로 던진다(세션 724 PR-2c — 옛 기준 「총량보다」는 총량이 천 단위를 몇 줄 넘긴 날 쪽 통째 되풀이를 놓쳤다)(5줄까지는 `RNT_DUP_ROW` 로 알리고 쓴다). 경쟁률에만 있고 공고에 없는 번호는 `RNT_ORPHAN_CMPET n`(지금 0).
 - **감시**: `scripts/monitor-collectors.mjs` `EXTERNAL_API_COLLECTORS` 에 `{ collector: "applyhome-notices", stale_days: 14, … }`. `ok_count` = 새로 넣었거나 원문이 바뀐 공고 수라 0 인 날이 정상 → 이웃 `applyhome-seed` 처럼 「변화 없음」은 skip 으로 센다(`:400~423`).
 - **환경변수 3-way**: 코드 `process.env.MOLIT_KEY` · yml env + Validate secrets(있음) · `data-fill.mjs` 에는 안 올림 → `node scripts/audit-env-keys.mjs`.
 - **멈춤 신호**: `createReporter(PHASE)` 를 반복 앞에서 · 쪽 반복과 저장 묶음 반복마다 `if (rpt.interrupted()) break;` + SIGTERM 시험.
