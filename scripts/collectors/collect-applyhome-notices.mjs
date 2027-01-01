@@ -4,22 +4,30 @@
  * 설계서 `docs/superpowers/specs/2027-01-01-applyhome-reoffer-notices-design.md` §3 · 표 `applyhome_reoffer_notices` · `applyhome_reoffer_cmpet`.
  *
  *   node scripts/collectors/collect-applyhome-notices.mjs [--dry-run] [--out=<경로.json>]   (미리보기 — 인자가 없어도 이것)
- *   node scripts/collectors/collect-applyhome-notices.mjs --apply                          (쓰기)
+ *   node scripts/collectors/collect-applyhome-notices.mjs --apply [--accept-gone=<N>]      (쓰기)
  *
  * - **쓰기는 `--apply` 를 줄 때만.** 매일 도는 워크플로는 미리보기로만 돈다 — 켜기 전 조건과 같이 바꿀 곳은 설계서 §8-1(사장님 허락 뒤).
  * - 미리보기도 창구는 부른다(하루 11회 = 쪽 2+1+5+3 · 다시 시도는 따로). DB 에는 아무것도 안 쓴다(`collector_runs` · `api_quota_log` 도).
  * - `cond[…]` 를 붙이면 0행이 온다 — 늘 전량을 받는다.
  * - 짝 칸(`apartment_id` · `match_*`)은 보내지 않는다(짝짓기 도구 몫 · 보내면 지워진다). 행은 지우지 않는다.
- * - 받은 줄이 표에 있는 그 창구 줄보다 적으면 그 창구만 안 쓴다(`RNT_SHRINK`). 나머지 창구는 쓴다.
+ * - **표에 있는데 안 온 공고**는 열쇠로 견준다(줄 수가 아니라). 지난 성공 회차까지 오던 것 = 「새로 사라짐」 · 그 전부터 안 오던 것 = 「이미 사라짐」(`fetched_at` 이 기준보다 옛것).
+ *   기준 = 그 창구의 가장 새 `fetched_at` 과 지난 success 회차의 시작 시각 가운데 **이른 쪽** — 가장 새 값만 보면 쓰다 끊긴 다음 날 못 쓴 줄 전부가 「이미」가 되어 뭉텅이로 빠져도 지나가고, 실패 회차의 글에 적힌 승인 수와 번호도 다음 날 달라진다.
+ *   대가: 기준은 success 회차로만 오른다. 한 창구가 며칠 죽어 있으면 멀쩡한 창구의 사라짐이 쌓여(하루 2공고면 이틀째 4) 그 창구가 멈추고 승인이 필요하다 — 승인해도 그 회차가 실패로 끝나면 다음 회차에 또 멈춘다.
+ *   행을 지우지 않아 안 온 것은 쌓이기만 하므로 문턱에는 새로 사라진 것만 센다: `GONE_NEW_MAX` 공고까지는 쓰고 `RNT_GONE` 으로 번호를 남긴다 · 넘으면 그 창구만 안 쓴다(`RNT_SHRINK`). 나머지 창구는 쓴다.
+ *   정말 사라진 것이 맞으면 `--accept-gone=<네 창구 합>` 으로 한 번 넘긴다 — 합이 정확히 같을 때만이고, 다르면 아무 창구도 안 쓴다(`RNT_GONE_MISMATCH`).
+ * - 아래 넷 가운데 하나라도 5% 를 넘는 창구도 그 창구만 안 쓴다 — 칸 이름이나 줄의 꼴이 바뀐 날 빈 값으로 덮거나 아무것도 못 쓰고 성공하지 않게: 거절한 줄(`RNT_REJECT_MANY`) · 검산이 어긋난 줄(`RNT_RATE_ODD_MANY`) ·
+ *   늘 차 있던 칸이 빈 줄(`RNT_BLANK_MANY` · 칸마다) · 열쇠가 같은데 내용이 달라 못 쓰는 열쇠(`RNT_DUP_KEY_MANY`). 이 넷은 승인 인자로 못 넘긴다 — 코드를 고치는 PR 로만 푼다.
+ * - 창구가 429 를 주면 기다리지 않고 그 창구를 실패로 남긴다(내일 회차가 다시 받는다).
  * - 겹친 줄을 뺀 수가 받은 줄 수보다 몇 줄(`OVERLAP_MAX`) 모자란 것은 `RNT_DUP_ROW` 로 알리고 쓴다 — 원문에 똑같은 줄이 원래 있거나, 받는 사이 새 공고가 앞에 끼어 쪽 경계에서 한 줄이 겹치는 날이 있다. 그보다 많으면 쪽이 되풀이된 것으로 보고 던진다.
  * - 바뀌지 않은 줄도 다시 보낸다 — `fetched_at`(마지막으로 받은 때)이 매일 오르고, 바꾸는 규칙을 고치면 나머지 칸도 따라온다.
  * - `ok_count` = 새로 넣었거나 원문이 바뀐 공고 수(0 인 날이 정상) · `skip_count` = 그대로인 공고 수.
  *   실패가 하나라도 있으면 ok 를 0 으로 적는다 — 감시 ⑬ 은 실패 비율 10% 미만이면 조용해서, 창구 하나가 죽은 날이 묻힌다. 실제로 쓴 수는 `RNT_WROTE` 에.
- * - 표식(`collector_runs.error_message`): `RNT_WROTE …` · 실패 `RNT_FETCH`·`RNT_SHRINK`·`RNT_WRITE`·`RNT_NO_TABLE`·`RNT_ERROR` ·
- *   살펴볼 것 `RNT_REJECT`·`RNT_RATE_ODD`(모자람 ≠ 공급 − 접수)·`RNT_ORPHAN_CMPET`·`RNT_DUP_ROW`·`RNT_DUP_KEY` — 성공 회차에 살펴볼 것이 있으면 앞에 `WARN_STEPS:` 를 붙여 아침 브리핑에 뜨게 한다(그래서 표식 안에 쉼표를 쓰지 않는다).
+ * - 표식(`collector_runs.error_message`): 실패 `RNT_FETCH`·`RNT_SHRINK`·`RNT_GONE_MISMATCH`·`RNT_REJECT_MANY`·`RNT_RATE_ODD_MANY`·`RNT_BLANK_MANY`·`RNT_DUP_KEY_MANY`·`RNT_WRITE`·`RNT_NO_TABLE`·`RNT_ERROR` ·
+ *   살펴볼 것 `RNT_GONE`·`RNT_REJECT`(이미 아는 줄 `KNOWN_REJECT` 은 뺀 수)·`RNT_RATE_ODD`(모자람 ≠ 공급 − 접수)·`RNT_ORPHAN_CMPET`·`RNT_DUP_ROW`·`RNT_DUP_KEY` ·
+ *   알림 `RNT_WROTE`·`RNT_REJECT_KNOWN`·`RNT_GONE_OLD`. 성공 회차에 살펴볼 것이 있으면 `WARN_STEPS:` 뒤에 **살펴볼 것만** 적어 아침 브리핑에 뜨게 한다(알림은 로그에만 · 브리핑이 쉼표로 자르므로 표식 안에 쉼표를 쓰지 않는다).
  */
 import { existsSync, writeFileSync } from "node:fs";
-import { createReporter, fetchWithRetry, getSupabase, loadEnv, log, logError, recordApiQuota, recordCollectorRun, selectAll, sleep, takeOdcloudPage, upsertBatch } from "./_shared.mjs";
+import { createReporter, getSupabase, loadEnv, log, logError, recordApiQuota, recordCollectorRun, selectAll, sleep, takeOdcloudPage, upsertBatch } from "./_shared.mjs";
 import { normHouseTy, parseCmpetRate } from "./collect-applyhome-remndr.mjs";
 import { maskKey } from "./collect-building-register.mjs";
 
@@ -43,6 +51,22 @@ const REQUEST_TIMEOUT_MS = 15_000;
 /** 겹친 줄을 뺀 수가 받은 줄 수보다 이만큼까지 모자란 것은 받는다(머리말). */
 const OVERLAP_MAX = 5;
 const REJECT_IDS_MAX = 20;
+/** 한 창구에서 새로 사라진 공고가 이만큼까지면 쓴다(머리말). */
+export const GONE_NEW_MAX = 3;
+const GONE_IDS_MAX = 20;
+/** 거절한 줄 ÷ 받은 겹치지 않는 줄 — 넘으면 그 창구를 안 쓴다. 2027-01-01 운영 = 19/4,475(0.42%). */
+export const REJECT_RATIO_MAX = 0.05;
+/** 검산이 어긋난 줄 ÷ 넣으려는 줄 — 넘으면 그 창구를 안 쓴다. 2027-01-01 운영 = 0. */
+export const RATE_ODD_RATIO_MAX = 0.05;
+/** 늘 차 있던 칸이 빈 줄 ÷ 넣으려는 줄 — 한 칸이라도 넘으면 그 창구를 안 쓴다. 2027-01-02 운영 = 모두 0. */
+export const BLANK_RATIO_MAX = 0.05;
+/** 열쇠가 겹쳐 못 쓰는 열쇠 ÷ 받은 서로 다른 열쇠 — 넘으면 그 창구를 안 쓴다. 2027-01-01 운영 = 0. */
+export const DUP_KEY_RATIO_MAX = 0.05;
+/**
+ * 이미 아는 거절 줄(공고 → 줄 수) — 공급 수가 0 이고 경쟁률 칸이 `-` 인 옛 공고 넷. 2027-01-01 운영 조회 · 설계서 「매일 쓰기를 켜기 전 조건」 8.
+ * 이 수까지는 알림(`RNT_REJECT_KNOWN`)으로만 세고, 넘는 줄은 살펴볼 것으로 알린다. 넣지 않는 것은 그대로다(11줄은 공급을 모르는 0).
+ */
+const KNOWN_REJECT = { op: "getRemndrLttotPblancCmpet", reason: "CMPET_RATE", byNotice: { "2021920001": 8, "2020920007": 3, "2020920004": 2, "2020920001": 6 } };
 
 /** @typedef {"remndr" | "optl"} Channel */
 /** @typedef {typeof WINDOWS[number]} Window */
@@ -135,19 +159,57 @@ export const keyOf = (r) => [r.channel, r.house_manage_no, ...(r.house_ty === un
 
 // ── 창구 하나의 계획 (순수 함수) ─────────────────────────
 
+/** 늘 차 있어 비면 이상한 칸(거절 까닭이 아닌 것만). 임의공급 경쟁률의 종류 칸은 원래 비고, 접수 수는 검산이 본다. @param {Window} win */
+function filledCols(win) {
+  if (win.type === "notice") return ["house_nm", "supply_addr", "sido_nm", "receipt_begin_on", "receipt_end_on"];
+  return win.channel === "remndr" ? ["tycd"] : [];
+}
+
+/** 원문 줄의 열쇠 — 넣을 수 없는 줄에서도 읽는다(왔는지만 본다). 열쇠 칸을 못 읽으면 null. @param {Window} win @param {Raw} raw */
+function rawKey(win, raw) {
+  const house_manage_no = manageNo(raw.HOUSE_MANAGE_NO), house_ty = win.type === "cmpet" ? normHouseTy(raw.HOUSE_TY) : undefined;
+  return house_manage_no && house_ty !== null ? keyOf({ channel: win.channel, house_manage_no, house_ty }) : null;
+}
+
+/**
+ * 표에 있는데 안 온 열쇠 → 공고 번호. 기준(머리말) 이후에 받은 줄이 안 왔으면 새로 사라진 것, 기준보다 옛것이면 이미 사라져 있던 것.
+ * 시각을 못 읽은 줄은 새로 사라진 쪽으로 센다(놓치지 않는 쪽).
+ * @param {Map<string, string>} fetchedAt 표에 있는 그 창구의 열쇠 → `fetched_at` @param {Set<string>} received 받은 열쇠 @param {number} lastOk 지난 success 회차의 시작 시각(ms)
+ */
+function splitGone(fetchedAt, received, lastOk) {
+  let newest = -Infinity;
+  for (const t of fetchedAt.values()) if (Date.parse(t) > newest) newest = Date.parse(t);
+  const base = Math.min(newest, lastOk);
+  const fresh = /** @type {Set<string>} */ (new Set()), old = /** @type {Set<string>} */ (new Set());
+  for (const [k, t] of fetchedAt) if (!received.has(k)) (Date.parse(t) < base ? old : fresh).add(k.split("|")[1]);
+  return { goneNew: [...fresh], goneOld: [...old] };
+}
+
 /**
  * 받은 줄 → 쓸 행. 새 · 바뀜 · 그대로로 가른다.
  * 똑같은 줄이 두 번 오면(받는 사이 쪽이 밀림) 하나로 치고, 열쇠가 같은데 내용이 다르면 어느 쪽이 맞는지 몰라 둘 다 안 넣는다.
- * @param {Window} win @param {Raw[]} rows @param {Map<string, string>} have 표에 있는 그 창구의 열쇠 → 원문 글자
+ * @param {Window} win @param {Raw[]} rows @param {Map<string, string>} have 표에 있는 그 창구의 열쇠 → 원문 글자 @param {Map<string, string>} fetchedAt 같은 열쇠 → `fetched_at`
+ * @param {number} [lastOk] 지난 success 회차의 시작 시각(ms) — 없으면 가장 새 `fetched_at` 만 본다
  */
-export function planWindow(win, rows, have) {
+export function planWindow(win, rows, have, fetchedAt, lastOk = Infinity) {
   const seen = new Set(), distinct = /** @type {Raw[]} */ ([]);
   for (const r of rows) { const c = canon(r); if (!seen.has(c)) { seen.add(c); distinct.push(r); } }
   const reject = /** @type {Record<string, number>} */ ({}), rejectIds = /** @type {string[]} */ ([]);
+  const rejectNew = /** @type {Record<string, number>} */ ({}), known = new Map(win.op === KNOWN_REJECT.op ? Object.entries(KNOWN_REJECT.byNotice) : []);
+  let rejectKnown = 0;
+  const received = /** @type {Set<string>} */ (new Set());
   /** @type {Map<string, Record<string, any>[]>} */ const byKey = new Map();
   for (const raw of distinct) {
+    const rk = rawKey(win, raw);
+    if (rk) received.add(rk);
     const b = win.type === "notice" ? buildNotice(raw, win.channel) : buildCmpet(raw, win.channel);
-    if ("reject" in b) { reject[b.reject] = (reject[b.reject] ?? 0) + 1; rejectIds.push(String(raw.HOUSE_MANAGE_NO ?? "?").slice(0, 20)); continue; }
+    if ("reject" in b) {
+      const no = String(raw.HOUSE_MANAGE_NO ?? "?"), left = b.reject === KNOWN_REJECT.reason ? known.get(no) ?? 0 : 0;
+      reject[b.reject] = (reject[b.reject] ?? 0) + 1;
+      rejectIds.push(no.slice(0, 20));
+      if (left > 0) { rejectKnown++; known.set(no, left - 1); } else rejectNew[b.reject] = (rejectNew[b.reject] ?? 0) + 1;
+      continue;
+    }
     const k = keyOf(b.row);
     byKey.set(k, [...(byKey.get(k) ?? []), b.row]);
   }
@@ -158,8 +220,10 @@ export function planWindow(win, rows, have) {
     const old = have.get(k);
     (old === undefined ? fresh : old === canon(list[0].raw) ? same : changed).push(list[0]);
   }
-  const rateOdd = win.type === "cmpet" ? [...fresh, ...changed, ...same].filter(isRateOdd).length : 0;
-  return { received: distinct.length, dupRow: rows.length - distinct.length, inTable: have.size, shrink: distinct.length < have.size, reject, rejectIds, dupKeys, rateOdd, fresh, changed, same };
+  const lines = [...fresh, ...changed, ...same], rateOdd = win.type === "cmpet" ? lines.filter(isRateOdd).length : 0;
+  const blank = /** @type {Record<string, number>} */ ({});
+  for (const c of filledCols(win)) { const n = lines.filter((r) => r[c] == null).length; if (n) blank[c] = n; }
+  return { received: distinct.length, dupRow: rows.length - distinct.length, inTable: have.size, ...splitGone(fetchedAt, received, lastOk), reject, rejectIds, rejectKnown, rejectNew, keys: received.size, dupKeys, rateOdd, blank, fresh, changed, same };
 }
 
 /** 공고가 표에 없는 경쟁률 줄을 덜어 낸다(부모가 없으면 DB 가 거절한다). @param {Record<string, any>[]} rows @param {Set<string>} parents 공고 열쇠 */
@@ -171,15 +235,17 @@ export function splitOrphans(rows, parents) {
 
 /** @param {string[]} argv */
 export function parseArgs(argv) {
-  const o = { apply: false, dryRun: false, out: /** @type {string | null} */ (null) };
+  const o = { apply: false, dryRun: false, out: /** @type {string | null} */ (null), acceptGone: /** @type {number | null} */ (null) };
   for (const a of argv) {
     if (a === "--apply") o.apply = true;
     else if (a === "--dry-run") o.dryRun = true;
     else if (/^--out=.+/.test(a)) o.out = a.slice("--out=".length);
+    else if (/^--accept-gone=[1-9]\d*$/.test(a)) o.acceptGone = Number(a.slice("--accept-gone=".length));
     else throw new Error(`모르는 인자: ${a}`);
   }
   if (o.apply && o.dryRun) throw new Error("--apply 와 --dry-run 은 같이 쓸 수 없습니다");
   if (o.apply && o.out) throw new Error("--out 은 미리보기에서만 씁니다");
+  if (o.acceptGone != null && !o.apply) throw new Error("--accept-gone 은 --apply 와 함께만 씁니다");
   return o;
 }
 
@@ -208,12 +274,18 @@ export async function fetchWindow(win, { apiKey, rpt, onCall }) {
   return done ? rows : null;
 }
 
-/** 쪽 하나 — 나간 요청을 하나하나 세려고 다시 시도를 여기서 돈다(4xx 는 다시 해도 같다). @param {string} url @param {() => void} onCall */
+/**
+ * 쪽 하나 — 나간 요청을 하나하나 세려고 다시 시도를 여기서 돈다(4xx 는 다시 해도 같다).
+ * 공용 `fetchWithRetry` 를 쓰지 않는다 — 429 면 한 번에 60초까지 기다려 네 창구에 약 740초, 단계 한도 7분에 잘려 실패 기록도 안 남는다.
+ * @param {string} url @param {() => void} onCall
+ */
 async function fetchJson(url, onCall) {
   for (let i = 1; ; i++) {
     onCall();
     try {
-      return await (await fetchWithRetry(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }, 1)).json();
+      const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
     } catch (e) {
       if (i >= MAX_TRIES || (e instanceof Error && /^HTTP 4/.test(e.message))) throw e;
       await sleep(i ** 2 * 1000);
@@ -236,20 +308,30 @@ function assertAllRead(table, n, { count, error }) {
 
 /** @param {any} sb @returns {Promise<Record<string, any>[]>} */
 async function readNotices(sb) {
-  const rows = await selectAll((c) => c.from("applyhome_reoffer_notices").select("id, channel, house_manage_no, raw"), sb, "id");
+  const rows = await selectAll((c) => c.from("applyhome_reoffer_notices").select("id, channel, house_manage_no, raw, fetched_at"), sb, "id");
   assertAllRead(NOTICE_TABLE, rows.length, await sb.from("applyhome_reoffer_notices").select("id", { count: "exact", head: true }));
   return rows;
 }
 
 /** @param {any} sb @returns {Promise<Record<string, any>[]>} */
 async function readCmpet(sb) {
-  const rows = await selectAll((c) => c.from("applyhome_reoffer_cmpet").select("id, channel, house_manage_no, house_ty, raw"), sb, "id");
+  const rows = await selectAll((c) => c.from("applyhome_reoffer_cmpet").select("id, channel, house_manage_no, house_ty, raw, fetched_at"), sb, "id");
   assertAllRead(CMPET_TABLE, rows.length, await sb.from("applyhome_reoffer_cmpet").select("id", { count: "exact", head: true }));
   return rows;
 }
 
-/** @param {Record<string, any>[]} rows @param {Channel} channel */
-const haveOf = (rows, channel) => new Map(rows.filter((r) => r.channel === channel).map((r) => [keyOf(r), canon(r.raw)]));
+/** 지난 success 회차의 시작 시각(ms) — 그 회차가 쓴 줄의 `fetched_at` 과 같은 값이다. 한 번도 없으면 Infinity. @param {any} sb */
+async function readLastSuccess(sb) {
+  const { data, error } = await sb.from("collector_runs").select("started_at").eq("collector", PHASE).eq("status", "success").not("started_at", "is", null).order("started_at", { ascending: false }).limit(1);
+  if (error) throw new Error(`collector_runs 조회 실패: ${error.message}`);
+  return data.length ? Date.parse(data[0].started_at) : Infinity;
+}
+
+/** 표에 있는 그 창구 줄 — 열쇠 → 원문 글자 · 열쇠 → 받은 때. @param {Record<string, any>[]} rows @param {Channel} channel */
+function haveOf(rows, channel) {
+  const mine = rows.filter((r) => r.channel === channel);
+  return { have: new Map(mine.map((r) => [keyOf(r), canon(r.raw)])), fetchedAt: new Map(mine.map((r) => [keyOf(r), String(r.fetched_at)])) };
+}
 
 // ── 한 회차 ────────────────────────────────────────
 
@@ -279,8 +361,8 @@ export async function main(deps = {}) {
   const s = rpt.summary();
   if (args.apply) {
     await recordApiQuota(PHASE, "MOLIT_KEY", st.calls, deps.sb ?? null);
-    const marks = [...st.fails, ...st.warns, ...st.notes].map((m) => m.replace(/,/g, " "));
-    const errorMessage = !failed && st.warns.length ? `WARN_STEPS: ${marks.join(", ")}` : marks.join(" · ");
+    const plain = (/** @type {string[]} */ marks) => marks.map((m) => m.replace(/,/g, " "));
+    const errorMessage = s.status === "success" && st.warns.length ? `WARN_STEPS: ${plain(st.warns).join(", ")}` : plain([...st.fails, ...st.warns, ...st.notes]).join(" · ");
     await recordCollectorRun(PHASE, { ...s, startedAt: now.toISOString(), errorMessage: errorMessage.slice(0, 1800) || null }, deps.sb ?? null);
   }
   return { ...s, calls: st.calls, exitCode: failed ? 1 : 0 };
@@ -296,30 +378,57 @@ async function run(args, { now, sb, apiKey, rpt, st }) {
   if (missing && args.apply) { st.fails.push("RNT_NO_TABLE 표가 없습니다(마이그 20270108000000 적용 전) — 창구를 부르지 않고 멈춤"); return; }
   if (missing) st.notes.push("표가 아직 없음(마이그 적용 전) — 전부 새 줄로 셈");
   const dbNotices = missing ? [] : await readNotices(sb), dbCmpet = missing ? [] : await readCmpet(sb);
+  const lastOk = await readLastSuccess(sb);
 
   // ── 받기 → 창구별 계획 ──
   /** @type {{ win: Window; plan: ReturnType<typeof planWindow> | null; state: string; orphan: number }[]} */
   const results = [];
+  /** 그 창구를 안 쓴다 — 까닭이 여럿이면 상태 글자에 이어 적는다. @param {{ state: string }} r @param {string} why @param {string} [mark] */
+  const hold = (r, why, mark) => { r.state = r.state === "ok" ? why : `${r.state}+${why}`; if (mark) st.fails.push(mark); };
   for (const win of WINDOWS) {
     if (rpt.interrupted()) break;
     const r = { win, plan: /** @type {ReturnType<typeof planWindow> | null} */ (null), state: "ok", orphan: 0 };
     results.push(r);
+    const { have, fetchedAt } = haveOf(win.type === "notice" ? dbNotices : dbCmpet, win.channel);
     try {
       const rows = await fetchWindow(win, { apiKey, rpt, onCall: () => { st.calls++; } });
       if (!rows) { r.state = "interrupted"; continue; }
-      r.plan = planWindow(win, rows, haveOf(win.type === "notice" ? dbNotices : dbCmpet, win.channel));
+      r.plan = planWindow(win, rows, have, fetchedAt, lastOk);
     } catch (e) {
       r.state = "fetch_failed";
       st.fails.push(`RNT_FETCH ${win.op} ${maskKey(e, apiKey)}`.slice(0, 300));
       continue;
     }
     const p = r.plan;
-    if (p.shrink) { r.state = "shrink"; st.fails.push(`RNT_SHRINK ${win.op} ${p.received}/${p.inTable}`); continue; }
-    const rejected = Object.entries(p.reject);
-    if (rejected.length) st.warns.push(`RNT_REJECT ${win.op} ${rejected.map(([k, n]) => `${k} ${n}`).join(" ")}`);
+    const rejected = p.rejectIds.length, lines = p.fresh.length + p.changed.length + p.same.length;
+    if (rejected / p.received > REJECT_RATIO_MAX) hold(r, "reject_many", `RNT_REJECT_MANY ${win.op} ${rejected}/${p.received}`);
+    if (p.rateOdd / lines > RATE_ODD_RATIO_MAX) hold(r, "rate_odd_many", `RNT_RATE_ODD_MANY ${win.op} ${p.rateOdd}/${lines}`);
+    const blankMany = Object.entries(p.blank).filter(([, n]) => n / lines > BLANK_RATIO_MAX);
+    if (blankMany.length) hold(r, "blank_many");
+    for (const [col, n] of blankMany) st.fails.push(`RNT_BLANK_MANY ${win.op} ${col} ${n}/${lines}`);
+    const rejectNew = Object.entries(p.rejectNew);
+    if (rejectNew.length) st.warns.push(`RNT_REJECT ${win.op} ${rejectNew.map(([k, n]) => `${k} ${n}`).join(" ")}`);
+    if (p.rejectKnown) st.notes.push(`RNT_REJECT_KNOWN ${win.op} ${p.rejectKnown}`);
     if (p.dupRow) st.warns.push(`RNT_DUP_ROW ${win.op} ${p.dupRow}`);
-    if (p.dupKeys.length) st.warns.push(`RNT_DUP_KEY ${win.op} ${p.dupKeys.length}`);
+    if (p.dupKeys.length / p.keys > DUP_KEY_RATIO_MAX) hold(r, "dup_key_many", `RNT_DUP_KEY_MANY ${win.op} ${p.dupKeys.length}/${p.keys}`);
+    else if (p.dupKeys.length) st.warns.push(`RNT_DUP_KEY ${win.op} ${p.dupKeys.length}`);
   }
+
+  // ── 사라진 공고 — 네 창구를 다 받은 뒤에 본다(승인 수는 네 창구의 합) ──
+  const goneSum = results.reduce((n, r) => n + (r.plan?.goneNew.length ?? 0), 0);
+  const mismatch = args.acceptGone != null && args.acceptGone !== goneSum;
+  const goneFails = mismatch ? [`RNT_GONE_MISMATCH 승인 ${args.acceptGone} ≠ 지금 ${goneSum}`] : [];
+  for (const r of results) {
+    if (!r.plan) continue;
+    const { goneNew, goneOld } = r.plan;
+    if (mismatch) hold(r, "gone_mismatch");
+    if (args.acceptGone == null && goneNew.length > GONE_NEW_MAX) {
+      hold(r, "shrink");
+      goneFails.push(`RNT_SHRINK --accept-gone=${goneSum} ${r.win.op} 새로 사라진 공고 ${goneNew.length} > ${GONE_NEW_MAX}`);
+    } else if (goneNew.length) st.warns.push(`RNT_GONE ${r.win.op} ${goneNew.length} ${goneNew.slice(0, GONE_IDS_MAX).join(" ")}`);
+    if (goneOld.length) st.notes.push(`RNT_GONE_OLD ${r.win.op} ${goneOld.length}`);
+  }
+  st.fails.unshift(...goneFails); // 감시 ⑬ 이 글을 80자에서 자른다 — 승인 수가 늘 보이게 맨 앞에
   const usable = (/** @type {string} */ type) => results.filter((r) => r.win.type === type && r.state === "ok" && r.plan);
   const noticePlans = usable("notice"), cmpetPlans = usable("cmpet");
   const rateOdd = cmpetPlans.reduce((n, r) => n + (r.plan?.rateOdd ?? 0), 0);
@@ -380,7 +489,8 @@ export function buildReport(results, at, calls, tableMissingNow) {
   for (const { win, plan: p, state, orphan } of results) {
     windows[win.op] = !p ? { state } : {
       state, received: p.received, inTable: p.inTable, fresh: p.fresh.length, changed: p.changed.length, same: p.same.length,
-      reject: p.reject, rejectIds: p.rejectIds.slice(0, REJECT_IDS_MAX), dupRow: p.dupRow, dupKey: p.dupKeys.length, ...(win.type === "cmpet" ? { orphan, rateOdd: p.rateOdd } : {}),
+      goneNew: p.goneNew.length, goneNewIds: p.goneNew.slice(0, GONE_IDS_MAX), goneOld: p.goneOld.length,
+      reject: p.reject, rejectKnown: p.rejectKnown, rejectIds: p.rejectIds.slice(0, REJECT_IDS_MAX), dupRow: p.dupRow, dupKey: p.dupKeys.length, blank: p.blank, ...(win.type === "cmpet" ? { orphan, rateOdd: p.rateOdd } : {}),
     };
     if (!p || win.type !== "notice") continue;
     for (const r of [...p.fresh, ...p.changed, ...p.same]) {
