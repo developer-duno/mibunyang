@@ -11,6 +11,7 @@
  * - `cond[…]` 를 붙이면 0행이 온다 — 늘 전량을 받는다.
  * - 짝 칸(`apartment_id` · `match_*`)은 보내지 않는다(짝짓기 도구 몫 · 보내면 지워진다). 행은 지우지 않는다.
  * - 받은 줄이 표에 있는 그 창구 줄보다 적으면 그 창구만 안 쓴다(`RNT_SHRINK`). 나머지 창구는 쓴다.
+ * - 겹친 줄을 뺀 수가 총량보다 몇 줄(`OVERLAP_MAX`) 모자란 것은 `RNT_DUP_ROW` 로 알리고 쓴다 — 원문에 똑같은 줄이 원래 있거나, 받는 사이 새 공고가 앞에 끼어 쪽 경계에서 한 줄이 겹치는 날이 있다. 그보다 많으면 쪽이 되풀이된 것으로 보고 던진다.
  * - 바뀌지 않은 줄도 다시 보낸다 — `fetched_at`(마지막으로 받은 때)이 매일 오르고, 바꾸는 규칙을 고치면 나머지 칸도 따라온다.
  * - `ok_count` = 새로 넣었거나 원문이 바뀐 공고 수(0 인 날이 정상) · `skip_count` = 그대로인 공고 수.
  *   실패가 하나라도 있으면 ok 를 0 으로 적는다 — 감시 ⑬ 은 실패 비율 10% 미만이면 조용해서, 창구 하나가 죽은 날이 묻힌다. 실제로 쓴 수는 `RNT_WROTE` 에.
@@ -39,6 +40,8 @@ export const WRITE_BATCH = 500;
 const MAX_TRIES = 3;
 /** 요청 하나의 한도 — 네 창구가 다 무응답이어도(15초 × 3번 + 쉼 5초) × 4 = 200초라 워크플로 단계 한도 7분 안에 실패를 남기고 끝난다. */
 const REQUEST_TIMEOUT_MS = 15_000;
+/** 겹친 줄을 뺀 수가 총량보다 이만큼까지 모자란 것은 받는다(머리말). */
+const OVERLAP_MAX = 5;
 const REJECT_IDS_MAX = 20;
 
 /** @typedef {"remndr" | "optl"} Channel */
@@ -184,7 +187,7 @@ export function parseArgs(argv) {
 
 /**
  * 창구 하나를 끝까지. 멈춤 신호를 받으면 null(모자란 채로 쓰지 않는다).
- * 쪽이 되풀이되면 줄 수만으로는 총량이 채워지므로, 겹친 줄을 뺀 수로 한 번 더 맞대고 모자라면 던진다.
+ * 쪽이 되풀이되면 줄 수만으로는 총량이 채워지므로, 겹친 줄을 뺀 수로 한 번 더 맞대고 `OVERLAP_MAX` 넘게 모자라면 던진다.
  * @param {Window} win @param {{ apiKey: string; rpt: ReturnType<typeof createReporter>; onCall: () => void }} ctx
  * @returns {Promise<Raw[] | null>}
  */
@@ -199,7 +202,7 @@ export async function fetchWindow(win, { apiKey, rpt, onCall }) {
     rows.push(...got.data);
     done = got.done;
     const distinct = done ? new Set(rows.map(canon)).size : 0;
-    if (done && distinct < Number(json.totalCount)) throw new Error(`쪽이 겹쳐 모자람 — 겹친 줄을 뺀 ${distinct}건 / 전체 ${json.totalCount}건 (${win.op})`);
+    if (done && distinct < Number(json.totalCount) - OVERLAP_MAX) throw new Error(`쪽이 겹쳐 모자람 — 겹친 줄을 뺀 ${distinct}건 / 전체 ${json.totalCount}건 (${win.op})`);
   }
   return done ? rows : null;
 }
