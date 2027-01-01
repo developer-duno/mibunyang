@@ -484,13 +484,25 @@ describe("collect-applyhome.yml 단계 조건", () => {
     .split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join("\n");
   const steps = YML.split(/\n {6}- /).slice(1);
   const at = (/** @type {string} */ text) => steps.findIndex((s) => s.includes(text));
-  const rate = at("collect-applyhome.mjs");
+  const rate = at("collect-applyhome.mjs"), notices = at("collect-applyhome-notices.mjs");
 
-  it("★ 씨앗 단계가 없고, 경쟁률은 준비 단계만 지나면 조건 없이 돈다", () => {
+  // 세션723 — 옛 단언은 「경쟁률에 if 없음」이었다. 바로 앞에 실패해도 되는 단계(추가 모집 공고)가 생겨,
+  //   그 단계가 실패해도 돌되 설치·열쇠 확인이 실패하면 안 도는 식을 글자까지 못 박는다.
+  it("★ 씨앗 단계가 없고, 경쟁률은 설치·열쇠 확인만 성공하면 앞 단계 실패와 상관없이 돈다", () => {
     expect(at("collect-applyhome-seed")).toBe(-1);
     expect(rate).toBe(steps.length - 1);
     expect(steps[rate]).toContain("node scripts/collectors/collect-applyhome.mjs $FLAGS");
-    expect(steps[rate]).not.toMatch(/^ {8}if:/m);
+    expect(/^ {8}if: (.+)$/m.exec(steps[rate])?.[1]).toBe("${{ !cancelled() && steps.install.outcome == 'success' && steps.secrets.outcome == 'success' }}");
+    expect(steps[at("npm ci")]).toMatch(/^ {8}id: install$/m);
+    expect(steps[at("Validate secrets")]).toMatch(/^ {8}id: secrets$/m);
+  });
+
+  it("★ 추가 모집 공고 단계는 경쟁률 바로 앞에서 미리보기로만 돈다 — 매일 쓰기는 사장님 허락 뒤에 켠다", () => {
+    expect(notices).toBe(rate - 1);
+    expect(steps[notices]).toContain("node scripts/collectors/collect-applyhome-notices.mjs --dry-run ||");
+    expect(YML).not.toContain("--apply");
+    expect(steps[notices]).toContain("::warning::"); // 회차가 초록이라 이 주석이 없으면 실패가 묻힌다
+    expect(steps[notices]).toMatch(/^ {12}exit 1$/m);
   });
 
   it("★ npm ci·비밀값 확인은 경쟁률보다 앞이고 조건이 없다 · 경쟁률이 안 쓰는 카카오 열쇠로 막지 않는다", () => {
@@ -504,13 +516,15 @@ describe("collect-applyhome.yml 단계 조건", () => {
     expect(YML).not.toContain("KAKAO_KEY");
   });
 
-  it("★ 잡 한도가 준비 1분 + 경쟁률 7분보다 넉넉하다(평소 경쟁률 4~6분)", () => {
-    const job = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(YML)?.[1]);
-    expect(job).toBeGreaterThanOrEqual(8);
+  it("★ 잡 한도가 준비 1분 + 공고 단계 한도 + 경쟁률 7분보다 넉넉하다(평소 경쟁률 4~6분)", () => {
+    const job = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(YML)?.[1]), step = Number(/^ {8}timeout-minutes: (\d+)$/m.exec(steps[notices])?.[1]);
+    expect(step).toBeGreaterThan(0);
+    expect(job).toBeGreaterThanOrEqual(1 + step + 7);
   });
 
-  it("★ 경쟁률 실패를 가리지 않는다 — continue-on-error 가 없어 회차가 빨강으로 남는다", () => {
-    expect(steps.join("\n")).not.toContain("continue-on-error");
+  it("★ 경쟁률 실패를 가리지 않는다 — continue-on-error 는 추가 모집 공고 단계 한 곳뿐", () => {
+    expect(YML.match(/continue-on-error/g)).toHaveLength(1);
+    expect(steps[notices]).toMatch(/^ {8}continue-on-error: true$/m);
   });
 });
 
