@@ -362,6 +362,14 @@ describe("쓰기 회차", () => {
     expect(db.tables[NOTICE_TABLE].map((n) => n.channel)).toEqual(["optl", "optl", "optl"]);
   });
 
+  it("총량이 천 단위를 몇 줄 넘긴 날 2쪽이 1쪽과 통째로 같으면 그 창구를 버린다", async () => {
+    const page1 = Array.from({ length: 1000 }, (_, i) => ({ ...RN(), HOUSE_MANAGE_NO: String(2020000000 + i) })), db = fakeDb();
+    fakeApi({ [REMNDR_DETAIL]: () => Response.json({ data: page1, totalCount: 1003 }) });
+    expect((await go(db)).exitCode).toBe(1);
+    expect(lastRun(db).error_message).toContain(`RNT_FETCH ${REMNDR_DETAIL} 쪽이 겹쳐 모자람 — 겹친 줄을 뺀 1000건 / 전체 1003건 · 받은 2000건`);
+    expect(db.tables[NOTICE_TABLE].map((n) => n.channel)).toEqual(["optl", "optl", "optl"]);
+  });
+
   it.each([[1, true], [5, true], [6, false]])("겹친 줄 %d — 다섯 줄까지는 알리고 쓰고, 넘으면 그 창구를 버린다", async (dup, ok) => {
     const rows = Array.from({ length: 20 }, (_, i) => ({ ...ON(), HOUSE_MANAGE_NO: String(2020000000 + i) })), db = fakeDb();
     fakeApi({ [OPTL_DETAIL]: [...rows, ...rows.slice(0, dup)], [OPTL_CMPET]: [{ ...rowsOf(OPTL_CMPET)[0], HOUSE_MANAGE_NO: "2020000000" }] });
