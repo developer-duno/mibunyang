@@ -122,7 +122,7 @@ COMMENT ON COLUMN public.applyhome_reoffer_cmpet.house_manage_no IS '주택관�
 COMMENT ON COLUMN public.applyhome_reoffer_cmpet.house_ty IS '주택형 — 원문 HOUSE_TY(앞뒤 공백 뗌)';
 COMMENT ON COLUMN public.applyhome_reoffer_cmpet.supply IS '공급 세대수 — 원문 SUPLY_HSHLDCO';
 COMMENT ON COLUMN public.applyhome_reoffer_cmpet.applicants IS '접수 건수 — 원문 REQ_CNT(콤마를 떼고 숫자가 아니면 NULL)';
-COMMENT ON COLUMN public.applyhome_reoffer_cmpet.shortfall IS '모자란 세대수 — 원문 CMPET_RATE 가 (△N) 꼴이면 N, 아니면 0';
+COMMENT ON COLUMN public.applyhome_reoffer_cmpet.shortfall IS '모자란 세대수 — 원문 CMPET_RATE 가 (△N) 꼴이면 N · 숫자면 0 · 그 밖의 꼴은 수집기가 그 줄을 넣지 않는다';
 COMMENT ON COLUMN public.applyhome_reoffer_cmpet.tycd IS '무순위 공고 유형 코드 — 원문 REMNDR_HSHLD_PBLANC_TYCD(임의공급에는 없는 칸이라 NULL)';
 COMMENT ON COLUMN public.applyhome_reoffer_cmpet.raw IS '응답 줄 통째(무순위 7칸 · 임의공급 6칸 — 버리는 칸 없음)';
 COMMENT ON COLUMN public.applyhome_reoffer_cmpet.fetched_at IS '마지막으로 받은 때';

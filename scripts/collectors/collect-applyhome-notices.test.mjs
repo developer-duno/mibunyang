@@ -21,7 +21,7 @@ const RN = () => rowsOf(REMNDR_DETAIL)[0], ON = () => rowsOf(OPTL_DETAIL)[0];
 const rowIn = (b) => { if (!("row" in b)) throw new Error(`거절됨: ${b.reject}`); return b.row; };
 
 // ── 가짜 DB ── PostgREST 꼴: upsert 한 묶음은 칸 합집합(빠진 칸은 NULL) · 부모 없는 자식은 23503 · 없는 표는 PGRST205(count 는 오류 없이 null)
-/** @param {{ missing?: string[]; failUpsert?: (table: string, rows: any[]) => boolean; countOff?: number; seed?: Record<string, any[]> }} [opts] */
+/** @param {{ missing?: string[]; failUpsert?: (table: string, rows: any[]) => boolean; countOff?: number; countOffOf?: string; seed?: Record<string, any[]> }} [opts] */
 function fakeDb(opts = {}) {
   /** @type {Record<string, any[]>} */ const tables = { [NOTICE_TABLE]: [], [CMPET_TABLE]: [], collector_runs: [], api_quota_log: [], ...opts.seed };
   /** @type {{ table: string; op: string; rows: any[]; onConflict?: string }[]} */ const writes = [];
@@ -36,7 +36,7 @@ function fakeDb(opts = {}) {
       then: (/** @type {any} */ ok, /** @type {any} */ bad) => Promise.resolve().then(() => {
         if (opts.missing?.includes(t)) return q.head ? { data: null, count: null, error: null } : { data: null, error: { code: "PGRST205", message: `Could not find the table 'public.${t}' in the schema cache` } };
         const all = [...tables[t]].sort((a, b) => a.id - b.id);
-        return q.head ? { data: null, count: all.length + (opts.countOff ?? 0), error: null } : { data: structuredClone(all.filter((r) => q.gt == null || r.id > q.gt).slice(0, q.lim)), error: null };
+        return q.head ? { data: null, count: all.length + (!opts.countOffOf || opts.countOffOf === t ? opts.countOff ?? 0 : 0), error: null } : { data: structuredClone(all.filter((r) => q.gt == null || r.id > q.gt).slice(0, q.lim)), error: null };
       }).then(ok, bad),
       insert: async (/** @type {any} */ row) => { writes.push({ table: t, op: "insert", rows: [row] }); tables[t].push({ id: seq++, ...row }); return { error: null }; },
       upsert: async (/** @type {any[]} */ rows, /** @type {any} */ { onConflict }) => {
@@ -315,6 +315,18 @@ describe("쓰기 회차", () => {
     expect(extractWarnRuns([lastRun(db)])[0].steps).toContain("RNT_RATE_ODD 2");
   });
 
+  it("검산이 안 맞는 줄은 원문이 그대로여도 매번 세고, 줄어들어 안 쓰는 창구의 것은 세지 않는다", async () => {
+    const db = fakeDb(), [a, ...rest] = rowsOf(OPTL_CMPET), oddRemndr = { ...rowsOf(REMNDR_CMPET)[0], CMPET_RATE: "(△26)" };
+    fakeApi({ [OPTL_CMPET]: [{ ...a, REQ_CNT: "-" }, ...rest], [REMNDR_CMPET]: [oddRemndr] });
+    for (let i = 0; i < 2; i++) {
+      await go(db);
+      expect(extractWarnRuns([lastRun(db)])[0].steps).toContain("RNT_RATE_ODD 2");
+    }
+    fakeApi({ [OPTL_CMPET]: [{ ...a, REQ_CNT: "-" }], [REMNDR_CMPET]: [oddRemndr] });
+    await go(db);
+    expect(lastRun(db).error_message).toMatch(new RegExp(`^RNT_SHRINK ${OPTL_CMPET} 1/5 · RNT_RATE_ODD 1 · `));
+  });
+
   it("공고를 쓴 뒤 다시 읽기가 실패해도 실제로 쓴 수가 남는다", async () => {
     const opts = { countOff: 0, failUpsert: () => { opts.countOff = 1; return false; } }, db = fakeDb(opts);
     fakeApi();
@@ -333,6 +345,14 @@ describe("쓰기 회차", () => {
     expect(lastRun(db).error_message).toBe("RNT_ERROR 연결 끊김 · RNT_WROTE 공고 새 502 · 바뀜 0 · 그대로 0 · 경쟁률 0");
   });
 
+  it("경쟁률 창구도 받은 줄이 창구가 말한 총량보다 모자라면 버린다", async () => {
+    const db = fakeDb();
+    fakeApi({ [OPTL_CMPET]: () => Response.json({ data: rowsOf(OPTL_CMPET), totalCount: 2278 }) });
+    expect((await go(db)).exitCode).toBe(1);
+    expect(lastRun(db).error_message).toMatch(new RegExp(`RNT_FETCH ${OPTL_CMPET} .*받은 5건 / 전체 2278건`));
+    expect(db.tables[CMPET_TABLE].map((c) => c.channel)).toEqual(["remndr"]);
+  });
+
   it("쪽이 되풀이되면 줄 수가 총량과 맞아도 그 창구를 버린다", async () => {
     const page1 = Array.from({ length: 1000 }, (_, i) => ({ ...RN(), HOUSE_MANAGE_NO: String(2020000000 + i) }));
     const db = fakeDb();
@@ -340,6 +360,14 @@ describe("쓰기 회차", () => {
     expect((await go(db)).exitCode).toBe(1);
     expect(lastRun(db).error_message).toContain(`RNT_FETCH ${REMNDR_DETAIL} 쪽이 겹쳐 모자람 — 겹친 줄을 뺀 1000건 / 전체 1794건`);
     expect(db.tables[NOTICE_TABLE].map((n) => n.channel)).toEqual(["optl", "optl", "optl"]);
+  });
+
+  it.each([[1, true], [5, true], [6, false]])("겹친 줄 %d — 다섯 줄까지는 알리고 쓰고, 넘으면 그 창구를 버린다", async (dup, ok) => {
+    const rows = Array.from({ length: 20 }, (_, i) => ({ ...ON(), HOUSE_MANAGE_NO: String(2020000000 + i) })), db = fakeDb();
+    fakeApi({ [OPTL_DETAIL]: [...rows, ...rows.slice(0, dup)], [OPTL_CMPET]: [{ ...rowsOf(OPTL_CMPET)[0], HOUSE_MANAGE_NO: "2020000000" }] });
+    expect((await go(db)).exitCode).toBe(ok ? 0 : 1);
+    expect(lastRun(db).error_message).toContain(ok ? `WARN_STEPS: RNT_DUP_ROW ${OPTL_DETAIL} ${dup}, ` : `RNT_FETCH ${OPTL_DETAIL} 쪽이 겹쳐 모자람 — 겹친 줄을 뺀 20건 / 전체 26건`);
+    expect(db.tables[NOTICE_TABLE].filter((n) => n.channel === "optl")).toHaveLength(ok ? 20 : 0);
   });
 
   it("한 줄이 겹쳐도 겹친 줄을 뺀 수가 총량만큼이면 받는다", async () => {
@@ -410,10 +438,10 @@ describe("쓰기 회차", () => {
     expect(db.tables[CMPET_TABLE]).toHaveLength(3);
   });
 
-  it("표를 다 읽지 못했으면 멈춘다 — 덜 읽은 채 「새 줄」로 세지 않는다", async () => {
-    const db = fakeDb({ countOff: 1 }), urls = fakeApi();
+  it.each([[NOTICE_TABLE], [CMPET_TABLE]])("표 %s 를 다 읽지 못했으면 멈춘다 — 덜 읽은 채 「새 줄」로 세지 않는다", async (t) => {
+    const db = fakeDb({ countOff: 1, countOffOf: t }), urls = fakeApi();
     expect((await go(db)).exitCode).toBe(1);
-    expect(lastRun(db).error_message).toMatch(/^RNT_ERROR applyhome_reoffer_notices 를 다 읽지 못함 — 읽은 0줄 \/ 표 1줄/);
+    expect(lastRun(db).error_message).toMatch(new RegExp(`^RNT_ERROR ${t} 를 다 읽지 못함 — 읽은 0줄 / 표 1줄`));
     expect(urls).toEqual([]);
     expect(db.tables[NOTICE_TABLE]).toEqual([]);
   });
