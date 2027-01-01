@@ -59,7 +59,7 @@
 | `id` · `channel` · `house_manage_no` | bigserial PK · FK (channel, house_manage_no) → ① ON DELETE CASCADE | 공고 원문이 표에 없는 경쟁률 줄은 넣지 않고 센다 |
 | `house_ty` | text NOT NULL | `HOUSE_TY` 앞뒤 공백 뗌 · **UNIQUE (channel, house_manage_no, house_ty)**(임의 중복 0) |
 | `supply` · `applicants` | integer NOT NULL · integer NULL | `SUPLY_HSHLDCO` · `REQ_CNT`(글자로 오고 콤마가 낀 것 10줄 `"1,679"` → 콤마를 떼고, 숫자가 아니면 NULL) |
-| `shortfall` | integer NOT NULL DEFAULT 0 | `CMPET_RATE` 가 `(△N)` 꼴이면 N · 아니면 0 — 꼴은 숫자 · `(△N)` 둘뿐([셈] an1 · an3) |
+| `shortfall` | integer NOT NULL DEFAULT 0 | `CMPET_RATE` 가 `(△N)` 꼴이면 N · 숫자면 0 · **그 밖은 줄을 넣지 않고 거절로 센다**(0 으로 두면 「접수가 다 참」이 된다) — 본 3,278줄의 꼴은 숫자 · `(△N)` 둘뿐([셈] an1 · an3) |
 | `tycd` · `raw` · `fetched_at` | text NULL · jsonb NOT NULL · timestamptz | 무순위만 `REMNDR_HSHLD_PBLANC_TYCD` · 줄 통째(임의 6칸 · 무순위 7칸) |
 
 **③ `apartments` 새 칸 셋**(더하기만 · 그 **행**에 짝이 된 공고 기준 · NULL = 아직 계산 안 함 또는 모름)
@@ -91,7 +91,8 @@
 
 - **호출 수 = 하루 11회**(쪽 수의 합) + 다시 시도. `recordApiQuota` 로 장부에 적는다. 이 창구의 하루 한도는 확인하지 못했다.
 - **쓰기**: ① 은 `(channel, house_manage_no)` upsert — 보내는 칸에 짝 칸을 넣지 않아 짝이 지워지지 않는다. `raw` 가 달라졌으면 `raw_changed_at`. ② 는 `(channel, house_manage_no, house_ty)` upsert. **지우지 않는다.**
-- **한 창구만 비었을 때**: `takeOdcloudPage`(`_shared.mjs:200`)가 모자란 응답은 던진다. 여기에 창구별 바닥 — **받은 줄 수가 표에 이미 있는 그 창구 줄 수보다 적으면** 그 창구는 아무것도 쓰지 않고 failure `RNT_SHRINK <창구> 받음/있음`. 다른 창구는 그대로 쓴다(「공고는 줄지 않는다」는 전제 — 틀리면 첫 달에 이 경보로 드러난다). 경쟁률에만 있고 공고에 없는 번호는 `RNT_ORPHAN_CMPET n`(지금 0).
+- **하루 쓰는 양 = 약 7,000~9,300행**(공고 2,518 + 경쟁률 6,753 = 9,271 에서 거절 · 고아로 빠지는 줄을 뺀 수 — 첫 미리보기에서 확정). 원문이 그대로인 줄도 매일 다시 보낸다 — `fetched_at`(마지막으로 받은 때)이 매일 올라야 창구에서 사라진 줄을 가려낼 수 있다.
+- **한 창구만 비었을 때**: `takeOdcloudPage`(`_shared.mjs:200`)가 모자란 응답은 던진다. 여기에 창구별 바닥 — **받은 줄 수가 표에 이미 있는 그 창구 줄 수보다 적으면** 그 창구는 아무것도 쓰지 않고 failure `RNT_SHRINK <창구> 받음/있음`. 다른 창구는 그대로 쓴다.(「공고는 줄지 않는다」는 전제 — 틀리면 첫 달에 이 경보로 드러난다). 쪽이 되풀이돼 겹친 줄을 뺀 수가 총량보다 모자라도 `RNT_FETCH` 로 던진다. 경쟁률에만 있고 공고에 없는 번호는 `RNT_ORPHAN_CMPET n`(지금 0).
 - **감시**: `scripts/monitor-collectors.mjs` `EXTERNAL_API_COLLECTORS` 에 `{ collector: "applyhome-notices", stale_days: 14, … }`. `ok_count` = 새로 넣었거나 원문이 바뀐 공고 수라 0 인 날이 정상 → 이웃 `applyhome-seed` 처럼 「변화 없음」은 skip 으로 센다(`:400~423`).
 - **환경변수 3-way**: 코드 `process.env.MOLIT_KEY` · yml env + Validate secrets(있음) · `data-fill.mjs` 에는 안 올림 → `node scripts/audit-env-keys.mjs`.
 - **멈춤 신호**: `createReporter(PHASE)` 를 반복 앞에서 · 쪽 반복과 저장 묶음 반복마다 `if (rpt.interrupted()) break;` + SIGTERM 시험.
@@ -326,6 +327,18 @@
 
 1판의 PR-5(굽기)는 3b(횟수 · 해)와 4(첫 목록 판정 · 률)로 나눠 넣었다. 감시 번호는 합치는 날 비어 있는 번호로(지금 끝 ㉙ `monitor-collectors.mjs:3757` · [사실만] 이 ㉚~㉝ 을 잡아 둠).
 「만들기」와 「운영 반영」은 따로다 — 만들기(코드 · 시험 · PR)는 위 표의 셋째 칸대로, 운영 DB 쓰기(마이그 적용 · 첫 채움 · 매일 쓰기 켜기 · 짝 쓰기)는 어느 PR 이든 실행 직전에 허락을 받는다. 원문 표에는 사업자 전화번호 등이 공고 그대로 쌓인다 — 서비스 전용이라 밖에서 안 읽히고, 첫 채움 허락을 여쭐 때 알림 한 줄로 적는다.
+
+#### 매일 쓰기를 켜기 전 조건 (PR-2 검사관 둘의 지적 · 2027-01-01)
+
+PR-2 는 워크플로에서 미리보기로만 돈다. 매일 쓰기를 켜는 PR 은 아래를 먼저 마친다.
+
+1. **줄어듦이 한 번 걸리면 저절로 안 풀린다** — `planWindow` 의 `shrink` 는 개수만 견주고 행은 지우지 않아, 공고 하나가 사라지거나 주택형 글자 하나가 정정되면 그 창구가 거의 매일 `RNT_SHRINK` 로 멈춘다. 개수 대신 **「표에 있는데 안 온 열쇠」 명단**으로 바꾼다: 몇 줄이면 쓰고 `RNT_GONE` 으로 번호를 남기고, 많으면 멈춘다. 문턱은 그 PR 에서 정한다.
+2. **창구 하나가 통째로 거절돼도 success 다** — 칸 이름이 바뀌면 `RNT_REJECT` 경고 한 줄만 뜬다. 거절이 그 창구의 일정 비율을 넘으면 실패로 친다.
+3. **429 대기가 단계 한도를 넘긴다** — 창구가 120초 대기를 안내하면 요청마다 60초(공용 함수의 상한)씩 쉬어 네 창구에 약 740초, 단계 한도 7분에 잘리고 `collector_runs` 에 실패 행이 안 남는다. 무응답은 요청 한도 15초로 약 200초라 괜찮다.
+4. **첫 채움과 켜기 사이가 14일을 넘으면 헛경보** — 첫 채움이 `collector_runs` 1행을 남기는 순간 감시 ⑤ 의 14일 시계가 돈다(`monitor-collectors.mjs` `EXTERNAL_API_COLLECTORS` 의 `applyhome-notices`). 두 허락을 한 번에 여쭙거나 14일 안에 켠다.
+5. **켤 때 같이 바꿀 곳** — 워크플로의 인자 · `collect-applyhome-seed.test.mjs` 의 `--apply` 금지와 `--dry-run ||` 단언 · 감시 등록의 `since` · 「꺼 둠 · 미리보기」라 적은 문서 넷(`scripts/CLAUDE.md` · `.github/workflows/CLAUDE.md` · `supabase/CLAUDE.md` · `supabase/ownership.json`).
+6. **짝 PR(PR-3 · 3b)에 넘길 것** — 주택형 글자가 정정되면 옛 줄이 표에 남아 공급 · 모자람 합이 겹친다. 더하기 전에 그 공고의 가장 새 `fetched_at` 줄만 고르고, 공급 합 = 공고의 `total_supply` 인지 확인한다(다르면 「모름」).
+7. **알림 한 줄** — 원문 표에 사업자 전화번호가 공고 그대로 쌓인다(위 문단의 약속 — 첫 채움 허락을 여쭐 때 함께 적는다).
 
 ### 8-2. 「추가 모집 N회 · 마지막 해」의 가장 이른 길
 

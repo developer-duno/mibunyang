@@ -136,7 +136,7 @@
 | `collect-industry.yml` | 7일 | 산업단지 매칭 (세션260: 1일→7일 분산) |
 | `collect-childcare.yml` | 1일 | Kakao 어린이집/유치원 (info step 은 세션 399 로컬 이전) |
 | `collect-police.yml` | 1일 | Kakao 경찰관서 밀도 |
-| `collect-applyhome.yml` | 매일 11:30 KST (그집얼마 세션576 — 옛 주간 월) | 청약홈 잔여세대 경쟁률 — 앞 단계였던 신규 ah-* seeding 은 그집얼마 세션585 부터 맥미니 러너(`kosis-local-runner.mjs` 매일 05:30 맨 앞) |
+| `collect-applyhome.yml` | 매일 11:30 KST (그집얼마 세션576 — 옛 주간 월) | 청약홈 잔여세대 경쟁률 · 그 앞에 추가 모집 공고·경쟁률 원문(`collect-applyhome-notices.mjs --dry-run` — 미리보기만, 매일 쓰기는 꺼 둠 · 실패해도 경쟁률은 돈다, 세션723) — 앞 단계였던 신규 ah-* seeding 은 그집얼마 세션585 부터 맥미니 러너(`kosis-local-runner.mjs` 매일 05:30 맨 앞) |
 | `collect-dart-builders.yml` | 분기별 | DART 시공사 재무 |
 
 ### 모니터링 (2개)

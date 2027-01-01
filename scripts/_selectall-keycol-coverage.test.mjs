@@ -70,6 +70,9 @@ export const KNOWN_UNIQUE_KEYS = {
   apartments_flat: "id",
   // `id SERIAL PRIMARY KEY`(20260502000000_create_applyhome_events.sql:7, 세션719 — collect-data 매일 굽기).
   applyhome_events: "id",
+  // 둘 다 `id BIGSERIAL PRIMARY KEY`(20270108000000_applyhome_reoffer_notices.sql, 세션723 — collect-applyhome-notices).
+  applyhome_reoffer_cmpet: "id",
+  applyhome_reoffer_notices: "id",
   applyhome_unit_supply: "id",
   articles: "article_no",
   complexes: "complex_no",
