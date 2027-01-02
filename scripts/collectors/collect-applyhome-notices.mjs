@@ -6,7 +6,7 @@
  *   node scripts/collectors/collect-applyhome-notices.mjs [--dry-run] [--out=<경로.json>]   (미리보기 — 인자가 없어도 이것)
  *   node scripts/collectors/collect-applyhome-notices.mjs --apply [--accept-gone=<N>]      (쓰기)
  *
- * - **쓰기는 `--apply` 를 줄 때만.** 매일 도는 워크플로는 미리보기로만 돈다 — 켜기 전 조건과 같이 바꿀 곳은 설계서 §8-1(사장님 허락 뒤).
+ * - **쓰기는 `--apply` 를 줄 때만.** 매일 11:30 회차(`collect-applyhome.yml`)가 `--apply` 로 돈다(손 실행은 미리보기 체크박스 `dry_run` · 승인 수 `accept_gone`) — 끄는 법은 설계서 §8-1 조건 10.
  * - 미리보기도 창구는 부른다(하루 11회 = 쪽 2+1+5+3 · 다시 시도는 따로). DB 에는 아무것도 안 쓴다(`collector_runs` · `api_quota_log` 도).
  * - `cond[…]` 를 붙이면 0행이 온다 — 늘 전량을 받는다.
  * - 짝 칸(`apartment_id` · `match_*`)은 보내지 않는다(짝짓기 도구 몫 · 보내면 지워진다). 행은 지우지 않는다.
@@ -16,14 +16,14 @@
  *   행을 지우지 않아 안 온 것은 쌓이기만 하므로 문턱에는 새로 사라진 것만 센다: `GONE_NEW_MAX` 공고까지는 쓰고 `RNT_GONE` 으로 번호를 남긴다 · 넘으면 그 창구만 안 쓴다(`RNT_SHRINK`). 나머지 창구는 쓴다.
  *   정말 사라진 것이 맞으면 `--accept-gone=<네 창구 합>` 으로 한 번 넘긴다 — 합이 정확히 같을 때만이고, 다르면 아무 창구도 안 쓴다(`RNT_GONE_MISMATCH`).
  * - 아래 넷 가운데 하나라도 5% 를 넘는 창구도 그 창구만 안 쓴다 — 칸 이름이나 줄의 꼴이 바뀐 날 빈 값으로 덮거나 아무것도 못 쓰고 성공하지 않게: 거절한 줄(`RNT_REJECT_MANY`) · 검산이 어긋난 줄(`RNT_RATE_ODD_MANY`) ·
- *   늘 차 있던 칸이 빈 줄(`RNT_BLANK_MANY` · 칸마다) · 열쇠가 같은데 내용이 달라 못 쓰는 열쇠(`RNT_DUP_KEY_MANY`). 이 넷은 승인 인자로 못 넘긴다 — 코드를 고치는 PR 로만 푼다.
+ *   늘 차 있던 칸이 빈 줄(`RNT_BLANK_MANY` · 칸마다 · 5% 까지는 쓰고 `RNT_BLANK` 로 알린다) · 열쇠가 같은데 내용이 달라 못 쓰는 열쇠(`RNT_DUP_KEY_MANY`). 이 넷은 승인 인자로 못 넘긴다 — 코드를 고치는 PR 로만 푼다.
  * - 창구가 429 를 주면 기다리지 않고 그 창구를 실패로 남긴다(내일 회차가 다시 받는다).
  * - 겹친 줄을 뺀 수가 받은 줄 수보다 몇 줄(`OVERLAP_MAX`) 모자란 것은 `RNT_DUP_ROW` 로 알리고 쓴다 — 원문에 똑같은 줄이 원래 있거나, 받는 사이 새 공고가 앞에 끼어 쪽 경계에서 한 줄이 겹치는 날이 있다. 그보다 많으면 쪽이 되풀이된 것으로 보고 던진다.
  * - 바뀌지 않은 줄도 다시 보낸다 — `fetched_at`(마지막으로 받은 때)이 매일 오르고, 바꾸는 규칙을 고치면 나머지 칸도 따라온다.
  * - `ok_count` = 새로 넣었거나 원문이 바뀐 공고 수(0 인 날이 정상) · `skip_count` = 그대로인 공고 수.
  *   실패가 하나라도 있으면 ok 를 0 으로 적는다 — 감시 ⑬ 은 실패 비율 10% 미만이면 조용해서, 창구 하나가 죽은 날이 묻힌다. 실제로 쓴 수는 `RNT_WROTE` 에.
  * - 표식(`collector_runs.error_message`): 실패 `RNT_FETCH`·`RNT_SHRINK`·`RNT_GONE_MISMATCH`·`RNT_REJECT_MANY`·`RNT_RATE_ODD_MANY`·`RNT_BLANK_MANY`·`RNT_DUP_KEY_MANY`·`RNT_WRITE`·`RNT_NO_TABLE`·`RNT_ERROR` ·
- *   살펴볼 것 `RNT_GONE`·`RNT_REJECT`(이미 아는 줄 `KNOWN_REJECT` 은 뺀 수)·`RNT_RATE_ODD`(모자람 ≠ 공급 − 접수)·`RNT_ORPHAN_CMPET`·`RNT_DUP_ROW`·`RNT_DUP_KEY` ·
+ *   살펴볼 것 `RNT_GONE`·`RNT_REJECT`(이미 아는 줄 `KNOWN_REJECT` 은 뺀 수)·`RNT_BLANK`·`RNT_RATE_ODD`(모자람 ≠ 공급 − 접수)·`RNT_ORPHAN_CMPET`·`RNT_DUP_ROW`·`RNT_DUP_KEY` ·
  *   알림 `RNT_WROTE`·`RNT_REJECT_KNOWN`·`RNT_GONE_OLD`. 성공 회차에 살펴볼 것이 있으면 `WARN_STEPS:` 뒤에 **살펴볼 것만** 적어 아침 브리핑에 뜨게 한다(알림은 로그에만 · 브리핑이 쉼표로 자르므로 표식 안에 쉼표를 쓰지 않는다).
  */
 import { existsSync, writeFileSync } from "node:fs";
@@ -403,9 +403,10 @@ async function run(args, { now, sb, apiKey, rpt, st }) {
     const rejected = p.rejectIds.length, lines = p.fresh.length + p.changed.length + p.same.length;
     if (rejected / p.received > REJECT_RATIO_MAX) hold(r, "reject_many", `RNT_REJECT_MANY ${win.op} ${rejected}/${p.received}`);
     if (p.rateOdd / lines > RATE_ODD_RATIO_MAX) hold(r, "rate_odd_many", `RNT_RATE_ODD_MANY ${win.op} ${p.rateOdd}/${lines}`);
-    const blankMany = Object.entries(p.blank).filter(([, n]) => n / lines > BLANK_RATIO_MAX);
+    const blank = Object.entries(p.blank), blankMany = blank.filter(([, n]) => n / lines > BLANK_RATIO_MAX);
     if (blankMany.length) hold(r, "blank_many");
     for (const [col, n] of blankMany) st.fails.push(`RNT_BLANK_MANY ${win.op} ${col} ${n}/${lines}`);
+    for (const [col, n] of blank) if (n / lines <= BLANK_RATIO_MAX) st.warns.push(`RNT_BLANK ${win.op} ${col} ${n}`);
     const rejectNew = Object.entries(p.rejectNew);
     if (rejectNew.length) st.warns.push(`RNT_REJECT ${win.op} ${rejectNew.map(([k, n]) => `${k} ${n}`).join(" ")}`);
     if (p.rejectKnown) st.notes.push(`RNT_REJECT_KNOWN ${win.op} ${p.rejectKnown}`);
@@ -423,12 +424,14 @@ async function run(args, { now, sb, apiKey, rpt, st }) {
     const { goneNew, goneOld } = r.plan;
     if (mismatch) hold(r, "gone_mismatch");
     if (args.acceptGone == null && goneNew.length > GONE_NEW_MAX) {
+      // 다른 까닭으로 이미 멈춘 창구는 승인해도 안 풀린다 — 진짜 까닭이 80자 밖으로 밀리지 않게 뒤에
+      const marks = r.state === "ok" ? goneFails : st.fails;
       hold(r, "shrink");
-      goneFails.push(`RNT_SHRINK --accept-gone=${goneSum} ${r.win.op} 새로 사라진 공고 ${goneNew.length} > ${GONE_NEW_MAX}`);
+      marks.push(`RNT_SHRINK --accept-gone=${goneSum} ${r.win.op} 새로 사라진 공고 ${goneNew.length} > ${GONE_NEW_MAX}`);
     } else if (goneNew.length) st.warns.push(`RNT_GONE ${r.win.op} ${goneNew.length} ${goneNew.slice(0, GONE_IDS_MAX).join(" ")}`);
     if (goneOld.length) st.notes.push(`RNT_GONE_OLD ${r.win.op} ${goneOld.length}`);
   }
-  st.fails.unshift(...goneFails); // 감시 ⑬ 이 글을 80자에서 자른다 — 승인 수가 늘 보이게 맨 앞에
+  st.fails.unshift(...goneFails); // 감시 ⑬ 이 글을 80자에서 자른다 — 승인으로 풀리는 멈춤은 그 수가 늘 보이게 맨 앞에
   const usable = (/** @type {string} */ type) => results.filter((r) => r.win.type === type && r.state === "ok" && r.plan);
   const noticePlans = usable("notice"), cmpetPlans = usable("cmpet");
   const rateOdd = cmpetPlans.reduce((n, r) => n + (r.plan?.rateOdd ?? 0), 0);

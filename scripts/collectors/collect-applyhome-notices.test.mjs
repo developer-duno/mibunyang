@@ -508,6 +508,36 @@ describe("쓰기 회차", () => {
     expect(issue.detail).toContain(`RNT_SHRINK --accept-gone=300 ${OPTL_DETAIL} `);
   });
 
+  it("T13 — 번호 칸 이름이 바뀐 날은 사라짐이 아니라 진짜 까닭이 감시 글의 앞 80자에 보인다. 승인으로 풀리는 다른 창구의 멈춤은 그대로 맨 앞", async () => {
+    const db = fakeDb(), optl = notices(OPTL_DETAIL, 200), remndr = [...rowsOf(REMNDR_DETAIL), ...notices(REMNDR_DETAIL, 4, 2021000000)];
+    fakeApi({ [OPTL_DETAIL]: optl, [REMNDR_DETAIL]: remndr });
+    await go(db);
+    const moved = optl.map(({ HOUSE_MANAGE_NO, ...r }) => ({ ...r, HOUSE_MANAGE_NO_NEW: HOUSE_MANAGE_NO }));
+    fakeApi({ [OPTL_DETAIL]: moved, [REMNDR_DETAIL]: remndr });
+    await go(db, ["--apply"], DAY2);
+    expect(lastRun(db).error_message).toMatch(new RegExp(`^RNT_REJECT_MANY ${OPTL_DETAIL} 200/200 · RNT_SHRINK --accept-gone=200 ${OPTL_DETAIL} `));
+    expect(checkLocalFailures([{ ...lastRun(db), finished_at: DAY2.toISOString() }], { now: DAY2 })[0].detail).toContain(`RNT_REJECT_MANY ${OPTL_DETAIL} 200/200`);
+    fakeApi({ [OPTL_DETAIL]: moved });
+    await go(db, ["--apply"], DAY3);
+    expect(lastRun(db).error_message).toMatch(new RegExp(`^RNT_SHRINK --accept-gone=204 ${REMNDR_DETAIL} 새로 사라진 공고 4 > 3 · RNT_REJECT_MANY ${OPTL_DETAIL} 200/200 · RNT_SHRINK --accept-gone=204 ${OPTL_DETAIL} `));
+    // 거절이 아니라 빈칸으로 멈춘 창구도 같다
+    const blank = await beforeGone(OPTL_DETAIL, 4);
+    fakeApi({ ...blank.gone, [OPTL_DETAIL]: rowsOf(OPTL_DETAIL).map((r) => ({ ...r, HOUSE_NM: "" })) });
+    await go(blank.db, ["--apply"], DAY2);
+    expect(lastRun(blank.db).error_message).toMatch(new RegExp(`^RNT_BLANK_MANY ${OPTL_DETAIL} house_nm 3/3 · RNT_SHRINK --accept-gone=4 ${OPTL_DETAIL} 새로 사라진 공고 4 > 3 · `));
+  });
+
+  it("T15 — 성공한 회차가 아직 한 번도 없으면 가장 새 때만으로 가른다(전날 사라진 3 은 이미 · 오늘 3 만 새로)", async () => {
+    const db = fakeDb(), going = notices(OPTL_DETAIL, 6), dead = { [REMNDR_CMPET]: () => new Response("", { status: 429 }) };
+    fakeApi({ ...dead, [OPTL_DETAIL]: [...rowsOf(OPTL_DETAIL), ...going] });
+    expect((await go(db)).status).toBe("failure");
+    fakeApi({ ...dead, [OPTL_DETAIL]: [...rowsOf(OPTL_DETAIL), ...going.slice(0, 3)] });
+    expect((await go(db, ["--apply"], DAY2)).status).toBe("failure");
+    fakeApi();
+    expect((await go(db, ["--apply"], DAY3)).status).toBe("success");
+    expect(lastRun(db).error_message).toBe(`WARN_STEPS: RNT_GONE ${OPTL_DETAIL} 3 2020000000 2020000001 2020000002`);
+  });
+
   /** 창구 op 의 칸 이름을 바꾼다. @param {string} op @param {string[]} cols */
   const renamed = (op, cols) => rowsOf(op).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [cols.includes(k) ? `${k}_NEW` : k, v])));
   const NOTICE_COLS = [["HOUSE_NM", "house_nm"], ["HSSPLY_ADRES", "supply_addr"], ["SUBSCRPT_AREA_CODE_NM", "sido_nm"], ["SUBSCRPT_RCEPT_BGNDE", "receipt_begin_on"], ["SUBSCRPT_RCEPT_ENDDE", "receipt_end_on"]];
@@ -545,8 +575,17 @@ describe("쓰기 회차", () => {
     fakeApi({ [OPTL_DETAIL]: notices(OPTL_DETAIL, 1000).map((r, i) => (i < bad ? { ...r, HOUSE_NM: " " } : i >= 1000 - rejected ? { ...r, HOUSE_SECD: "12" } : r)) });
     expect((await go(db)).exitCode).toBe(ok ? 0 : 1);
     expect(db.tables[NOTICE_TABLE].filter((r) => r.channel === "optl")).toHaveLength(ok ? 1000 - rejected : 0);
+    expect(lastRun(db).error_message.includes(`RNT_BLANK ${OPTL_DETAIL} house_nm ${bad}`)).toBe(ok); // T14 — 문턱까지는 쓰고 알린다
     if (ok) expect(lastRun(db).error_message).not.toContain("RNT_BLANK_MANY");
     else expect(lastRun(db).error_message).toContain(`RNT_BLANK_MANY ${OPTL_DETAIL} house_nm ${mark}`);
+  });
+
+  it("T14 — 200공고 가운데 이름이 빈 10줄은 쓰되 아침 브리핑에 칸 이름과 수로 뜬다", async () => {
+    const db = fakeDb();
+    fakeApi({ [OPTL_DETAIL]: [...rowsOf(OPTL_DETAIL), ...notices(OPTL_DETAIL, 197).map((r, i) => (i < 10 ? { ...r, HOUSE_NM: "" } : r))] });
+    expect((await go(db)).status).toBe("success");
+    expect(db.tables[NOTICE_TABLE].filter((r) => r.channel === "optl")).toHaveLength(200);
+    expect(extractWarnRuns([lastRun(db)])).toEqual([{ collector: PHASE, steps: [`RNT_BLANK ${OPTL_DETAIL} house_nm 10`] }]);
   });
 
   it("F2 — 넣으려는 줄이 0 이면(전부 거절) 빈칸으로는 안 걸린다", async () => {
