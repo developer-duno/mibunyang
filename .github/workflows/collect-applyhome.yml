@@ -6,9 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Dry run mode (true/false)'
+        description: '미리보기만 — 켜면 공고도 경쟁률도 쓰지 않는다'
         required: false
-        default: 'false'
+        type: boolean
+        default: false
+      accept_gone:
+        description: '추가 모집 공고가 RNT_SHRINK 로 멈췄을 때만 — 그 로그의 --accept-gone 수(네 창구 합). 평소엔 비워 둔다'
+        required: false
+        default: ''
 
 concurrency:
   group: data-collection
@@ -38,10 +43,10 @@ jobs:
             exit 1
           fi
 
-      # 추가 모집 공고(무순위 · 임의공급)와 경쟁률 원문 — 지금은 미리보기만(DB 에 안 쓴다 · 외부 호출 하루 11회쯤).
-      # 매일 쓰기는 사장님 허락 뒤 아래 인자를 --apply 로 바꿔 켠다 — 켜기 전 조건과 같이 바꿀 곳은 설계서(2027-01-01-applyhome-reoffer-notices-design.md) §8-1.
+      # 추가 모집 공고(무순위 · 임의공급)와 경쟁률 원문 — 매일 쓴다(--apply · 외부 호출 하루 11회쯤). 손 실행에서 dry_run 칸을 켜면 미리보기만.
+      # 끄는 법은 설계서(2027-01-01-applyhome-reoffer-notices-design.md) §8-1 조건 10 — 이 워크플로를 통째로 끄면 아래 경쟁률도 멈춘다.
       # 실패해도 아래 경쟁률 단계는 돈다(continue-on-error) — 회차가 초록으로 끝나므로 주석(::warning::)으로 드러낸다.
-      - name: Collect reoffer notices (preview only)
+      - name: Collect reoffer notices
         id: notices
         continue-on-error: true
         timeout-minutes: 7
@@ -49,8 +54,27 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           MOLIT_KEY: ${{ secrets.MOLIT_KEY }}
+          # 손으로 친 값은 셸 글에 바로 끼우지 않는다 — `4; <명령>` 이 그대로 실행된다
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+          ACCEPT_GONE: ${{ github.event.inputs.accept_gone }}
         run: |
-          node scripts/collectors/collect-applyhome-notices.mjs --dry-run || {
+          # 체크박스라 true · false 만 온다 — 그 밖의 값(True · 1 · 오타)이 오면 미리보기를 뜻했을 수 있으니 쓰지 않는다
+          if [ -n "$DRY_RUN" ] && [ "$DRY_RUN" != "true" ] && [ "$DRY_RUN" != "false" ]; then
+            echo "::error::dry_run 형식 오류 — true 나 false 만. 추가 모집 공고는 쓰지 않았습니다"
+            exit 1
+          fi
+          FLAGS="--apply"
+          if [ "$DRY_RUN" = "true" ]; then
+            FLAGS="--dry-run"
+          elif [ -n "$ACCEPT_GONE" ]; then
+            if [[ ! "$ACCEPT_GONE" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::accept_gone 형식 오류 — 1 이상의 숫자만. 추가 모집 공고는 쓰지 않았습니다"
+              exit 1
+            fi
+            FLAGS="--apply --accept-gone=$ACCEPT_GONE"
+          fi
+          echo "추가 모집 공고 수집 인자: $FLAGS"
+          node scripts/collectors/collect-applyhome-notices.mjs $FLAGS || {
             echo "::warning::추가 모집 공고 수집이 실패했습니다 — 이 단계의 로그를 보세요(경쟁률 단계는 그대로 돕니다)"
             exit 1
           }

@@ -136,7 +136,7 @@
 | `collect-industry.yml` | 7일 | 산업단지 매칭 (세션260: 1일→7일 분산) |
 | `collect-childcare.yml` | 1일 | Kakao 어린이집/유치원 (info step 은 세션 399 로컬 이전) |
 | `collect-police.yml` | 1일 | Kakao 경찰관서 밀도 |
-| `collect-applyhome.yml` | 매일 11:30 KST (그집얼마 세션576 — 옛 주간 월) | 청약홈 잔여세대 경쟁률 · 그 앞에 추가 모집 공고·경쟁률 원문(`collect-applyhome-notices.mjs --dry-run` — 미리보기만, 매일 쓰기는 꺼 둠 · 실패해도 경쟁률은 돈다, 세션723) — 앞 단계였던 신규 ah-* seeding 은 그집얼마 세션585 부터 맥미니 러너(`kosis-local-runner.mjs` 매일 05:30 맨 앞) |
+| `collect-applyhome.yml` | 매일 11:30 KST (그집얼마 세션576 — 옛 주간 월) | 청약홈 잔여세대 경쟁률 · 그 앞에 추가 모집 공고·경쟁률 원문(`collect-applyhome-notices.mjs --apply` — 매일 쓴다 · 실패해도 경쟁률은 돈다, 세션723·725 · 손 실행에서 `dry_run` 체크박스를 켜면 둘 다 미리보기(true · false 밖의 값이 오면 공고 단계는 쓰지 않고 실패) · `RNT_SHRINK` 로 멈춘 창구 넘기기 = 사장님 허락 뒤 `dry_run` 은 끈 채 `accept_gone=<로그의 합>`(차례 = 설계서 2027-01-01-applyhome-reoffer-notices-design.md §8-1 조건 9) · **끄기 = 인자를 미리보기로 되돌리고 승인 갈래를 빼는 PR + `EXTERNAL_API_COLLECTORS` 의 `applyhome-notices` 줄을 같이 내림**(같은 곳 조건 10) — 워크플로를 통째로 끄면 경쟁률도 멈춘다) — 앞 단계였던 신규 ah-* seeding 은 그집얼마 세션585 부터 맥미니 러너(`kosis-local-runner.mjs` 매일 05:30 맨 앞) |
 | `collect-dart-builders.yml` | 분기별 | DART 시공사 재무 |
 
 ### 모니터링 (2개)

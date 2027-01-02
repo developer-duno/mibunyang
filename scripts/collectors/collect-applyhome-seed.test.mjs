@@ -4,8 +4,11 @@
  * 대상: mapRow / filterCandidates / findDuplicate / dedupeWithinBatch / geocodeAddr
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import * as yaml from "js-yaml";
 import {
   mapRow, filterCandidates, findDuplicate, dedupeWithinBatch, geocodeAddr, parseAddress,
 } from "./collect-applyhome-seed.mjs";
@@ -497,12 +500,77 @@ describe("collect-applyhome.yml 단계 조건", () => {
     expect(steps[at("Validate secrets")]).toMatch(/^ {8}id: secrets$/m);
   });
 
-  it("★ 추가 모집 공고 단계는 경쟁률 바로 앞에서 미리보기로만 돈다 — 매일 쓰기는 사장님 허락 뒤에 켠다", () => {
+  it("★ 추가 모집 공고 단계는 경쟁률 바로 앞에서 매일 쓴다 — 쓰기 인자는 그 단계에만 있다", () => {
     expect(notices).toBe(rate - 1);
-    expect(steps[notices]).toContain("node scripts/collectors/collect-applyhome-notices.mjs --dry-run ||");
-    expect(YML).not.toContain("--apply");
+    expect(steps[notices]).toContain("node scripts/collectors/collect-applyhome-notices.mjs $FLAGS || {");
+    expect(steps[rate]).not.toContain("--apply");
+    expect(steps.filter((s) => s.includes("--apply"))).toEqual([steps[notices]]);
     expect(steps[notices]).toContain("::warning::"); // 회차가 초록이라 이 주석이 없으면 실패가 묻힌다
     expect(steps[notices]).toMatch(/^ {12}exit 1$/m);
+  });
+
+  // 글자 대조로는 정규식 끝 `$` 하나가 빠져도 초록이라, 그 단계의 셸 글을 가짜 node 로 실제로 돌린다(틀 = scripts/collect-schools-inputs.test.mjs)
+  const RAW = readFileSync(fileURLToPath(new URL("../../.github/workflows/collect-applyhome.yml", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+  const doc = /** @type {any} */ (yaml.load(RAW, { schema: yaml.FAILSAFE_SCHEMA }));
+  const noticeStep = doc.jobs.collect.steps.find((/** @type {any} */ s) => s.id === "notices");
+  /** @param {{ dryRun?: string; acceptGone?: string; nodeExit?: number }} input */
+  const runNotices = ({ dryRun = "", acceptGone = "", nodeExit = 0 }) => {
+    const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", `node() { echo "NODE_ARGS:$*"; return ${nodeExit}; }\n${noticeStep.run}`], {
+      cwd: tmpdir(), encoding: "utf8", // 레포 밖 · 비밀값 없는 환경 — 가짜 node 를 건너뛰어도 진짜 수집기가 안 돈다
+      env: { PATH: process.env.PATH ?? "", SYSTEMROOT: process.env.SYSTEMROOT ?? "", DRY_RUN: dryRun, ACCEPT_GONE: acceptGone },
+    });
+    if (r.error) throw r.error;
+    return { status: r.status, out: r.stdout + r.stderr, node: r.stdout.split(/\r?\n/).filter((l) => l.startsWith("NODE_ARGS:")) };
+  };
+
+  it("★ 공고 단계의 손 입력 둘은 환경 변수로만 받는다 — 셸 글에 바로 끼우지 않는다", () => {
+    expect(noticeStep.env).toMatchObject({ DRY_RUN: "${{ github.event.inputs.dry_run }}", ACCEPT_GONE: "${{ github.event.inputs.accept_gone }}" });
+    expect(noticeStep.run).not.toContain("${{");
+    expect(Object.keys(doc.on.workflow_dispatch.inputs)).toEqual(["dry_run", "accept_gone"]);
+    expect(doc.on.workflow_dispatch.inputs.accept_gone.default).toBe("");
+  });
+
+  it("★ 손 입력 dry_run 은 체크박스이고 기본은 꺼짐 — 글자 칸이면 `True` 를 치고 미리보기로 여긴다", () => {
+    const { dry_run } = /** @type {any} */ (yaml.load(RAW)).on.workflow_dispatch.inputs; // 따옴표 친 'false' 는 글자라 여기서 갈린다
+    expect(dry_run).toMatchObject({ type: "boolean", default: false });
+  });
+
+  it.each([
+    ["예약 회차(입력 없음)", {}, "--apply"],
+    ["손 실행 기본값", { dryRun: "false" }, "--apply"],
+    ["손 미리보기", { dryRun: "true" }, "--dry-run"],
+    ["승인 수 4", { dryRun: "false", acceptGone: "4" }, "--apply --accept-gone=4"],
+    ["승인 수 120", { acceptGone: "120" }, "--apply --accept-gone=120"],
+    ["미리보기에 승인 수가 같이 옴", { dryRun: "true", acceptGone: "4" }, "--dry-run"],
+  ])("★ 공고 단계 — %s → 수집기 인자 %j %s", (_n, input, flags) => {
+    const r = runNotices(input);
+    expect(r.status, r.out).toBe(0);
+    expect(r.node).toEqual([`NODE_ARGS:scripts/collectors/collect-applyhome-notices.mjs ${flags}`]);
+    expect(r.out).toContain(`추가 모집 공고 수집 인자: ${flags}`);
+  });
+
+  it.each([["4; echo PWNED"], ["4\n--dry-run"], ["$(echo PWNED)"], ["4 5"], ["x4"], ["0"], ["-4"], ["04"], ["네"], [" "]])("★ 공고 단계 — 승인 수가 %j 면 수집기를 부르지 않고 실패한다", (acceptGone) => {
+    const r = runNotices({ dryRun: "false", acceptGone });
+    expect(r.status).toBe(1);
+    expect(r.node).toEqual([]);
+    expect(r.out).not.toContain("PWNED");
+    expect(r.out).toContain("::error::accept_gone 형식 오류");
+  });
+
+  it.each([
+    ...["TRUE", "True", "1", "yes", "true ", " true", "ture", "no", "FALSE", " ", "true\nfalse"].map((v) => [v, ""]),
+    ["True", "4"],
+  ])("★ 공고 단계 — dry_run 이 %j(승인 수 %j)면 수집기를 부르지 않고 실패한다", (dryRun, acceptGone) => {
+    const r = runNotices({ dryRun, acceptGone });
+    expect(r.status).toBe(1);
+    expect(r.node).toEqual([]);
+    expect(r.out).toContain("::error::dry_run 형식 오류 — true 나 false 만. 추가 모집 공고는 쓰지 않았습니다");
+  });
+
+  it("★ 공고 단계 — 수집기가 실패하면 주석을 남기고 그 단계도 실패로 끝난다", () => {
+    const r = runNotices({ nodeExit: 1 });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain("::warning::추가 모집 공고 수집이 실패했습니다");
   });
 
   it("★ npm ci·비밀값 확인은 경쟁률보다 앞이고 조건이 없다 · 경쟁률이 안 쓰는 카카오 열쇠로 막지 않는다", () => {

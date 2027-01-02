@@ -409,8 +409,9 @@ export const EXTERNAL_API_COLLECTORS = [
   //   ok = 적재 행 수(평형 + 취소후재공급). 두 채널 모두 매칭률 90%+ 라 ok=0 이면 진짜 이상 신호다.
   { collector: "applyhome-remndr", stale_days: 14, owner: "청약홈 잔여세대 평형·취소후재공급 (주간 월 cron)" },
   // applyhome-notices: ok=새로 넣었거나 원문이 바뀐 공고 수(0 인 날이 정상) · 그대로인 공고를 skip 으로 세어 ⑤-a "빈 성공"은 안 울린다.
-  //   매일 쓰기를 켜기 전(워크플로가 미리보기로만 도는 동안)에는 행이 0개라 침묵한다 — 켜는 PR 에서 since 를 넣는다.
-  { collector: "applyhome-notices", stale_days: 14, owner: "청약홈 추가 모집 공고·경쟁률 원문 (매일 cron)" },
+  //   매일 쓰기를 켬(세션 725 · 2027-01-02 PR). since = 첫 채움을 기록한 날 — 기록이 통째로 사라져도 울린다.
+  //   끌 때는 이 줄도 같이 내린다(남기면 14일 뒤 헛경보 — 설계서 2027-01-01-applyhome-reoffer-notices-design.md §8-1 조건 10).
+  { collector: "applyhome-notices", stale_days: 14, since: "2027-01-01", owner: "청약홈 추가 모집 공고·경쟁률 원문 (매일 cron)" },
   // notify-subscribers: 분양 알림 발송기 (scripts/notify-subscribers.mjs — collectors/ 밖, 맥미니 예약 주간 월 14:00 — 그집얼마 세션585).
   //   skip=일정 스캔 행 수(984+)를 항상 기록해 대상 0건 주간에도 ⑤-a 빈성공(ok=0&&skip=0) 오탐 없음.
   //   ⑤-b 미발화가 "발송기 안 돎"을 잡는 유일한 신호 (세션 467). 다른 주간 항목과 달리 7 = 접수일 전에 다시 돌릴 수 있게

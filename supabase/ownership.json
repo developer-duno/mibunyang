@@ -48,11 +48,11 @@
     },
     "applyhome_reoffer_cmpet": {
       "owner": "mibunyang",
-      "note": "미분양 소유(세션723 · 마이그 20270108000000) — 청약홈 추가 모집 경쟁률(무순위·임의공급 두 창구) 주택형 한 줄 = 한 행 · raw JSONB 줄 통째 · UNIQUE(channel, house_manage_no, house_ty) · FK (channel, house_manage_no) → applyhome_reoffer_notices ON DELETE CASCADE · 서비스 전용(RLS 켬·정책 0·service_role 만 S/I/U/D +시퀀스) · 그집얼마 읽기 없음 · 쓰는 곳 = scripts/collectors/collect-applyhome-notices.mjs(--apply 일 때만 — 워크플로는 미리보기라 첫 채움 전까지 표는 빈 채). 설계서 docs/superpowers/specs/2027-01-01-applyhome-reoffer-notices-design.md §2-1."
+      "note": "미분양 소유(세션723 · 마이그 20270108000000) — 청약홈 추가 모집 경쟁률(무순위·임의공급 두 창구) 주택형 한 줄 = 한 행 · raw JSONB 줄 통째 · UNIQUE(channel, house_manage_no, house_ty) · FK (channel, house_manage_no) → applyhome_reoffer_notices ON DELETE CASCADE · 서비스 전용(RLS 켬·정책 0·service_role 만 S/I/U/D +시퀀스) · 그집얼마 읽기 없음 · 쓰는 곳 = scripts/collectors/collect-applyhome-notices.mjs(--apply 일 때만 — collect-applyhome.yml 매일 11:30). 설계서 docs/superpowers/specs/2027-01-01-applyhome-reoffer-notices-design.md §2-1."
     },
     "applyhome_reoffer_notices": {
       "owner": "mibunyang",
-      "note": "미분양 소유(세션723 · 마이그 20270108000000) — 청약홈 추가 모집 공고(무순위·임의공급 두 창구) 원문 한 건 = 한 행 · raw JSONB 줄 통째 · UNIQUE(channel, house_manage_no) · apartment_id 는 ON DELETE SET NULL · 서비스 전용(RLS 켬·정책 0·service_role 만 S/I/U/D +시퀀스) · 그집얼마 읽기 없음 · 쓰는 곳 = scripts/collectors/collect-applyhome-notices.mjs(원문 · --apply 일 때만 — 워크플로는 미리보기라 첫 채움 전까지 표는 빈 채 · 짝 칸은 보내지 않는다) · assign-reoffer-match.mjs(짝 칸, PR-3 — 아직 없음). 설계서 docs/superpowers/specs/2027-01-01-applyhome-reoffer-notices-design.md §2-1."
+      "note": "미분양 소유(세션723 · 마이그 20270108000000) — 청약홈 추가 모집 공고(무순위·임의공급 두 창구) 원문 한 건 = 한 행 · raw JSONB 줄 통째 · UNIQUE(channel, house_manage_no) · apartment_id 는 ON DELETE SET NULL · 서비스 전용(RLS 켬·정책 0·service_role 만 S/I/U/D +시퀀스) · 그집얼마 읽기 없음 · 쓰는 곳 = scripts/collectors/collect-applyhome-notices.mjs(원문 · --apply 일 때만 — collect-applyhome.yml 매일 11:30 · 짝 칸은 보내지 않는다) · assign-reoffer-match.mjs(짝 칸, PR-3 — 아직 없음). 설계서 docs/superpowers/specs/2027-01-01-applyhome-reoffer-notices-design.md §2-1."
     },
     "applyhome_unit_supply": {
       "owner": "mibunyang",

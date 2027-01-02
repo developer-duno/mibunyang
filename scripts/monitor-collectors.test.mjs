@@ -2561,6 +2561,13 @@ describe("checkExternalApiStale — ⑤ 등재일(since) 뒤 행 0 경보 (세�
     expect(EXTERNAL_API_COLLECTORS.find((c) => c.collector === "naver-pipeline")?.since).toBe("2026-09-25");
   });
 
+  it("운영 목록의 applyhome-notices 는 첫 채움 날(2027-01-01)로 등재돼, 기록이 통째로 사라지면 14일 뒤 울린다", () => {
+    const entry = EXTERNAL_API_COLLECTORS.filter((c) => c.collector === "applyhome-notices");
+    expect(entry.map((c) => c.since)).toEqual(["2027-01-01"]);
+    expect(checkExternalApiStale(entry, {}, new Date("2027-01-15T00:00:00+09:00"))).toHaveLength(0);
+    expect(checkExternalApiStale(entry, {}, new Date("2027-01-16T09:00:00+09:00"))).toHaveLength(1);
+  });
+
   // 🟢2 — 경계 미고정(days <= stale_days 를 < 로 바꿔도 통과하던 구멍)을 리터럴 시각으로 못 박는다.
   it("since + 정확히 4.00일 → 0건 (경계는 초과만 울린다)", () => {
     expect(checkExternalApiStale(target, {}, new Date("2026-09-28T15:00:00Z"))).toHaveLength(0);
